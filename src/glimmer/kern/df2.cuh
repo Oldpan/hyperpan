@@ -540,7 +540,11 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_select_tree(
     const int tid = threadIdx.x;
     const int warp = tid >> 5;
     const int lane = tid & 31;
-    const SelectStreamParam pm = params[s];
+    SelectStreamParam pm = params[s];
+    // Rank all 64 draft candidates when a full tree is available.
+    // The target still truncates at the requested k in tf_mg_sample.
+    if (pm.nodes == 63 && pm.is_sampled)
+        pm.top_k = topk;
     SelectTreeOut* dst = outs + s;
 
     const float* unary_s = unary_all + static_cast<size_t>(s) * depth * topk;

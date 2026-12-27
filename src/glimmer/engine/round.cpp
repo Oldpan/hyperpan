@@ -116,6 +116,14 @@ void Engine::upload(std::span<const Step> steps, int width) {
         p.nodes = std::min(width - 1, cap);
         p.tau = 1.6f;
         p.edge_w = p.noise_w = p.edge_w0 = p.depth_decay = p.chance_scale = 1;
+        // A sampled single-stream tree benefits from a broader proposal
+        // pool and somewhat more weight on predecessor compatibility.
+        // Only the selector sees this policy, never the target sampler.
+        if (p.nodes == 63 && p.is_sampled) {
+            p.tau = 1.4f;
+            p.edge_w = p.edge_w0 = 1.2f;
+            p.noise_w = .8f;
+        }
         p.top_p_slack = .01f;
         p.soft_p = p.nodes > 15 ? 1.f : 0;
         m.lengths[j] = std::min(base, window - 1);

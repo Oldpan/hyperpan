@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <iostream>
 using namespace glimmer;
 namespace {
@@ -24,7 +25,8 @@ struct Sequence {
 
 void run(const fs::path& model, const fs::path& assistant) {
     Tokenizer tok(model);
-    Engine e(model, {.ctx = 8192, .slots = 4, .drafter = assistant});
+    Snapshot late;
+    Engine e(model, {.ctx = 32768, .slots = 4, .drafter = assistant});
     const std::array<string, 5> queries = {
         R"({"messages":[{"role":"user","content":"Write an essay on how coastal lighthouses influenced seafaring."}],"reasoning_effort":"none"})",
         R"({"messages":[{"role":"user","content":"Implement a Python binary search tree with insert, delete and traversal. Include tests."}],"reasoning_effort":"none"})",
@@ -54,6 +56,37 @@ void run(const fs::path& model, const fs::path& assistant) {
             require(std::equal(v.begin(), v.end(), reference.begin()), "Prefill differs across slots");
         }
         std::cout << "{\"repeat_prefill\":" << n << ",\"bit_equal\":true}\n";
+    }
+    // Exercise sparse planes wider than one VMM chunk, including an
+    // unaligned final block. Engine::run always does full KV repacks.
+    if (!assistant.empty()) {
+        auto ids = prompts[0];
+        ids.resize(13001);
+        for (int i = 256; i < int(ids.size()); ++i)
+            ids[i] = (i * 7919) % 50000;
+        auto full = e.run(0, 0, ids);
+        std::vector<float> reference(full.begin(), full.end());
+        Step step{1, 0, -1, {401, 1.f, .95f, 0, true}};
+        for (int pos = 0; pos < int(ids.size()); pos += chunk) {
+            int left = int(ids.size()) - pos;
+            step.position = pos;
+            step.anchor = e.prefill(step, std::span(ids).subspan(pos, std::min(left, chunk)), left, true,
+                                    [] { return false; });
+        }
+        auto packed = e.scores(0);
+        require(!std::memcmp(reference.data(), packed.data(), packed.size_bytes()), "Incremental KV mismatch");
+        step.position = int(ids.size());
+        auto first = e.round({&step, 1});
+        std::ranges::copy(e.scores(0), reference.begin());
+        late = e.snapshot(1, step.position);
+        e.restore(2, late);
+        step.slot = 2;
+        auto restored = e.round({&step, 1});
+        auto& a = first.output.path[0];
+        auto& b = restored.output.path[0];
+        require(a.n == b.n && std::equal(a.token, a.token + a.n, b.token), "Snapshot path mismatch");
+        require(std::ranges::equal(reference, e.scores(0)), "Restored logits differ");
+        std::cout << "{\"incremental_kv\":true,\"snapshot_restore\":true,\"tokens\":13001}\n";
     }
     bool trace = false;
     auto group = [&](int first, int count) {
@@ -120,6 +153,8 @@ int main(int argc, char** argv) try {
     require(argc == 3 ? string_view(argv[2]) == "--no-draft" : string_view(argv[2]) == "--drafter",
             "Invalid mode");
     run(argv[1], argc == 4 ? argv[3] : "");
+    GLIMMER_CUDA(cudaDeviceSynchronize());
+    GLIMMER_CUDA(cudaGetLastError());
 } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;
