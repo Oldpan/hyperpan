@@ -20,6 +20,7 @@ struct Linear {
     uint8_t *codes{}, *scales{};
     float scale{}, act{};
     int n{}, k{};
+    uint8_t* decode_codes{};  // optional QMMF view for wide verification
 };
 struct Layer {
     Linear q, k, v, gate, o, up, ff_gate, down;

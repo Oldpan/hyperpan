@@ -122,6 +122,16 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
             const int jj = wn * NT + j;
             const int col = (jj & 7) * 8 + g;
             wq[j] = reinterpret_cast<const uint2*>(pw)[jj * 32 + lane];
+            if constexpr (BM == 64 && MMA4_B) {
+                // Transpose bytes across a four-lane group once per word.
+                auto transpose = [&](uint32_t v) {
+                    uint32_t r = __shfl_xor_sync(0xffffffffu, v, 2);
+                    uint32_t s = __byte_perm(v, r, (t & 2) ? 0x3276u : 0x5410u);
+                    uint32_t q = __shfl_xor_sync(0xffffffffu, s, 1);
+                    return __byte_perm(s, q, (t & 1) ? 0x3715u : 0x6240u);
+                };
+                wq[j] = make_uint2(transpose(wq[j].x), transpose(wq[j].y));
+            }
             const uint32_t b4 = *reinterpret_cast<const uint32_t*>(ps + (jj >> 3) * 256 + col * 4);
             const uint32_t s01 = mg_cvt_e4m3x2_f16x2(static_cast<uint16_t>(b4));
             const uint32_t s23 = mg_cvt_e4m3x2_f16x2(static_cast<uint16_t>(b4 >> 16));
@@ -136,7 +146,10 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
 #pragma unroll
             for (int j = 0; j < NT; ++j) {
                 uint32_t f0, f1;
-                if constexpr (MMA4_B) {
+                if constexpr (MMA4_B && BM == 64) {
+                    const uint32_t word = (kt < 2) ? wq[j].x : wq[j].y;
+                    mg_cvt_e2m1x2_pair(static_cast<uint16_t>(word >> ((kt & 1) * 16)), f0, f1);
+                } else if constexpr (MMA4_B) {
                     const uint32_t word = (kt < 2) ? wq[j].x : wq[j].y;
                     const uint32_t w0 = __shfl_sync(0xffffffffu, word, g * 4 + (kt & 1) * 2);
                     const uint32_t w1 = __shfl_sync(0xffffffffu, word, g * 4 + (kt & 1) * 2 + 1);
@@ -955,6 +968,15 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_bf16_tma(
 extern "C" __global__ void __launch_bounds__(128, 1) tf_mg_w4a16_decode_many64_s4_f16_mma4(
     const uint16_t* __restrict__ x, W4A16PrefillParts parts, int M, int K, int ldx, int group
 ) { w4a16_decode_many_f16_impl<64, 64, 4, true>(x, parts, M, K, ldx, group); }
+
+// The QMMF view already pairs the two halves for each HMMA K step.
+extern "C" __global__ void __launch_bounds__(128, 3) tf_mg_w4a16_decode_many64_qmmf(
+    const uint16_t* x, W4A16PrefillParts parts, int M, int K, int ldx, int group
+) { w4a16_decode_many_f16_impl<64, 64, 3, false>(x, parts, M, K, ldx, group); }
+
+extern "C" __global__ void __launch_bounds__(128, 1) tf_mg_w4a16_decode_many64_s4_qmmf(
+    const uint16_t* x, W4A16PrefillParts parts, int M, int K, int ldx, int group
+) { w4a16_decode_many_f16_impl<64, 64, 4, false>(x, parts, M, K, ldx, group); }
 
 // BM=32 BN=128 W=8 S=4 mma4 decode (231 GB/s at M=32 mlp_gate|up & mlp_down!).
 extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_w4a16_decode_many32_bn128_w8_f16_mma4(

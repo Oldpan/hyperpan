@@ -101,7 +101,11 @@ Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
                 free,
             "Insufficient free memory for weights, KV and scratch");
     initialize();
-    w_ = load(dir, weights_, stream_->get());
+    // The extra decode-only MLP layout shares the scale planes. Keep
+    // the single-layout path for plain generation and constrained hosts.
+    bool mlp_view = !opts.drafter.empty() &&
+                    free > options_.static_kv_bytes() + mlp_view_bytes + (42ull << 30);
+    w_ = load(dir, weights_, stream_->get(), mlp_view);
     if (!opts.drafter.empty())
         a_ = load_drafter(opts.drafter, assistant_, stream_->get());
     prepare();

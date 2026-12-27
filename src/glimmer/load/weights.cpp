@@ -188,16 +188,18 @@ struct Upload {
     Arena* device;
     cudaStream_t s;
     Arena stage;
+    bool keep_mlp;
     uint8_t *codes{}, *scales{};
     static constexpr size_t buffer = 32u << 20;
     struct HostFree {
         void operator()(void* p) const { cudaFreeHost(p); }
     };
     std::unique_ptr<void, HostFree> host;
-    Upload(const Checkpoint& ck, Arena* dev, cudaStream_t stream) : c(ck), device(dev), s(stream) {
+    Upload(const Checkpoint& ck, Arena* dev, cudaStream_t stream, bool keep = false)
+        : c(ck), device(dev), s(stream), keep_mlp(keep) {
         if (!device)
             return;
-        device->allocate(c.bytes + (8u << 20));
+        device->allocate(c.bytes + (8u << 20) + (keep_mlp ? mlp_view_bytes : 0));
         stage.allocate(size_t(vocab) * H * 9 / 16);
         codes = stage.take<uint8_t>(size_t(vocab) * H / 2);
         scales = stage.take<uint8_t>(size_t(vocab) * H / 16);
@@ -247,6 +249,8 @@ struct Upload {
         } else {
             copy(a, codes);
             copy(b, scales);
+            if (mlp && keep_mlp)
+                w.decode_codes = device->take<uint8_t>(a.size);
             pack(s, w, codes, scales, name != "lm_head");
         }
         return w;
@@ -364,8 +368,8 @@ void verify_checkpoint(const fs::path& path) {
     Checkpoint c(path);
     Upload(c, nullptr, nullptr).run();
 }
-Weights load(const fs::path& path, Arena& storage, cudaStream_t s) {
+Weights load(const fs::path& path, Arena& storage, cudaStream_t s, bool mlp_view) {
     Checkpoint c(path);
-    return Upload(c, &storage, s).run();
+    return Upload(c, &storage, s, mlp_view).run();
 }
 } // namespace glimmer
