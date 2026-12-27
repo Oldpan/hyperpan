@@ -76,7 +76,7 @@ void prefill(cudaStream_t s, const Maps& t, float* act, int m, int k, std::initi
 void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, bool swa, int pos, int m,
                bool f16) {
     const int64_t ps = page * kv.stride();
-    if (m == 1) {
+    if (f16) {
         AttnSegs seg{};
         seg.N = 1;
         seg.KC[0] = kv.key;
@@ -84,12 +84,12 @@ void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, 
         seg.META[0] = x.pos;
         seg.PT[0] = kv.table;
         seg.PS = ps;
-        tf_mg_qk_norm_rope_paged_decode<<<1, 256, 0, s>>>(seg, x.q, x.k, x.v, x.pos, freq, x.q_norm, x.kv_out, 32,
+        tf_mg_qk_norm_rope_paged_decode<<<m, 256, 0, s>>>(seg, x.q, x.k, x.v, x.pos, freq, x.q_norm, x.kv_out, 32,
                                                           2, swa, scale_q, pre, kv.fp8);
         const int splits = swa ? 32 : 64;
-        tf_mg_swa_chunk<<<dim3(1, 2, splits), 512, 0, s>>>(seg, x.q_norm, x.attn, x.po, x.pm, x.pl, 32, 2,
+        tf_mg_swa_chunk<<<dim3(m, 2, splits), 512, 0, s>>>(seg, x.q_norm, x.attn, x.po, x.pm, x.pl, 32, 2,
                                                            swa ? window : 0, splits, scale_attn, kv.fp8);
-        tf_mg_swa_merge<<<dim3(1, 32), 32, 0, s>>>(x.po, x.pm, x.pl, x.attn, x.gate, 32, splits, 1);
+        tf_mg_swa_merge<<<dim3(m, 32), 32, 0, s>>>(x.po, x.pm, x.pl, x.attn, x.gate, 32, splits, 1);
         return;
     }
     tf_mg_qk_norm_rope_paged_prefill<<<m, 256, 0, s>>>(x.q, x.k, x.v, freq, kv.key, kv.value, kv.table, ps, pos,

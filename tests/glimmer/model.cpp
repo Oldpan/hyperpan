@@ -101,13 +101,14 @@ void model_test(fs::path path, fs::path logs, string mode) {
                 auto n = std::to_string(i + 1);
                 save(logs / ("step-" + n + ".f32"), scores);
                 compare("prefill_vs_sequential_" + n, read(logs / ("fp8-" + n + ".f32")), scores);
+                compare("w4a16_vs_sequential_" + n, read(logs / ("w4a16-" + n + ".f32")), scores, true);
             }
         }
         return;
     }
     require(bf16 || mode == "fp8", "Expected fp8, bf16 or sequential");
     for (int i = 0; i < 16; ++i) {
-        auto eager = engine.run(0, i, {&ids[i], 1}, true);
+        auto eager = engine.run(0, i, {&ids[i], 1}, {.eager = true});
         Scores ref(eager.begin(), eager.end());
         auto graph = engine.run(1, i, {&ids[i], 1});
         compare("eager_vs_graph_" + std::to_string(i), ref, graph, true);
@@ -125,7 +126,7 @@ void model_test(fs::path path, fs::path logs, string mode) {
     taps.raw_embed = store.take<Bf>(H);
     for (auto& p : taps.hidden)
         p = store.take<Bf>(H);
-    auto tapped = engine.run(0, 16, {&ids[16], 1}, true, &taps);
+    auto tapped = engine.run(0, 16, {&ids[16], 1}, {.eager = true, .taps = &taps});
     Scores ref(tapped.begin(), tapped.end());
     compare("taps", ref, engine.run(1, 16, {&ids[16], 1}), true);
     std::vector<Bf> rows(6 * H);
@@ -153,6 +154,13 @@ void model_test(fs::path path, fs::path logs, string mode) {
             compare("fp8_vs_bf16_" + std::to_string(n), read(logs / ("fp8-" + suffix)), scores);
     }
     if (!bf16) {
+        for (int n : {4096, 8192}) {
+            begin = Clock::now();
+            auto scores = engine.run(0, 0, std::span(ids).first(n), {.w4a16_prefill = true});
+            double t = seconds(begin);
+            std::cout << "{\"w4a16_prefill\":" << n << ",\"seconds\":" << t << ",\"tps\":" << n / t << "}\n";
+            save(logs / ("w4a16-" + std::to_string(n) + ".f32"), scores);
+        }
         bench(engine, tok, "prose", "In about 300 words explain how a lighthouse helps sailors in heavy fog.");
         bench(engine, tok, "code",
               "Write Python code for a binary search tree with insertion, deletion and in-order traversal. "

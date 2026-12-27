@@ -8,8 +8,14 @@ namespace glimmer {
 struct Options {
     int ctx = max_ctx, slots = 1;
     double kv_gib = 0;
-    bool bf16 = false, graph = true;
+    bool bf16 = false, graph = true, w4a16_prefill = false;
     size_t kv_bytes() const;
+};
+
+struct RunOptions {
+    bool eager = false;
+    bool w4a16_prefill = false;
+    const Taps* taps = nullptr;
 };
 
 // The caller serializes forward calls. Each slot owns an independent cache and graph.
@@ -36,7 +42,6 @@ class Engine {
     const Options& options() const { return options_; }
     size_t graph_nodes(int slot = 0) const { return graphs_.at(slot).nodes(); }
     // The returned view is valid until the next call.
-    std::span<const float> run(int slot, int pos, std::span<const int> ids, bool eager = false,
-                               const Taps* taps = nullptr);
+    std::span<const float> run(int slot, int pos, std::span<const int> ids, RunOptions run = {});
 };
 } // namespace glimmer

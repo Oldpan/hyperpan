@@ -62,12 +62,14 @@ Config parse(int argc, char** argv) {
             cfg.options.kv_gib = std::stod(value());
         else if (opt == "--kv-bf16")
             cfg.options.bf16 = true;
+        else if (opt == "--prefill-w4a16")
+            cfg.options.w4a16_prefill = true;
         else if (opt == "--no-graph")
             cfg.options.graph = false;
         else if (opt == "--help") {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
-                         "[--ctx 1048576] [--slots 1] [--kv-gib GiB] [--kv-bf16] [--no-graph]\n";
+                         "[--ctx 1048576] [--slots 1] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph]\n";
             std::exit(0);
         } else
             throw std::invalid_argument("Unknown option " + string(opt));

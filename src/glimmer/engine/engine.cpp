@@ -75,7 +75,7 @@ void Engine::prepare() {
     auto& x = x_;
     size_t max_rows = pages * page;
     scratch_.allocate((320ull << 20) + max_rows * 1024);
-    x.pos = scratch_.take<int>(1 + options_.ctx);
+    x.pos = scratch_.take<int>(2 * options_.ctx);
     x.ids = x.pos + 1;
     x.h = scratch_.take<Bf>(chunk * H);
     x.x = scratch_.take<Bf>(chunk * H);
@@ -85,8 +85,8 @@ void Engine::prepare() {
     x.v = scratch_.take<Bf>(chunk * KV);
     x.gate = scratch_.take<Bf>(chunk * Q);
     x.attn = scratch_.take<Bf>(chunk * Q);
-    x.q_norm = scratch_.take<Bf>(Q);
-    x.kv_out = scratch_.take<Bf>(2 * KV);
+    x.q_norm = scratch_.take<Bf>(64 * Q);
+    x.kv_out = scratch_.take<Bf>(64 * 2 * KV);
     x.up = scratch_.take<Bf>(64 * I);
     x.ff_gate = scratch_.take<Bf>(64 * I);
     x.middle = scratch_.take<Bf>(64 * I);
@@ -96,11 +96,11 @@ void Engine::prepare() {
     x.y = scratch_.take<uint8_t>(chunk * I / 2);
     x.sy = scratch_.take<uint8_t>(chunk * I / 16);
     x.act = scratch_.take<float>(chunk);
-    x.po = scratch_.take<float>(Q * 64);
-    x.pm = scratch_.take<float>(32 * 64);
-    x.pl = scratch_.take<float>(32 * 64);
+    x.po = scratch_.take<float>(64 * Q * 64);
+    x.pm = scratch_.take<float>(64 * 32 * 64);
+    x.pl = scratch_.take<float>(64 * 32 * 64);
     x.blocks = scratch_.take<uint8_t>(max_rows * 1024);
-    input_.reset(pinned<int>(options_.ctx + 1));
+    input_.reset(pinned<int>(2 * options_.ctx));
     output_.reset(pinned<Bf>(vocab));
     logits_.resize(vocab);
     if (options_.graph)
@@ -116,27 +116,28 @@ void Engine::prepare() {
         }
     ensure(stream_.sync());
 }
-std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, bool eager, const Taps* taps) {
+std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, RunOptions run) {
     require(slot >= 0 && slot < options_.slots && pos >= 0 && pos < options_.ctx && !ids.empty() &&
                 ids.size() <= size_t(options_.ctx - pos),
             "Input exceeds slot context");
     require(std::ranges::all_of(ids, [](int i) { return i >= 0 && i < vocab; }), "Invalid token");
-    require(!taps || ids.size() <= chunk, "Tap outputs require one chunk");
+    const int batch = options_.w4a16_prefill || run.w4a16_prefill ? 64 : chunk;
+    require(!run.taps || ids.size() <= size_t(batch), "Tap outputs require one chunk");
     auto s = stream_.get();
-    *input_ = pos;
-    std::copy(ids.begin(), ids.end(), input_.get() + 1);
-    GLIMMER_CUDA(cudaMemcpyAsync(x_.pos, input_.get(), (1 + ids.size()) * sizeof(int), cudaMemcpyHostToDevice, s));
-    if (ids.size() == 1 && options_.graph && !eager && !taps)
+    // One upload for all chunks. At M=1 these stable offsets match the captured graph.
+    std::iota(input_.get(), input_.get() + ids.size(), pos);
+    std::copy(ids.begin(), ids.end(), input_.get() + ids.size());
+    GLIMMER_CUDA(cudaMemcpyAsync(x_.pos, input_.get(), 2 * ids.size_bytes(), cudaMemcpyHostToDevice, s));
+    if (ids.size() == 1 && options_.graph && !run.eager && !run.taps)
         ensure(graphs_[slot].launch(s));
     else {
-        // Avoid a one-row tail. Single-row launches take the position from the device mailbox.
-        for (int first = 0; first < int(ids.size());) {
+        for (int first = 0; first < int(ids.size()); first += batch) {
             int left = int(ids.size()) - first;
-            int rows = left == chunk + 1 ? chunk - 1 : std::min(left, chunk);
+            int rows = std::min(left, batch);
             auto x = x_;
-            x.ids += first;
-            forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, taps);
-            first += rows;
+            x.pos += first;
+            x.ids = x.pos + ids.size();
+            forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps);
         }
     }
     GLIMMER_CUDA(cudaMemcpyAsync(output_.get(), x_.logits, vocab * sizeof(Bf), cudaMemcpyDeviceToHost, s));
