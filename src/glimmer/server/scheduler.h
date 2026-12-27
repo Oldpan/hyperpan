@@ -96,7 +96,7 @@ template <class Backend> class Scheduler {
     std::condition_variable ready;
     std::deque<Job*> waiting;
     std::vector<Job*> running;
-    size_t turn = 0, decode_cursor = 0;
+    size_t turn = 0, decode_cursor = 0, background_turn = 0;
     std::jthread worker;
     struct Ahead {
         std::vector<int> ids;
@@ -144,15 +144,20 @@ template <class Backend> class Scheduler {
                 ++ahead_cancelled;
                 return;
             }
-            prefix = {std::move(task.ids), std::move(task.salt), requests.load(), std::max(water, n), tma,
-                      std::max(first, n - window), ring_start, true};
+            prefix = {std::move(task.ids),
+                      std::move(task.salt),
+                      requests.load(),
+                      std::max(water, n),
+                      tma,
+                      std::max(first, n - window),
+                      ring_start,
+                      true};
             ++ahead_completed;
         } catch (...) {
             engine.release_prefill(slot);
             ++ahead_errors;
         }
     }
-
 
     void admit(Job& job) {
         int slot = -1, match = 0;
@@ -186,7 +191,7 @@ template <class Backend> class Scheduler {
         job.step = {slot, match, -1, job.sampler.options()};
         job.step.sampling.stop_eot = job.stop_eot;
         job.tma = std::min(match, p.tma);
-        if (match && p.primed)
+        if (match && p.primed && size_t(match) == p.tokens.size())
             ++ahead_hits;
         job.matched = match;
         job.watermark = match ? p.high_water_mark : 0;
@@ -211,12 +216,7 @@ template <class Backend> class Scheduler {
             saved_bytes -= snapshots.back().snapshot.bytes;
             snapshots.pop_back();
         }
-        Prefix p{{job.prompt.begin(), job.prompt.begin() + end},
-                 job.salt,
-                 job.serial,
-                 end,
-                 job.tma,
-                 job.first,
+        Prefix p{{job.prompt.begin(), job.prompt.begin() + end}, job.salt, job.serial, end, job.tma, job.first,
                  std::max(job.ring_first, end - window)};
         saved_bytes += snap.bytes;
         snapshots.push_front({std::move(p), std::move(snap)});
@@ -227,12 +227,7 @@ template <class Backend> class Scheduler {
         if (j->cache && !failure && !j->cancelled()) {
             if (j->copy)
                 j->copy->publish(corpus.get(), copy_stats);
-            slots[slot] = {std::move(j->prompt),
-                           std::move(j->salt),
-                           j->serial,
-                           j->watermark,
-                           j->tma,
-                           j->first,
+            slots[slot] = {std::move(j->prompt), std::move(j->salt), j->serial, j->watermark, j->tma, j->first,
                            j->ring_first};
         }
         engine.release_prefill(slot);
@@ -286,8 +281,8 @@ template <class Backend> class Scheduler {
                     if (!j || j->step.anchor >= 0 || j->cancelled())
                         continue;
                     int pos = j->step.position, left = j->prompt_n - pos;
-                    if (prefill_tma(pos, left, options.w4a16_prefill) != tma ||
-                        left > chunk - pos % chunk || left > limit - rows)
+                    if (prefill_tma(pos, left, options.w4a16_prefill) != tma || left > chunk - pos % chunk ||
+                        left > limit - rows)
                         continue;
                     slices[count] = {j->step, std::span(j->prompt).subspan(pos), j->retain_context};
                     owners[count++] = &j;
@@ -352,9 +347,8 @@ template <class Backend> class Scheduler {
         if (watched && n > 256)
             n = 256 - s.position % 32;
         auto ids = std::span(j->prompt).subspan(s.position, n);
-        int token = running.size() == 1 && left > n
-                        ? engine.prefill(s, ids, left, j->retain_context, j->cancelled)
-                        : engine.prefill(s, ids, left, j->retain_context);
+        int token = running.size() == 1 && left > n ? engine.prefill(s, ids, left, j->retain_context, j->cancelled)
+                                                    : engine.prefill(s, ids, left, j->retain_context);
         complete_prompt(j, n, left, token, 0);
         if (j && left > n)
             share_chunk(*j);
@@ -464,7 +458,8 @@ template <class Backend> class Scheduler {
             while (running.size() < size_t(std::min(8, options.slots))) {
                 std::unique_lock lock(mutex);
                 if (running.empty()) {
-                    ready.wait(lock, [&] { return stop.stop_requested() || !waiting.empty() || ahead.has_value(); });
+                    ready.wait(lock,
+                               [&] { return stop.stop_requested() || !waiting.empty() || ahead.has_value(); });
                     if (waiting.empty() && ahead && !stop.stop_requested()) {
                         auto task = std::move(*ahead);
                         ahead.reset();
@@ -474,7 +469,8 @@ template <class Backend> class Scheduler {
                     }
                     // A short grace interval lets requests from the same
                     // burst share projection reads on their first turn.
-                    if (waiting.size() == 1 && options.slots > 1 && waiting.front()->retain_context)
+                    if (!waiting.empty() && waiting.size() < size_t(std::min(4, options.slots)) &&
+                        waiting.front()->retain_context)
                         ready.wait_for(lock, std::chrono::microseconds(1200), [&] {
                             return stop.stop_requested() || waiting.size() >= size_t(std::min(4, options.slots));
                         });
@@ -506,9 +502,10 @@ template <class Backend> class Scheduler {
             short_prompts();
             if (running.size() > 4)
                 short_prompts();
-            bool watched = std::ranges::any_of(running, [](auto j) {
-                return j && j->watched && j->step.anchor >= 0;
-            });
+            bool watched =
+                std::ranges::any_of(running, [](auto j) { return j && j->watched && j->step.anchor >= 0; });
+            if (!watched)
+                background_turn = turn;
             bool sliced = false;
             for (size_t k = 0; k < running.size(); ++k) {
                 auto& j = running[(turn + k) % running.size()];
@@ -517,6 +514,14 @@ template <class Backend> class Scheduler {
                 bool large = j->prompt_n - j->step.position > (watched ? 256 : chunk);
                 if (large && sliced)
                     continue;
+                // A 256-row prefill costs about one generation round on
+                // GB10. Limit the fraction of interactive rounds stalled
+                // by a bulk reader, even under sustained background load.
+                if (watched && large && !j->watched) {
+                    if (turn < background_turn)
+                        continue;
+                    background_turn = turn + 16;
+                }
                 sliced |= large;
                 try {
                     auto begin = std::chrono::steady_clock::now();

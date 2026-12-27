@@ -70,12 +70,12 @@ Config parse(int argc, char** argv) {
         } else if (opt == "--copy-corpus") {
             cfg.options.copy_corpus = std::stoi(value());
             require(cfg.options.copy_corpus >= 0 && cfg.options.copy_corpus <= 4096, "Invalid corpus size");
-        }
-        else if (opt == "--read-ahead" || opt == "--no-read-ahead")
+        } else if (opt == "--read-ahead" || opt == "--no-read-ahead")
             cfg.options.read_ahead = opt == "--read-ahead";
         else if (opt == "--agent-slice-ms") {
             cfg.options.agent_slice_ms = std::stoi(value());
-            require(cfg.options.agent_slice_ms >= 0 && cfg.options.agent_slice_ms <= 60000, "Invalid prefill slice");
+            require(cfg.options.agent_slice_ms >= 0 && cfg.options.agent_slice_ms <= 60000,
+                    "Invalid prefill slice");
         } else if (opt == "--profile-rounds")
             cfg.options.profile = true;
         else if (opt == "--mempool-warm-mib")
@@ -95,9 +95,11 @@ Config parse(int argc, char** argv) {
         else if (opt == "--help") {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
-                         "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph] "
+                         "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] "
+                         "[--kv-bf16] [--prefill-w4a16] [--no-graph] "
                          "[--drafter PATH | --no-draft] [--copy-wide 128] [--copy-corpus MiB] "
-                         "[--read-ahead | --no-read-ahead] [--agent-slice-ms 650] [--mempool-warm-mib 2048] [--profile-rounds]\n";
+                         "[--read-ahead | --no-read-ahead] [--agent-slice-ms 650] [--mempool-warm-mib 2048] "
+                         "[--profile-rounds]\n";
             std::exit(0);
         } else
             throw std::invalid_argument("Unknown option " + string(opt));
@@ -298,8 +300,10 @@ template <class Backend> struct Service {
             req.find("max_completion_tokens") ? req["max_completion_tokens"] : req["max_tokens"], 512, 1, ctx);
         max_tokens = std::min(max_tokens, ctx - int(prompt.size()));
         Sampler sampler(req);
-        require(doc.root()["cache_salt"].is_null() || doc.root()["cache_salt"].is_string(), "cache_salt must be a string");
-        require(doc.root()["cache_prompt"].is_null() || doc.root()["cache_prompt"].is_bool(), "cache_prompt must be a boolean");
+        require(doc.root()["cache_salt"].is_null() || doc.root()["cache_salt"].is_string(),
+                "cache_salt must be a string");
+        require(doc.root()["cache_prompt"].is_null() || doc.root()["cache_prompt"].is_bool(),
+                "cache_prompt must be a boolean");
         bool cache = doc.root()["cache_prompt"].is_null() || doc.root()["cache_prompt"].as_bool();
         // Even the empty string is a supplied, private cache key.
         const bool salted = !doc.root()["cache_salt"].is_null();
@@ -350,8 +354,8 @@ template <class Backend> struct Service {
                              }};
             // A one-token, uncached request never enters the draft block.
             auto tier = doc.root()["service_tier"].as_string();
-            job.watched = tier == "priority" ||
-                          (tier != "flex" && req["stream"].as_bool() && !req["tools"].size());
+            job.watched =
+                tier == "priority" || (tier != "flex" && req["stream"].as_bool() && !req["tools"].size());
             job.copy = std::move(copy);
             auto private_key = job.salt;
             job.stop_eot = stop_eot;

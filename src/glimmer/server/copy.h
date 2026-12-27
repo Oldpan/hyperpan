@@ -8,8 +8,8 @@
 
 namespace glimmer {
 struct CopyStats {
-    std::atomic<uint64_t> rounds{}, offered{}, accepted{}, corpus_accepted{}, corpus_added{},
-        view_accepted{}, prediction_accepted{}, edit_accepted{}, second_pass{};
+    std::atomic<uint64_t> rounds{}, offered{}, accepted{}, corpus_accepted{}, corpus_added{}, view_accepted{},
+        prediction_accepted{}, edit_accepted{}, second_pass{};
 };
 
 // Per-request history and learned replacements never leave this job.
@@ -24,8 +24,8 @@ class CopyState {
     int cooldown = 0;
 
   public:
-    CopyState(const Tokenizer& tok, std::span<const int> prompt, Value prediction,
-              int budget, bool share, bool json, bool stochastic)
+    CopyState(const Tokenizer& tok, std::span<const int> prompt, Value prediction, int budget, bool share,
+              bool json, bool stochastic)
         : prompt_size(int(prompt.size())), max_tokens(budget), shared(share), sampled(stochastic) {
         history.push(prompt);
         std::vector<int> predicted, copies, views;
@@ -52,9 +52,18 @@ class CopyState {
                 out.push_back(fp4::engine::PromptLookup::kPieceEnd);
             }
         };
-        auto shown = tok.decode(prompt);
-        for (size_t at = 0; (at = shown.find("<|start|>", at)) != string::npos; at += 12)
-            shown.replace(at, 9, "<|im_start|>");
+        // Only the shared view helpers need the other template's
+        // message boundaries. Translate them in one pass for long chats.
+        string shown;
+        auto original = tok.decode(prompt);
+        string_view rest = original;
+        constexpr string_view marker = "<|start|>";
+        for (auto at = rest.find(marker); at != string_view::npos; at = rest.find(marker)) {
+            shown.append(rest.substr(0, at));
+            shown += "<|im_start|>";
+            rest.remove_prefix(at + marker.size());
+        }
+        shown.append(rest);
         add(copies, fp4::text::strip_line_numbers(shown));
         if (fp4::text::shows_diffs(shown))
             add(views, fp4::text::diff_views(shown));
