@@ -57,6 +57,29 @@ void run(const fs::path& model, const fs::path& assistant) {
         }
         std::cout << "{\"repeat_prefill\":" << n << ",\"bit_equal\":true}\n";
     }
+    // Uneven segments must retain their own positions, KV, logprobs
+    // and sampling parameters, including the single-row gather case.
+    for (bool tma : {false, true}) {
+        std::array<Ids, 4> ids;
+        std::array<PromptSlice, 4> batch;
+        std::array<std::vector<float>, 4> logits;
+        std::array<int, 4> expected;
+        for (int j = 0; j < 4; ++j) {
+            int n = tma ? 65 + j * 43 : 1 + j * 9;
+            ids[j] = prompts[j];
+            ids[j].resize(n, 19 + j);
+            Step step{j, 0, -1, {401, j == 0 ? 0.f : 1.f, .95f, j == 2 ? 0 : 20, true}};
+            batch[j] = {step, ids[j], true};
+            expected[j] = e.prefill(step, ids[j], n);
+            auto score = e.scores(0);
+            logits[j].assign(score.begin(), score.end());
+        }
+        auto tokens = e.prefill_group(batch);
+        require(tokens == expected, "Batch changed a prompt draw");
+        for (int j = 0; j < 4; ++j)
+            require(std::ranges::equal(logits[j], e.scores(j)), "Batch changed prompt logits");
+        std::cout << "{\"prompt_batch\":4,\"tma\":" << int(tma) << ",\"bit_equal\":true}\n";
+    }
     // Exercise sparse planes wider than one VMM chunk, including an
     // unaligned final block. Engine::run always does full KV repacks.
     if (!assistant.empty()) {

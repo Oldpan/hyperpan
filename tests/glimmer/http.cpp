@@ -1,6 +1,7 @@
 // A CPU-only script of token IDs to exercise the real HTTP routes, tokenizer,
 // cache lookup, incremental parser, sampler and response writers without CUDA.
 #include "src/glimmer/server/service.h"
+#include <numeric>
 
 namespace glimmer {
 struct Scripted {
@@ -112,6 +113,35 @@ void guard_cases(const char* dir) {
     require(nonfinite, "Non-finite logits were accepted");
     Options opts{.ctx = 8192};
     Scripted backend(dir, opts);
+    // Shared history is opt-in. A private job may use a predicted
+    // continuation, but cannot learn from or publish to another tenant.
+    require(opts.copy_wide == 128 && opts.copy_corpus == 0 && opts.read_ahead, "Unsafe copy defaults");
+    fp4::engine::CopyCorpus corpus(1 << 20);
+    CopyStats stats;
+    std::vector<int> seq(40);
+    std::iota(seq.begin(), seq.end(), 501);
+    CopyState first(backend.tokenizer, seq, {}, 160, true, false, false);
+    for (int i = 0; i < 128; ++i)
+        first.push(601 + i);
+    first.publish(&corpus, stats);
+    auto added = corpus.added();
+    CopyState retry(backend.tokenizer, seq, {}, 160, true, false, false);
+    auto chain = retry.propose(128, 256, &corpus);
+    require(chain.size() == 127 && chain.front() == 601 && chain.back() == 727, "Retry chain missing");
+    CopyState other(backend.tokenizer, seq, {}, 160, false, false, false);
+    require(other.propose(128, 256, &corpus).empty(), "Private job read shared history");
+    other.publish(&corpus, stats);
+    require(added == corpus.added(), "Private job published history");
+    fp4::json::Document prediction;
+    require(prediction.parse(R"({"type":"content","content":[{"type":"text","text":"alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega"}]})"),
+            "Prediction fixture");
+    auto known = backend.tokenizer.encode(prediction.root()["content"][0]["text"].as_string());
+    CopyState hinted(backend.tokenizer, seq, prediction.root(), 160, false, false, false);
+    for (int id : std::span(known).first(10))
+        hinted.push(id);
+    auto side = hinted.propose(128, 256, &corpus);
+    require(std::ranges::equal(side, std::span(known).subspan(10)), "Prediction lost or changed tokens");
+    std::cerr << "Copy defaults, corpus boundary, private lookup and prediction passed\n";
     Scheduler<Scripted> scheduler(backend, opts);
     RequestState job{std::vector<int>(7000, 42),
                      "",
