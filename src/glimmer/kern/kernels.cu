@@ -104,9 +104,11 @@ void lm_head(cudaStream_t s, const Linear& w, Bf* in, Bf* logits, uint32_t* flag
 
 void prefill(cudaStream_t s, const Maps& t, float* act, int m, int k, std::initializer_list<Projection> list) {
     const auto p = parts(list, 128);
+    // One band lets every row tile reuse the same columns of weights.
+    // Splitting a 2,304-row chunk at 16 tiles leaves a two-tile tail
+    // that streams the entire matrix again. The down pass has 9 tiles.
     int tiles = div_up(m, 128);
-    tf_mg_nvfp4_gemm_many_bf16_dyn_tma<<<tiles * p.total_ct, 256, 0, s>>>(t.values, t.scales, act, p, m, k,
-                                                                          std::min(tiles, 16));
+    tf_mg_nvfp4_gemm_many_bf16_dyn_tma<<<tiles * p.total_ct, 256, 0, s>>>(t.values, t.scales, act, p, m, k, tiles);
 }
 
 void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, bool swa, int pos, int m, bool f16,
@@ -232,7 +234,7 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
             tf_mg_nvfp4_swiglu_quant4_tma<<<tiles*(I / 64), 256, 0, s>>>(
                 hidden.values, hidden.scales, reinterpret_cast<uint32_t*>(l.ff_gate.codes), l.ff_gate.scales,
                 l.ff_gate.scale * l.ff_gate.act, reinterpret_cast<uint32_t*>(l.up.codes), l.up.scales,
-                l.up.scale * l.up.act, 1 / l.down.act, x.y, x.sy, m, I, H, std::min(tiles, 16));
+                l.up.scale * l.up.act, 1 / l.down.act, x.y, x.sy, m, I, H, tiles);
             if (m < 256)
                 tf_mg_nvfp4_gemm_bf16_tma<<<tiles*(H / 128), 256, 0, s>>>(
                     intermediate.values, intermediate.scales, reinterpret_cast<uint32_t*>(l.down.codes),
@@ -241,7 +243,7 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
                 tiles = div_up(m, 256);
                 tf_mg_nvfp4_gemm_bf16_tma_256<<<tiles*(H / 128), 256, 89152, s>>>(
                     intermediate.values, intermediate.scales, reinterpret_cast<uint32_t*>(l.down.codes),
-                    l.down.scales, l.down.scale * l.down.act, x.sub, m, H, I, std::min(tiles, 8));
+                    l.down.scales, l.down.scale * l.down.act, x.sub, m, H, I, tiles);
             }
         } else {
             decode(s, x.attn, m, Q, {{l.o, x.sub}});

@@ -573,7 +573,6 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
     extern __shared__ __align__(128) unsigned char bf16_tma_smem[];
     MgBf16Block32* st = reinterpret_cast<MgBf16Block32*>(bf16_tma_smem);
     uint64_t* full_mb = reinterpret_cast<uint64_t*>(bf16_tma_smem + STAGES * sizeof(MgBf16Block32));
-    uint64_t* empty_mb = full_mb + STAGES;
 
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
     const int g = lane >> 2, qd = lane & 3, mt = lane >> 3;
@@ -606,7 +605,6 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
 #pragma unroll
         for (int s = 0; s < STAGES; ++s) {
             mg_mbar_init(&full_mb[s], 1);
-            mg_mbar_init(&empty_mb[s], WARPS);
             asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
         }
     }
@@ -628,7 +626,7 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
 
     const MgBf16Block32* blk_base = reinterpret_cast<const MgBf16Block32*>(kv_blocks_raw)
         + static_cast<int64_t>(hk) * stride_blocks + (t_start - buf_blk0);
-    uint32_t ph = 0u; // bits [0..7] = full_ph, bits [8..15] = empty_ph
+    uint32_t ph = 0u;
 
     auto issue_tma = [&](int s, int rt) {
         if (warp == 0 && mg_elect_one()) {
@@ -641,16 +639,17 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
         ph ^= (1u << s);
     };
     auto release_stage = [&](int s, int next_rt) {
-        __syncwarp(); // All lane reads must retire before the producer can refill this stage.
-        if (mg_elect_one()) mg_mbar_arrive(&empty_mb[s]);
-        if (next_rt < ntiles && warp == 0) {
+        if (next_rt >= ntiles) return;
+        // Stages 1..STAGES each have a named barrier. Only the producer
+        // warp waits for the last V load before reusing shared memory.
+        if (warp == 0) {
+            asm volatile("barrier.sync %0, %1;" :: "r"(s + 1), "n"(WARPS * 32) : "memory");
             if (lane == 0) {
-                mg_mbar_wait_sleep(&empty_mb[s], (ph >> (8 + s)) & 1u);
-                ph ^= (1u << (8 + s));
                 mg_mbar_arrive_tx(&full_mb[s], sizeof(MgBf16Block32));
                 mg_tma_load_1d(&st[s], blk_base + next_rt, sizeof(MgBf16Block32), &full_mb[s]);
             }
-            __syncwarp();
+        } else {
+            asm volatile("barrier.arrive %0, %1;" :: "r"(s + 1), "n"(WARPS * 32) : "memory");
         }
     };
 
