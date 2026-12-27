@@ -241,6 +241,7 @@ __device__ __forceinline__ uint4 mg_dequant_fp8_8_to_bf16_u4(
 }
 #else
 __device__ __forceinline__ uint16_t mg_cvt_f32x2_e4m3x2(float, float) { __trap(); return 0; }
+__device__ __forceinline__ uint32_t mg_cvt_e4m3x2_f16x2(uint16_t) { __trap(); return 0; }
 __device__ __forceinline__ uint32_t mg_pack_e4m3x4(float, float, float, float) { __trap(); return 0; }
 __device__ __forceinline__ void mg_dequant_fp8_8_to_f32(const uint8_t*, __half, float (&out)[8]) {
     __trap();

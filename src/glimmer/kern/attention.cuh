@@ -192,7 +192,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_qk_norm_rope_paged_de
             const int vh = hidx - (H + HK);
             if (lane < 16) {
                 const uint4 val = reinterpret_cast<const uint4*>(v_in + (static_cast<int64_t>(r) * HK + vh) * D)[lane];
-                reinterpret_cast<uint4*>(kv_out + static_cast<int64_t>(r) * (2 * kvw) + kvw + vh * D)[lane] = val;
+                auto dst = reinterpret_cast<uint4*>(kv_out + static_cast<int64_t>(r) * (2 * kvw) + kvw + vh * D);
                 if (kv_fp8) {
                     const __nv_bfloat162* vh2 = reinterpret_cast<const __nv_bfloat162*>(&val);
                     float f[8];
@@ -209,14 +209,17 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_qk_norm_rope_paged_de
                     const float qs = __half2float(hs);
                     const float inv_s = (am > 0.0f && qs > 0.0f) ? __frcp_rn(qs) : 0.0f;
                     uint8_t* vrow = reinterpret_cast<uint8_t*>(vc + kv_at);
-                    reinterpret_cast<uint2*>(vrow + vh * D)[lane] = make_uint2(
+                    const uint2 packed = make_uint2(
                         mg_pack_e4m3x4(f[0] * inv_s, f[1] * inv_s, f[2] * inv_s, f[3] * inv_s),
                         mg_pack_e4m3x4(f[4] * inv_s, f[5] * inv_s, f[6] * inv_s, f[7] * inv_s)
                     );
+                    reinterpret_cast<uint2*>(vrow + vh * D)[lane] = packed;
+                    dst[lane] = mg_dequant_fp8_8_to_bf16_u4(reinterpret_cast<const uint8_t*>(&packed), hs);
                     if ((lane & 3) == 0) {
                         reinterpret_cast<__half*>(vrow + HK * D)[vh * 4 + (lane >> 2)] = hs;
                     }
                 } else {
+                    dst[lane] = val;
                     reinterpret_cast<uint4*>(vc + kv_at + vh * D)[lane] = val;
                 }
             }
@@ -259,8 +262,6 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_qk_norm_rope_paged_de
             reinterpret_cast<__nv_bfloat162*>(dst + HALF)[lane] = ob;
         } else {
             __nv_bfloat16* dst_kv = kv_out + static_cast<int64_t>(r) * (2 * kvw) + head * D;
-            reinterpret_cast<__nv_bfloat162*>(dst_kv)[lane] = oa;
-            reinterpret_cast<__nv_bfloat162*>(dst_kv + HALF)[lane] = ob;
             if (kv_fp8) {
                 float ama = fmaxf(fabsf(a0), fabsf(a1));
                 float amb = fmaxf(fabsf(b0), fabsf(b1));
@@ -275,8 +276,16 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_qk_norm_rope_paged_de
                 const float inva = (ama > 0.0f && qsa > 0.0f) ? __frcp_rn(qsa) : 0.0f;
                 const float invb = (amb > 0.0f && qsb > 0.0f) ? __frcp_rn(qsb) : 0.0f;
                 uint8_t* krow = reinterpret_cast<uint8_t*>(kc + kv_at);
-                reinterpret_cast<uint16_t*>(krow + head * D)[lane] = mg_cvt_f32x2_e4m3x2(a0 * inva, a1 * inva);
-                reinterpret_cast<uint16_t*>(krow + head * D + HALF)[lane] = mg_cvt_f32x2_e4m3x2(b0 * invb, b1 * invb);
+                // The verifier must see exactly the value that a later round reads from the cache.
+                auto store = [&](int offset, uint16_t code, float scale) {
+                    reinterpret_cast<uint16_t*>(krow + head * D + offset)[lane] = code;
+                    uint32_t halves = mg_cvt_e4m3x2_f16x2(code);
+                    float2 f = __half22float2(*reinterpret_cast<__half2*>(&halves));
+                    reinterpret_cast<__nv_bfloat162*>(dst_kv + offset)[lane] =
+                        __floats2bfloat162_rn(f.x * scale, f.y * scale);
+                };
+                store(0, mg_cvt_f32x2_e4m3x2(a0 * inva, a1 * inva), qsa);
+                store(HALF, mg_cvt_f32x2_e4m3x2(b0 * invb, b1 * invb), qsb);
                 if ((lane & 15) == 0) {
                     const int g0 = lane >> 4;
                     __half* ksc = reinterpret_cast<__half*>(krow + HK * D) + head * 4;
@@ -284,6 +293,8 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_qk_norm_rope_paged_de
                     ksc[2 + g0] = hsb;
                 }
             } else {
+                reinterpret_cast<__nv_bfloat162*>(dst_kv)[lane] = oa;
+                reinterpret_cast<__nv_bfloat162*>(dst_kv + HALF)[lane] = ob;
                 __nv_bfloat16* dst_kc = kc + kv_at + head * D;
                 reinterpret_cast<__nv_bfloat162*>(dst_kc)[lane] = oa;
                 reinterpret_cast<__nv_bfloat162*>(dst_kc + HALF)[lane] = ob;

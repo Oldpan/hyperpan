@@ -412,9 +412,12 @@ void tree_case() {
             for (int j = 0; j < n; ++j)
                 std::fill_n(mem + h * page * 2 * stride + (511 + j) * stride, stride, Bf(float(j + 1)));
         if (stride == 256) {
-            tf_mg_tree_attn_tc<<<12 + 2 * n, 256, 16384>>>(sg, q, pos, d.ancestors, po, pm, pl, n, 2048, 3,
+            auto tree_kv = b.get<Bf>(n * 2 * KV);
+            for (int row = 0; row < n; ++row)
+                std::fill_n(tree_kv + row * 2 * KV, 2 * KV, Bf(float(row + 1)));
+            tf_mg_tree_attn_tc<<<12, 256, tree_smem>>>(sg, q, tree_kv, pos, d.ancestors, po, pm, pl, n, 2048, 3,
                                                            scale_attn, 0);
-            tf_mg_swa_merge<<<dim3(n, 32), 32>>>(po, pm, pl, out, nullptr, 32, 4, 0);
+            tf_mg_swa_merge<<<dim3(n, 32), 32>>>(po, pm, pl, out, nullptr, 32, 3, 0);
             sync();
             Test att{"TC prefix and branched GQA, sibling excluded"};
             for (int c = 0; c < Q; ++c) {

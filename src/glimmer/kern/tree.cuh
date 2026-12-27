@@ -12,58 +12,49 @@ __device__ __forceinline__ int tail_begin(int pos) {
     // is committed history and can be loaded once for 16 queries.
     return max(0, pos - 15) & ~31;
 }
-__device__ __forceinline__ int physical_key(int key, int base, uint64_t ancestors) {
-    if (key < base)
-        return key;
-    // Parents are topologically ordered. Select the (key-base)-th set bit.
-    for (int j = base; j < key; ++j)
-        ancestors &= ancestors - 1;
-    return base + __ffsll(ancestors) - 1;
-}
+constexpr int tail_rows = 64 + 15 + 31;
+constexpr int tree_smem = tail_rows * 2 * 128 * sizeof(__nv_bfloat16);
 } // namespace
 
-// Prefix CTAs fold 16 queries for 8 heads. A tail CTA folds all 16 GQA
-// heads for a single query, gathering just its path into the final 1-2 tiles.
+// cid 0 stages the shared tree and at most 46 preceding keys. Each warp
+// folds one query across its 16 GQA heads in absolute key order. The other
+// splits fold 16 queries per warp over complete, immutable prefix tiles.
 extern "C" __global__ void __launch_bounds__(256)
-    tf_mg_tree_attn_tc(AttnSegs sg, const __nv_bfloat16* __restrict__ q, const int* __restrict__ positions,
+    tf_mg_tree_attn_tc(AttnSegs sg, const __nv_bfloat16* __restrict__ q, const __nv_bfloat16* __restrict__ tree,
+                       const int* __restrict__ positions,
                        const uint64_t* __restrict__ masks, float* __restrict__ po, float* __restrict__ pm,
                        float* __restrict__ pl, int width, int window, int splits, float scale, int fp8) {
     using namespace attn_fold;
     extern __shared__ uint4 smem[];
-    uint4* ks = smem;
-    uint4* vs = smem + KT * C;
-    int tid = threadIdx.x, warp = tid / 32, lane = tid % 32, g = lane / 4, d = lane % 4;
-    const int tiles = (width + 15) / 16;
-    const int blocks = tiles * 4 * splits;
-    int idx = blockIdx.x;
-    const bool tail = idx >= blocks;
-    int seg = blockIdx.y;
-    int row0 = sg.ROW0[seg];
-    int base = sg.META[seg][0];
-    int cid = tail ? splits : (idx / 4) % splits;
-    int first = tail ? (idx - blocks) / 2 : idx / (splits * 4) * 16;
-    int kvh = tail ? (idx - blocks) % 2 : (idx / 2) % 2;
-    int head = kvh * 16 + (tail ? 0 : (idx % 2) * 8 + warp);
-    int len = tail ? 16 : min(width - first, 16);
-    int row = row0 + first;
-    int r0 = tail ? row : row + min(g, len - 1);
-    int r1 = tail ? row : row + min(g + 8, len - 1);
-    int pos0 = positions[r0], pos1 = positions[r1];
-    int lo0 = window ? max(0, pos0 + 1 - window) : 0;
-    int lo1 = window ? max(0, pos1 + 1 - window) : 0;
-    int hi0 = tail ? pos0 + 1 : tail_begin(pos0);
-    int hi1 = tail ? pos1 + 1 : tail_begin(pos1);
-    int start = tail ? tail_begin(pos0) : ((window ? max(0, base + 1 - window) : 0) / KT);
-    if (!tail)
-        start = (start + (cid + splits - start % splits) % splits) * KT;
-    int end = tail ? pos0 + 1 : (base / KT) * KT;
-    const uint64_t ancestors = tail ? masks[row] : 0;
+    const int tid = threadIdx.x, warp = tid / 32, lane = tid % 32, g = lane / 4, d = lane % 4;
+    const int idx = blockIdx.x, seg = blockIdx.y;
+    const int cid = (idx / 4) % splits;
+    const bool tail = cid == 0;
+    const int row0 = sg.ROW0[seg], base = sg.META[seg][0];
+    const int first = idx / (splits * 4) * 16;
+    const int kvh = (idx / 2) % 2;
+    const int head = kvh * 16 + (tail ? 0 : (idx % 2) * 8 + warp);
+    const int len = tail ? 16 : min(width - first, 16);
+    const int local = first + (tail ? (idx % 2) * 8 + warp : 0);
+    const int row = row0 + min(local, width - 1);
+    const int pos0 = positions[tail ? row : row + min(g, len - 1)];
+    const int pos1 = positions[tail ? row : row + min(g + 8, len - 1)];
+    const int lo0 = window ? max(0, pos0 + 1 - window) : 0;
+    const int lo1 = window ? max(0, pos1 + 1 - window) : 0;
+    const int hi0 = tail ? pos0 + 1 : tail_begin(pos0);
+    const int hi1 = tail ? pos1 + 1 : tail_begin(pos1);
+    const int stripes = splits - 1;
+    const int tile0 = (window ? max(0, base + 1 - window) : 0) / KT;
+    const int start = tail ? tail_begin(base) : (tile0 + (cid - 1 + stripes - tile0 % stripes) % stripes) * KT;
+    const int end = tail ? base + width : (base / KT) * KT;
     auto address = [&](int i) {
-        return (static_cast<int64_t>(tail ? row : row + min(i, len - 1)) * 32 + head + (tail ? i : 0)) * D;
+        return ((tail ? row : row + min(i, len - 1)) * 32 + head + (tail ? i : 0)) * D;
     };
-    auto out_idx = [&](int i) { return (address(i) / D) * (splits + 1) + cid; };
+    auto out_idx = [&](int i) { return (address(i) / D) * splits + cid; };
+    if (tail && first + (idx % 2) * 8 >= width)
+        return;
     if (start >= end) {
-        if (d == 0 && (!tail || !warp)) {
+        if (d == 0) {
             if (g < len) {
                 pm[out_idx(g)] = -CUDART_INF_F;
                 pl[out_idx(g)] = 0;
@@ -90,40 +81,69 @@ extern "C" __global__ void __launch_bounds__(256)
     const auto vis = [&](int r, int key) {
         return r < len && (r < 8 ? key >= lo0 && key < hi0 : key >= lo1 && key < hi1);
     };
-    for (int k0 = start; k0 < end; k0 += KT * (tail ? 1 : splits)) {
+    uint4* ks = smem;
+    uint4* vs = smem + (tail ? tail_rows : KT) * C;
+    auto load_prefix = [&](int key, int r, int c) {
+        auto at = key_at(sg.PT[seg], sg.PS, key, stride);
+        if (fp8) {
+            auto read = [&](const __nv_bfloat16* ptr) {
+                auto p = reinterpret_cast<const uint8_t*>(ptr + at);
+                return mg_dequant_fp8_8_to_bf16_u4(p + kvh * D + c * 8,
+                                                    reinterpret_cast<const __half*>(p + 256)[kvh * 4 + c / 4]);
+            };
+            ks[sw(r, c)] = read(sg.KC[seg]);
+            vs[sw(r, c)] = read(sg.VC[seg]);
+        } else {
+            at += kvh * D + c * 8;
+            cp16z(ks + sw(r, c), sg.KC[seg] + at, true);
+            cp16z(vs + sw(r, c), sg.VC[seg] + at, true);
+        }
+    };
+    if (tail) {
+        __shared__ int path[8][16];
+        // Invert the ancestor bitmap once per query instead of walking
+        // parents for every vector load. Each rank has exactly one writer.
+        uint64_t mask = masks[row];
 #pragma unroll
-        for (int i = tid; i < KT * C; i += 256) {
-            int r = i / C, c = i % C, key = k0 + r;
-            bool valid = key < end;
-            int physical = valid ? (tail ? physical_key(key, base, ancestors) : key) : 0;
-            auto at = key_at(sg.PT[seg], sg.PS, physical, stride);
-            if (fp8) {
-                auto read = [&](const __nv_bfloat16* ptr) {
-                    auto p = reinterpret_cast<const uint8_t*>(ptr + at);
-                    return valid
-                               ? mg_dequant_fp8_8_to_bf16_u4(p + kvh * D + c * 8, reinterpret_cast<const __half*>(
-                                                                                      p + 256)[kvh * 4 + c / 4])
-                               : make_uint4(0, 0, 0, 0);
-                };
-                ks[sw(r, c)] = read(sg.KC[seg]);
-                vs[sw(r, c)] = read(sg.VC[seg]);
-            } else {
-                at += kvh * D + c * 8;
-                cp16z(ks + sw(r, c), sg.KC[seg] + at, valid);
-                cp16z(vs + sw(r, c), sg.VC[seg] + at, valid);
+        for (int i = lane; i < 64; i += 32)
+            if (mask & (1ull << i))
+                path[warp][__popcll(mask & ((1ull << i) - 1))] = base - start + i;
+        for (int i = tid; i < (end - start) * C; i += 256) {
+            int r = i / C, c = i % C, key = start + r;
+            if (key < base)
+                load_prefix(key, r, c);
+            else {
+                auto src = tree + (row0 + key - base) * 4 * D + kvh * D + c * 8;
+                cp16z(ks + sw(r, c), src, true);
+                cp16z(vs + sw(r, c), src + 2 * D, true);
             }
         }
-        if (!fp8) {
-            commit();
-            cp_wait<0>();
+        commit();
+        cp_wait<0>();
+        __syncthreads();
+        if (local >= width)
+            return;
+        for (int k0 = tail_begin(pos0); k0 < hi0; k0 += KT) {
+            auto physical = [&](int r) {
+                int key = k0 + r;
+                return key < base ? key - start : key < hi0 ? path[warp][key - base] : 0;
+            };
+            f.tile(qa, ks, vs, scale, lane, k0, vis, physical);
         }
-        __syncthreads();
-        if (!tail || !warp)
+    } else {
+        for (int k0 = start; k0 < end; k0 += KT * stripes) {
+#pragma unroll
+            for (int i = tid; i < KT * C; i += 256)
+                load_prefix(k0 + i / C, i / C, i % C);
+            if (!fp8) {
+                commit();
+                cp_wait<0>();
+            }
+            __syncthreads();
             f.tile(qa, ks, vs, scale, lane, k0, vis);
-        __syncthreads();
+            __syncthreads();
+        }
     }
-    if (tail && warp)
-        return;
 #pragma unroll
     for (int h = 0; h < 2; ++h) {
         int r = g + 8 * h;

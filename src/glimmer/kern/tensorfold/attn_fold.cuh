@@ -38,6 +38,9 @@ __device__ __forceinline__ uint32_t pack(float lo, float hi) {
 __device__ __forceinline__ int sw(int r, int c) { return r * C + (c ^ (r & 7)); }
 
 // One warp's fold over a 32-key tile: scores masked by `vis(row, key)`, online softmax, P x V (KEEP: o's inf stays).
+struct Identity {
+    __device__ __forceinline__ int operator()(int r) const { return r; }
+};
 struct Fold {
     float o[NB][4];
     float m0 = -INFINITY, m1 = -INFINITY, l0 = 0.f, l1 = 0.f;
@@ -47,9 +50,9 @@ struct Fold {
         for (int i = 0; i < NB; ++i) o[i][0] = o[i][1] = o[i][2] = o[i][3] = 0.f;
     }
 
-    template <bool KEEP = false, typename Vis>
+    template <bool KEEP = false, typename Vis, typename Row = Identity>
     __device__ __forceinline__ void tile(const uint32_t (&qa)[K16][4], const uint4* ks, const uint4* vs, float scale,
-                                         int lane, int k0, Vis vis) {
+                                         int lane, int k0, Vis vis, Row row = {}) {
         const int g8 = lane / 4, qd = lane % 4, mt = lane / 8;
         float sc[4][4];
 #pragma unroll
@@ -57,7 +60,7 @@ struct Fold {
 #pragma unroll
             for (int n = 0; n < 4; n += 2) {
                 uint32_t b[4];
-                ldmatrix4(b, ks + sw(8 * (n + mt / 2) + lane % 8, 2 * k + mt % 2));
+                ldmatrix4(b, ks + sw(row(8 * (n + mt / 2) + lane % 8), 2 * k + mt % 2));
                 if (k == 0) {
                     mma0(sc[n], qa[k], b[0], b[1]);
                     mma0(sc[n + 1], qa[k], b[2], b[3]);
@@ -123,7 +126,7 @@ struct Fold {
 #pragma unroll
             for (int i = 0; i < NB; i += 2) {
                 uint32_t b[4];
-                ldmatrix4t(b, vs + sw(16 * j + 8 * (mt % 2) + lane % 8, i + mt / 2));
+                ldmatrix4t(b, vs + sw(row(16 * j + 8 * (mt % 2) + lane % 8), i + mt / 2));
                 mma(o[i], pa[j], b[0], b[1]);
                 mma(o[i + 1], pa[j], b[2], b[3]);
             }
