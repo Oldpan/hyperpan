@@ -53,7 +53,7 @@ void Engine::prepare_rounds() {
     if (options_.profile)
         for (auto& e : events_)
             GLIMMER_CUDA(cudaEventCreate(&e));
-    staging_.allocate((draft ? 304ull : 1ull) << 20);
+    staging_.allocate((draft ? 512ull : 1ull) << 20);
     d.input = staging_.take<RoundInput>(1);
     d.output = staging_.take<RoundOutput>(1);
     d.trees = staging_.take<SelectTreeOut>(4);
@@ -78,6 +78,16 @@ void Engine::prepare_rounds() {
         d.anchors = staging_.take<Bf>(4 * rank);
         d.positions = staging_.take<int>(window);
         d.ids = staging_.take<int>(64);
+        auto& screen = d.screen;
+        screen.signs = staging_.take<uint16_t>(size_t(vocab) * H / 16);
+        screen.scales = staging_.take<uint8_t>(size_t(vocab) * H / 64);
+        screen.bits = staging_.take<uint32_t>((vocab + 31) / 32);
+        screen.ids = staging_.take<uint32_t>(short_limit);
+        screen.count = staging_.take<uint32_t>(1);
+        screen.maxima = staging_.take<uint32_t>(64);
+        screen.hist = staging_.take<uint32_t>(64 * 256);
+        screen.logits = staging_.take<float>(64 * short_limit);
+        prepare_screen(s, w_.head, screen, staging_.take<float>(H));
         std::fprintf(stderr, "drafter_bytes=%zu staging=%zu draft_rings=%zu\n", assistant_.used, staging_.used,
                      rings_.capacity);
     }

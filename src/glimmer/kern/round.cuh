@@ -57,7 +57,38 @@ extern "C" __global__ void tf_mg_selector_projection(const Bf* x, const Bf* w, B
         out[row * rank + col] = __float2bfloat16_rn(sum);
 }
 
+void prepare_screen(cudaStream_t s, const Linear& head, Shortlist screen, float* mean) {
+    GLIMMER_CUDA(cudaMemsetAsync(screen.bits, 0, ((vocab + 31) / 32) * sizeof(uint32_t), s));
+    tf_mg_df2_build_head1bit_mean<<<H / 64, 256, 0, s>>>(head.codes, head.scales, head.scale, vocab, H, mean);
+    tf_mg_df2_build_head1bit_pack<<<vocab / 64, 256, 0, s>>>(head.codes, head.scales, head.scale, mean, vocab, H,
+                                                             screen.signs, screen.scales);
+    GLIMMER_CUDA(cudaGetLastError());
+}
 namespace {
+void draft_head(cudaStream_t s, const Linear& head, Workspace x, DraftWorkspace d, int streams) {
+    const int rows = streams * (block - 1);
+    auto a = d.screen;
+    auto scores = reinterpret_cast<__half*>(x.logits);
+    tf_mg_df2_quant_h_nvfp4<<<rows, 256, 0, s>>>(x.x, rows, H, block, x.a, x.sa, x.act, a.maxima, a.hist);
+    auto screen = rows <= 16   ? tf_mg_df2_head_screen16
+                  : rows <= 32 ? tf_mg_df2_head_screen32
+                               : tf_mg_df2_head_screen64;
+    screen<<<div_up(vocab, 256), 128, 0, s>>>(x.a, x.sa, x.act, a.signs, a.scales, head.scale, scores, a.maxima,
+                                              rows, vocab, vocab, H);
+    tf_mg_df2_shortlist_hist<<<dim3(rows, 4), 256, 0, s>>>(scores, a.maxima, a.hist, rows, vocab);
+    tf_mg_df2_shortlist_mark<<<dim3(rows, 4), 256, 0, s>>>(scores, a.maxima, a.hist, a.bits, rows, vocab,
+                                                           rows <= 16   ? 1024
+                                                           : rows <= 32 ? 640
+                                                                        : 512);
+    tf_mg_df2_shortlist_compact<<<1, 256, 0, s>>>(a.bits, a.ids, a.count, (vocab + 31) / 32, short_limit);
+    auto exact = rows <= 16   ? tf_mg_df2_head_exact_shortlist16
+                 : rows <= 32 ? tf_mg_df2_head_exact_shortlist32
+                              : tf_mg_df2_head_exact_shortlist64;
+    exact<<<short_limit / 64, 128, 0, s>>>(x.x, head.codes, head.scales, head.scale, a.ids, a.count, a.logits,
+                                           rows, H, block, short_limit);
+    tf_mg_df2_topk_shortlist<<<rows, 256, 0, s>>>(a.logits, a.ids, a.count, rows, 64, short_limit, 1.f, 0.f,
+                                                  d.values, d.candidates);
+}
 void norm_rope(cudaStream_t s, int rows, int heads, const float* norm, const float* freq, int* pos, Bf* x, Bf* tmp,
                Bf* out) {
     tf_mg_rmsnorm<<<rows * heads, 256, 0, s>>>(x, norm, tmp, 128, pre, 0);
@@ -129,16 +160,14 @@ void draft_pass(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspa
     }
     tf_mg_rmsnorm<<<rows, 256, 0, s>>>(x.h, a.norm, x.x, H, pre, 0);
     tf_mg_selector_projection<<<dim3(rows, rank / 8), 256, 0, s>>>(x.x, a.projection, d.projected);
-    tf_mg_bf16_to_f16<<<div_up(rows * H, 2048), 256, 0, s>>>(x.x, reinterpret_cast<__half*>(x.sub), rows * H);
-    lm_head(s, w.head, x.sub, x.logits, nullptr, rows, 0);
+    draft_head(s, w.head, x, d, streams);
 }
 void top64(cudaStream_t s, const Bf* logits, DraftWorkspace d, int rows, int stride) {
     tf_mg_df2_topk_split<<<dim3(rows, 4), 256, 0, s>>>(logits, rows, vocab, 64, stride, d.partial, d.indices);
     tf_mg_df2_topk_merge<<<rows, 256, 0, s>>>(d.partial, d.indices, rows, 64, 4, 1.f, 0.f, d.values, d.candidates);
 }
-void select(cudaStream_t s, const DraftWeights& a, Workspace x, DraftWorkspace d, int streams) {
+void select(cudaStream_t s, const DraftWeights& a, DraftWorkspace d, int streams) {
     constexpr int depth = block - 1;
-    top64(s, x.logits, d, depth * streams, block);
     tf_mg_df2_gather_succ<<<dim3(depth * 4, streams), 256, 0, s>>>(d.candidates, a.succ, a.pred, d.input->params,
                                                                    d.succ, d.pred, d.anchors, depth, 64, vocab);
     tf_mg_df2_select_tree<<<streams, 256, 0, s>>>(d.values, d.candidates, d.projected, d.pred, d.anchors, d.succ,
@@ -188,7 +217,7 @@ void speculate(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspac
     if (b.draft) {
         draft_pass(s, w, a, x, d, b.streams);
         mark(1);
-        select(s, a, x, d, b.streams);
+        select(s, a, d, b.streams);
     }
     tf_mg_make_tree<<<b.streams, 64, 0, s>>>(d, x.pos, x.ids, b.width, b.draft);
     mark(2);

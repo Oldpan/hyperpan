@@ -64,7 +64,16 @@ struct RoundOutput {
     ResultPath path[4];
 };
 static_assert(sizeof(RoundOutput) < 1024);
+constexpr int short_limit = 28672;
+struct Shortlist {
+    uint16_t* signs;
+    uint8_t* scales;
+    uint32_t *bits, *ids, *count, *maxima, *hist;
+    float* logits;
+};
+void prepare_screen(cudaStream_t s, const Linear& head, Shortlist screen, float* mean);
 struct DraftWorkspace {
+    Shortlist screen;
     RoundInput* input;
     RoundOutput* output;
     SelectTreeOut* trees;

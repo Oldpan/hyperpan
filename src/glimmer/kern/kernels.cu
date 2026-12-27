@@ -9,6 +9,7 @@ using glimmer::SelectStreamParam;
 using glimmer::SelectTreeOut;
 #include "df2.cuh"
 #include "accept.cuh"
+#include "shortlist.cuh"
 #include "src/gpu/kernels.cuh"
 #include "check.h"
 #include <algorithm>
@@ -93,7 +94,7 @@ void lm_head(cudaStream_t s, const Linear& w, Bf* in, Bf* logits, uint32_t* flag
     auto kernel = m <= 16 ? tf_mg_w4a16_head_softcap16_f16
                   : wide  ? tf_mg_w4a16_head_softcap32_bn128_w8_f16
                           : tf_mg_w4a16_head_softcap64_f16;
-    GLIMMER_CUDA(fp4::gpu::launch_pdl(kernel, dim3(vocab / (wide ? 128 : 64)), dim3(wide ? 256 : 128),
+    GLIMMER_CUDA(fp4::gpu::launch_pdl(kernel, dim3(div_up(vocab, wide ? 128 : 64)), dim3(wide ? 256 : 128),
                                       m <= 16 ? 17408
                                       : wide  ? 34816
                                               : 31488,
