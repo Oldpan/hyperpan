@@ -105,13 +105,13 @@ void Engine::upload(std::span<const Step> steps, int width) {
         p.anchor = anchor;
         p.top_k = opts.top_k;
         p.is_sampled = opts.sampled();
-        p.use_tree = p.is_sampled;
+        p.use_tree = 1;
         p.temperature = p.is_sampled ? opts.temperature : 1.f;
         p.top_p = p.is_sampled ? opts.top_p : 1.f;
-        p.children = p.is_sampled ? 6 : 1;
+        p.children = 6;
         int cap = steps.size() == 1 ? 63 : steps.size() == 4 ? 7 : 15;
-        p.nodes = std::min(width - 1, p.is_sampled ? cap : 15);
-        p.tau = p.is_sampled ? 1.6f : 1.f;
+        p.nodes = std::min(width - 1, cap);
+        p.tau = 1.6f;
         p.edge_w = p.noise_w = p.edge_w0 = p.depth_decay = p.chance_scale = 1;
         p.top_p_slack = .01f;
         p.soft_p = p.nodes > 15 ? 1.f : 0;
@@ -178,17 +178,14 @@ Round Engine::round(std::span<const Step> steps) {
     int count = int(steps.size());
     require(count >= 1 && count <= 4, "Invalid decode batch");
     int width = count == 1 ? 64 : count == 2 ? 32 : 16;
-    bool greedy = true, lp = false, wide = false;
+    bool lp = false, wide = false;
     int room = options_.ctx;
     for (auto& step : steps) {
-        greedy &= !step.sampling.sampled();
         lp |= step.sampling.logprobs;
         wide |= step.sampling.wide();
         room = std::min(room, options_.ctx - step.position);
         require(step.position >= 0 && room > 0 && step.anchor >= 0 && step.anchor < vocab, "Invalid decode row");
     }
-    if (greedy)
-        width = 16;
     if (room < width)
         width = room >= 32 ? 32 : room >= 16 ? 16 : 1;
     if (options_.drafter.empty())
