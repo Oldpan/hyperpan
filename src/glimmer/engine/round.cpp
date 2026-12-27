@@ -353,9 +353,20 @@ void Engine::transfer(int slot, Snapshot& snap, bool restore) {
             int n = std::min(capacity - start, rows - r);
             auto src = reinterpret_cast<char*>(base) + start * stride;
             auto dst = ptr + r * stride;
-            GLIMMER_CUDA(cudaMemcpy2DAsync(restore ? src : dst, restore ? pitch : packed, restore ? dst : src,
-                                           restore ? packed : pitch, n * stride, planes, cudaMemcpyDeviceToDevice,
-                                           s));
+            // cudaMemcpy2DAsync validates the whole pitched allocation,
+            // including holes between VMM planes. Copy only mapped spans.
+            if (options_.kv_on_demand && planes == 26) {
+                for (int plane = 0; plane < planes; ++plane) {
+                    auto from = src + size_t(plane) * pitch;
+                    auto to = dst + size_t(plane) * packed;
+                    GLIMMER_CUDA(cudaMemcpyAsync(restore ? from : to, restore ? to : from,
+                                                 n * stride, cudaMemcpyDeviceToDevice, s));
+                }
+            } else {
+                GLIMMER_CUDA(cudaMemcpy2DAsync(restore ? src : dst, restore ? pitch : packed, restore ? dst : src,
+                                               restore ? packed : pitch, n * stride, planes, cudaMemcpyDeviceToDevice,
+                                               s));
+            }
             r += n;
             start = 0;
         }

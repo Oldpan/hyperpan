@@ -317,6 +317,7 @@ template <class Backend> struct Service {
                         .completion_tokens = n,
                         .reasoning_tokens = thought});
         } catch (const std::exception& e) {
+            std::cerr << "Glimmer generation failed: " << e.what() << '\n';
             out.fail(e.what());
         }
     }
