@@ -596,11 +596,15 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
     const int unit = HAS_WINDOW ? unit_idx : (q_units - 1 - unit_idx);
     const int bx_min = q_start_block + unit * Q_PER_CTA;
     const int bx = bx_min + (warp >> 2);
-    const int row0 = bx * 16;
+    // Full tiles use fused scale/subtraction, masked tiles round the
+    // scaled score first. Anchor the mask decision to absolute positions
+    // so a cached cut cannot move a key between the two arithmetic paths.
+    const int lead = p0 % BN32;
+    const int row0 = bx * 16 - lead;
     const int head = hk * G + hg * HPC + (warp & 3);
 
-    const int cta_q_min = p0 + bx_min * 16;
-    const int cta_q_max = p0 + min((bx_min + Q_PER_CTA) * 16, W) - 1;
+    const int cta_q_min = p0 + bx_min * 16 - lead;
+    const int cta_q_max = min(cta_q_min + Q_PER_CTA * 16, p0 + W) - 1;
     const int k_min = (HAS_WINDOW && cta_q_min + 1 > window) ? (cta_q_min + 1 - window) : 0;
     const int t_start = k_min / BN32;
     const int t_end = cta_q_max / BN32 + 1;
@@ -622,15 +626,15 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
 
     uint32_t qa[K16][4];
     {
-        const int r0 = row0 + g, r1 = r0 + 8;
-        const uint32_t* q0 = reinterpret_cast<const uint32_t*>(q + (static_cast<int64_t>(min(r0, W - 1)) * H + head) * D);
-        const uint32_t* q1 = reinterpret_cast<const uint32_t*>(q + (static_cast<int64_t>(min(r1, W - 1)) * H + head) * D);
+        const unsigned r0 = row0 + g, r1 = r0 + 8;
+        const uint32_t* q0 = reinterpret_cast<const uint32_t*>(q + (static_cast<int64_t>(min(r0, unsigned(W - 1))) * H + head) * D);
+        const uint32_t* q1 = reinterpret_cast<const uint32_t*>(q + (static_cast<int64_t>(min(r1, unsigned(W - 1))) * H + head) * D);
 #pragma unroll
         for (int k = 0; k < K16; ++k) {
-            qa[k][0] = r0 < W ? q0[8 * k + qd] : 0u;
-            qa[k][1] = r1 < W ? q1[8 * k + qd] : 0u;
-            qa[k][2] = r0 < W ? q0[8 * k + qd + 4] : 0u;
-            qa[k][3] = r1 < W ? q1[8 * k + qd + 4] : 0u;
+            qa[k][0] = r0 < unsigned(W) ? q0[8 * k + qd] : 0u;
+            qa[k][1] = r1 < unsigned(W) ? q1[8 * k + qd] : 0u;
+            qa[k][2] = r0 < unsigned(W) ? q0[8 * k + qd + 4] : 0u;
+            qa[k][3] = r1 < unsigned(W) ? q1[8 * k + qd + 4] : 0u;
         }
     }
     __syncthreads();
@@ -852,7 +856,7 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
 #pragma unroll
     for (int i = 0; i < C; ++i) {
         const int d = 8 * i + 2 * qd;
-        if (r0 < W) {
+        if (unsigned(r0) < unsigned(W)) {
             const int64_t off0 = (static_cast<int64_t>(r0) * H + head) * D + d;
             float v0 = tdiv(o[i][0], l0), v1 = tdiv(o[i][1], l0);
             if (gate != nullptr) {
@@ -867,7 +871,7 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
                 *reinterpret_cast<uint32_t*>(out + off0) = pack(v0, v1);
             }
         }
-        if (r1 < W) {
+        if (unsigned(r1) < unsigned(W)) {
             const int64_t off1 = (static_cast<int64_t>(r1) * H + head) * D + d;
             float v2 = tdiv(o[i][2], l1), v3 = tdiv(o[i][3], l1);
             if (gate != nullptr) {

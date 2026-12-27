@@ -156,7 +156,9 @@ void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, 
     }
     tf_mg_qk_norm_rope_paged_prefill<<<m, 256, 0, s>>>(x.q, x.k, x.v, freq, kv.key, kv.value, kv.table, ps, pos,
                                                        32, 2, swa, scale_q, pre, kv.fp8);
-    const int first = swa ? std::max(0, pos + 1 - window) / 32 : 0;
+    // Keep the same query tiles as an uninterrupted prefill. A cached
+    // prefix can leave a partial tile at either end of this slice.
+    const int first = swa ? std::max(0, (pos & ~31) + 1 - window) / 32 : 0;
     int count = div_up(pos + m, 32) - first;
     // Keep the distance between KV heads constant through the entire
     // prefill. Repack the boundary tile if the last slice was partial.
@@ -171,7 +173,7 @@ void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, 
     auto dst = static_cast<MgBf16Block32*>(x.blocks) + skip;
     tf_mg_pack_kv_bf16_sw<<<dim3(2, added), 256, 0, s>>>(kv.key, kv.value, kv.table, ps, dst, first + skip,
                                                          count, pos + m, 2, kv.fp8);
-    int groups = div_up(m, 16), pairs = groups / 2;
+    int groups = div_up((pos & 31) + m, 16), pairs = groups / 2;
     if (pairs) {
         if (swa)
             tf_mg_attn_bf16_tma_w8_swa<<<8 * pairs, 256, 65664, s>>>(

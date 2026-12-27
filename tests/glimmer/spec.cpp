@@ -70,6 +70,38 @@ void run(const fs::path& model, const fs::path& assistant) {
         require(std::ranges::equal(reference, e.scores(0)), "Idle prefill changed resumed logits");
         std::cout << "{\"repeat_prefill\":" << n << ",\"idle_resume\":true,\"bit_equal\":true}\n";
     }
+    // A cached suffix can start in either half of a query tile. Its
+    // mask and rounding must agree with the original, unsliced prompt,
+    // including the oldest partial key tile beyond the sliding window.
+    for (int base : {0, chunk}) {
+        const int n = base + 237;
+        Ids ids(n);
+        for (int i = 0; i < n; ++i)
+            ids[i] = (i * 7919) % 50000;
+        auto fill = [&](int slot, int cut) {
+            Step step{slot, 0, -1, {42, 0.f, 1.f, 1, true}};
+            if (base) {
+                e.prefill(step, std::span(ids).first(base), n);
+                step.position = base;
+            }
+            e.prefill(step, std::span(ids).subspan(base, cut - base), n - base);
+            step.position = cut;
+            return step;
+        };
+        fill(0, n);
+        auto reference = e.scores(0);
+        std::vector<float> expected(reference.begin(), reference.end());
+        std::array<PromptSlice, 4> parts;
+        constexpr int cuts[] = {56, 96, 159, 171};
+        for (int j = 0; j < 4; ++j) {
+            int cut = base + cuts[j];
+            parts[j] = {fill(j, cut), std::span(ids).subspan(cut), true};
+        }
+        e.prefill_group(parts);
+        for (int j = 0; j < 4; ++j)
+            require(std::ranges::equal(expected, e.scores(j)), "Cached cut changed prompt logits");
+        std::cout << "{\"cached_cuts\":4,\"tokens\":" << n << ",\"bit_equal\":true}\n";
+    }
     // Uneven segments must retain their own positions, KV, logprobs
     // and sampling parameters, including the single-row gather case.
     for (bool tma : {false, true}) {
