@@ -277,7 +277,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
     int group
 ) {
 #if defined(__CUDA_ARCH_FEAT_SM120_ALL) || defined(__CUDA_ARCH_FEAT_SM121_ALL)
-    constexpr int BM = 128, BN = 64, WN = 4, STAGES = 2, WARPS = 8;
+    constexpr int BM = 128, BN = 64, WN = 4, STAGES = 2;
     struct Stage {
         uint4 a[BM][4];
         uint2 bg[2][256];
@@ -288,7 +288,6 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
     __shared__ __align__(128) Stage st[STAGES];
     __shared__ __align__(128) uint4 sa_buf[3][BM];
     __shared__ __align__(8) uint64_t mbar[STAGES];
-    __shared__ __align__(8) uint64_t empty_mb[STAGES];
 
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
     const int wm = warp / WN, wn = warp % WN;
@@ -301,12 +300,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
     if (tid == 0) {
         mg_mbar_init(&mbar[0], 1);
         mg_mbar_init(&mbar[1], 1);
-        mg_mbar_init(&empty_mb[0], WARPS);
-        mg_mbar_init(&empty_mb[1], WARPS);
         asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
     }
     __syncthreads();
-    uint32_t ph = 0u, eph = 0u;
+    uint32_t ph = 0u;
 
     const int tile = blockIdx.x;
     if (tile >= total_tiles) return;
@@ -378,30 +375,14 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
             mg_mbar_wait_sleep(&mbar[0], (ph >> 0) & 1u);
             ph ^= 1u;
             comp(0, s0);
-            __syncwarp(); // All lane reads must retire before the producer can refill this stage.
-            if (mg_elect_one()) mg_mbar_arrive(&empty_mb[0]);
-            if (kg2 + 2 < KG2 && warp == 0) {
-                if (lane == 0) {
-                    mg_mbar_wait_sleep(&empty_mb[0], (eph >> 0) & 1u);
-                    eph ^= 1u;
-                    issue_one(0, kg2 + 2, s1);
-                }
-                __syncwarp();
-            }
+            __syncthreads();
+            if (kg2 + 2 < KG2 && tid == 0) issue_one(0, kg2 + 2, s1);
             if (kg2 + 1 < KG2) {
                 mg_mbar_wait_sleep(&mbar[1], (ph >> 1) & 1u);
                 ph ^= 2u;
                 comp(1, s0);
-                __syncwarp(); // All lane reads must retire before the producer can refill this stage.
-                if (mg_elect_one()) mg_mbar_arrive(&empty_mb[1]);
-                if (kg2 + 3 < KG2 && warp == 0) {
-                    if (lane == 0) {
-                        mg_mbar_wait_sleep(&empty_mb[1], (eph >> 1) & 1u);
-                        eph ^= 2u;
-                        issue_one(1, kg2 + 3, s1);
-                    }
-                    __syncwarp();
-                }
+                __syncthreads();
+                if (kg2 + 3 < KG2 && tid == 0) issue_one(1, kg2 + 3, s1);
             }
         };
         int kg2 = 0;
@@ -485,7 +466,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
     int group
 ) {
 #if defined(__CUDA_ARCH_FEAT_SM120_ALL) || defined(__CUDA_ARCH_FEAT_SM121_ALL)
-    constexpr int BM = 128, BN = 128, WN = 4, STAGES = 2, WARPS = 8;
+    constexpr int BM = 128, BN = 128, WN = 4, STAGES = 2;
     struct Stage {
         uint4 a[BM][4];
         uint2 b[2][2][256];
@@ -494,7 +475,6 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
     __shared__ __align__(128) Stage st[STAGES];
     __shared__ __align__(128) uint4 sa_buf[3][BM];
     __shared__ __align__(8) uint64_t mbar[STAGES];
-    __shared__ __align__(8) uint64_t empty_mb[STAGES];
 
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
     const int wm = warp / WN, wn = warp % WN;
@@ -508,12 +488,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
     if (tid == 0) {
         mg_mbar_init(&mbar[0], 1);
         mg_mbar_init(&mbar[1], 1);
-        mg_mbar_init(&empty_mb[0], WARPS);
-        mg_mbar_init(&empty_mb[1], WARPS);
         asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
     }
     __syncthreads();
-    uint32_t ph = 0u, eph = 0u;
+    uint32_t ph = 0u;
 
     const int tile = blockIdx.x;
     if (tile >= total_tiles) return;
@@ -598,30 +576,14 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
             mg_mbar_wait_sleep(&mbar[0], (ph >> 0) & 1u);
             ph ^= 1u;
             comp(0, s0);
-            __syncwarp(); // All lane reads must retire before the producer can refill this stage.
-            if (mg_elect_one()) mg_mbar_arrive(&empty_mb[0]);
-            if (kg2 + 2 < KG2 && warp == 0) {
-                if (lane == 0) {
-                    mg_mbar_wait_sleep(&empty_mb[0], (eph >> 0) & 1u);
-                    eph ^= 1u;
-                    issue_one(0, kg2 + 2, s1);
-                }
-                __syncwarp();
-            }
+            __syncthreads();
+            if (kg2 + 2 < KG2 && tid == 0) issue_one(0, kg2 + 2, s1);
             if (kg2 + 1 < KG2) {
                 mg_mbar_wait_sleep(&mbar[1], (ph >> 1) & 1u);
                 ph ^= 2u;
                 comp(1, s0);
-                __syncwarp(); // All lane reads must retire before the producer can refill this stage.
-                if (mg_elect_one()) mg_mbar_arrive(&empty_mb[1]);
-                if (kg2 + 3 < KG2 && warp == 0) {
-                    if (lane == 0) {
-                        mg_mbar_wait_sleep(&empty_mb[1], (eph >> 1) & 1u);
-                        eph ^= 2u;
-                        issue_one(1, kg2 + 3, s1);
-                    }
-                    __syncwarp();
-                }
+                __syncthreads();
+                if (kg2 + 3 < KG2 && tid == 0) issue_one(1, kg2 + 3, s1);
             }
         };
         int kg2 = 0;
