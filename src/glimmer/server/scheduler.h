@@ -312,16 +312,41 @@ template <class Backend> class Scheduler {
         }
     }
 
-    // Share a completed full chunk only when all of it is equal, the
-    // salt permits reuse, and neither request needs draft taps from it.
+    // Split the last chunk at a complete attention tile when a burst
+    // shares a long system prompt. Keep one row for each request's own
+    // head. The source must have captured every tap its peers need.
+    int shared_end(const Job& source) const {
+        int pos = source.step.position, last = source.prompt_n - 1;
+        if (!source.cache || running.size() < 2 || options.w4a16_prefill || last - pos < 512)
+            return 0;
+        int end = 0;
+        for (auto other : running) {
+            if (!other || other == &source || !other->cache || other->salt != source.salt ||
+                other->step.anchor >= 0 || other->prompt_n < source.prompt_n || other->cancelled())
+                continue;
+            int common =
+                int(std::mismatch(source.prompt.begin(), source.prompt.begin() + last, other->prompt.begin())
+                        .first -
+                    source.prompt.begin()) /
+                32 * 32;
+            if (common - pos >= 512 && common > other->step.position)
+                end = end ? std::min(end, common) : common;
+        }
+        return end;
+    }
+
     void share_chunk(Job& source) {
         int end = source.step.position;
-        if (!source.cache || end % chunk || source.prompt_n - end < window || source.tma != end)
+        if (!source.cache || source.tma != end || running.size() < 2)
             return;
+        // At most the last window of source taps has been projected.
+        // A peer whose last window starts earlier needs its own prefill.
+        int needed = std::min(window, source.prompt_n - end);
         Snapshot snapshot;
         for (auto& other : running) {
             if (!other || other == &source || !other->cache || other->salt != source.salt ||
-                other->step.position >= end || other->prompt_n - end < window || other->cancelled() ||
+                other->step.position >= end || other->prompt_n - end < needed || other->cancelled() ||
+                tma_end(other->prompt_n, options.w4a16_prefill) < end ||
                 !std::equal(source.prompt.begin(), source.prompt.begin() + end, other->prompt.begin()))
                 continue;
             if (!snapshot.data)
@@ -344,14 +369,23 @@ template <class Backend> class Scheduler {
         int left = j->prompt_n - s.position;
         int limit = options.w4a16_prefill ? 64 : chunk;
         int n = std::min(left, limit - s.position % limit);
+        int common = !watched && left == n ? shared_end(*j) : 0;
+        if (common)
+            n = common - s.position;
         if (watched && n > 256)
             n = 256 - s.position % 32;
         auto ids = std::span(j->prompt).subspan(s.position, n);
         int token = running.size() == 1 && left > n ? engine.prefill(s, ids, left, j->retain_context, j->cancelled)
                                                     : engine.prefill(s, ids, left, j->retain_context);
         complete_prompt(j, n, left, token, 0);
-        if (j && left > n)
+        if (j && left > n && (common || s.position % chunk == 0)) {
             share_chunk(*j);
+            if (common) {
+                short_prompts();
+                if (running.size() > 4)
+                    short_prompts();
+            }
+        }
     }
     void verify_copy(Job*& j, std::span<const int> proposal) {
         int offered = 0, accepted = 0, emitted = 0;
@@ -469,11 +503,13 @@ template <class Backend> class Scheduler {
                     }
                     // A short grace interval lets requests from the same
                     // burst share projection reads on their first turn.
-                    if (!waiting.empty() && waiting.size() < size_t(std::min(4, options.slots)) &&
-                        waiting.front()->retain_context)
-                        ready.wait_for(lock, std::chrono::microseconds(1200), [&] {
-                            return stop.stop_requested() || waiting.size() >= size_t(std::min(4, options.slots));
-                        });
+                    if (!waiting.empty() && waiting.front()->retain_context) {
+                        bool long_prompt = waiting.front()->prompt_n >= chunk;
+                        size_t limit = std::min(long_prompt ? 8 : 4, options.slots);
+                        if (waiting.size() < limit)
+                            ready.wait_for(lock, std::chrono::microseconds(long_prompt ? 3000 : 1200),
+                                           [&] { return stop.stop_requested() || waiting.size() >= limit; });
+                    }
                 }
                 if (stop.stop_requested() && waiting.empty() && running.empty())
                     return;
