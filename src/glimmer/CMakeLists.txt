@@ -8,7 +8,7 @@ target_compile_options(glimmer_engine PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xptxas
 target_link_libraries(glimmer_engine PUBLIC fp4_json fp4_gpu CUDA::cuda_driver)
 
 find_path(GLIMMER_PCRE_INCLUDE pcre2.h HINTS "$ENV{CONDA_PREFIX}/include" "$ENV{HOME}/miniconda3/include")
-find_library(GLIMMER_PCRE NAMES pcre2-8 libpcre2-8.so.0 HINTS "$ENV{CONDA_PREFIX}/lib" "$ENV{HOME}/miniconda3/lib")
+find_library(GLIMMER_PCRE NAMES pcre2-8 libpcre2-8.so.0)
 add_library(glimmer_text STATIC text/tokenizer.cpp chat/chat.cpp chat/reply.cpp)
 if(GLIMMER_PCRE_INCLUDE AND GLIMMER_PCRE)
     target_include_directories(glimmer_text SYSTEM PRIVATE "${GLIMMER_PCRE_INCLUDE}")
@@ -17,3 +17,6 @@ else()
     target_link_libraries(glimmer_text PRIVATE pcre2-8)
 endif()
 target_link_libraries(glimmer_text PUBLIC fp4_json fp4_text)
+
+add_executable(hyperpan-glimmer server/main.cpp server/output.cpp server/sample.cpp)
+target_link_libraries(hyperpan-glimmer PRIVATE glimmer_text glimmer_engine fp4_server)
