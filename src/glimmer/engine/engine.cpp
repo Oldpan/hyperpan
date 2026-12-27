@@ -138,6 +138,11 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
             x.pos += first;
             x.ids = x.pos + ids.size();
             forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps);
+            if (rows < left && run.cancelled) {
+                ensure(stream_.sync());
+                if (run.cancelled())
+                    return {};
+            }
         }
     }
     GLIMMER_CUDA(cudaMemcpyAsync(output_.get(), x_.logits, vocab * sizeof(Bf), cudaMemcpyDeviceToHost, s));

@@ -2,6 +2,7 @@
 #include "src/glimmer/load/weights.h"
 #include "src/gpu/stream.h"
 #include <span>
+#include <functional>
 #include <vector>
 
 namespace glimmer {
@@ -16,6 +17,7 @@ struct RunOptions {
     bool eager = false;
     bool w4a16_prefill = false;
     const Taps* taps = nullptr;
+    std::function<bool()> cancelled;
 };
 
 // The caller serializes forward calls. Each slot owns an independent cache and graph.

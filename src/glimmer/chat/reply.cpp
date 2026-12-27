@@ -4,20 +4,20 @@
 #include <set>
 
 namespace glimmer {
-namespace {
-Value schema_for(Value tools, string_view name) {
+Value declared_tool(Value tools, string_view name) {
     for (auto t : tools.items()) {
         if (t["type"].as_string() == "namespace") {
             for (auto member : t["tools"].items()) {
                 auto fn = function(member);
                 if (str(t["name"]) + "." + str(fn["name"]) == name)
-                    return fn["parameters"];
+                    return fn;
             }
         } else if (function(t)["name"].as_string() == name)
-            return function(t)["parameters"];
+            return function(t);
     }
     return {};
 }
+namespace {
 string_view trim(string_view t) {
     auto i = t.find_first_not_of(" \t\r\n");
     if (i == string_view::npos)
@@ -64,9 +64,10 @@ string parameter(string_view raw, Value schema) {
         for (auto v : type.items())
             if (v.as_string() == t)
                 return true;
-        for (auto v : schema["anyOf"].items())
-            if (v["type"].as_string() == t)
-                return true;
+        for (auto key : {"anyOf", "oneOf"})
+            for (auto v : schema[key].items())
+                if (v["type"].as_string() == t)
+                    return true;
         return false;
     };
     if (type.as_string() == "string")
@@ -78,7 +79,7 @@ string parameter(string_view raw, Value schema) {
     if ((v.is_null() && matches("null")) || (v.is_object() && matches("object")) ||
         (v.is_array() && matches("array")) || (v.is_number() && matches("number")) ||
         (v.is_integer() && matches("integer")) || (v.is_bool() && matches("boolean")) ||
-        (type.is_null() && !schema["anyOf"].size() && !v.is_string()))
+        (type.is_null() && !schema["anyOf"].size() && !schema["oneOf"].size() && !v.is_string()))
         return dump(v);
     return quote(raw);
 }
@@ -94,7 +95,10 @@ std::optional<Piece> invoke(string_view text, Value tools, string_view recipient
         return {};
     if (recipient != "tool" && recipient != name)
         return {};
-    auto properties = schema_for(tools, name)["properties"];
+    auto fn = declared_tool(tools, name);
+    if (!fn.is_object())
+        return {};
+    auto properties = fn["parameters"]["properties"];
     string args = "{";
     std::set<string> keys;
     s = trim(s);
@@ -169,7 +173,8 @@ void Reply::feed(string_view bytes) {
             if (sep == string::npos) {
                 if (pending.find("<|eot|>") != string::npos || pending.find("<|end_of_text|>") != string::npos)
                     ended = true;
-                require(pending.size() <= 4096, "Reply header too long");
+                if (pending.size() > 4096)
+                    throw std::runtime_error("Reply header too long");
                 return;
             }
             auto h = trim(string_view(pending).substr(0, sep));

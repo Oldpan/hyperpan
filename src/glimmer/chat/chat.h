@@ -11,6 +11,10 @@ struct Prompt {
 Prompt render(Value request, Template mode = Template::spark, bool generate = true,
               JsonStyle style = JsonStyle::huggingface, string_view default_date = {});
 Value function(Value tool);
+Value declared_tool(Value tools, string_view name);
+inline bool tools_disabled(Value choice) {
+    return choice.as_string() == "none" || choice["type"].as_string() == "none";
+}
 
 enum class Kind { reasoning, commentary, content, tool };
 struct Piece {
@@ -23,6 +27,8 @@ class Reply {
     Reply(Value tools, string initial, Emit emit);
     void feed(string_view bytes);
     void finish();
+    bool in_reasoning() const { return !header && recipient == "self"; }
+    bool visible() const { return !header && (recipient == "user" || recipient == "commentary"); }
     bool done() const { return ended; }
 
   private:

@@ -18,6 +18,18 @@ Output::Output(Api a, fp4::net::Response& r, const Tokenizer& t, Value req, stri
     : api(a), res(r), tok(t), stream(req["stream"].as_bool()),
       include_usage(req["stream_options"]["include_usage"].as_bool()), logprobs(lp), model(alias),
       id(request_id(a)), created(int64_t(fp4::server::unix_now())) {
+    auto add_stop = [&](Value v) {
+        require(v.is_string() && !v.as_string().empty(), "Invalid stop sequence");
+        stops.emplace_back(v.as_string());
+    };
+    for (auto key : {"stop", "stop_sequences"}) {
+        auto value = req[key];
+        if (value.is_array()) {
+            for (auto v : value.items())
+                add_stop(v);
+        } else if (!value.is_null())
+            add_stop(value);
+    }
     if (api == Api::messages)
         messages = fp4::server::make_anthropic_writer(model, prompt);
     res.header("X-Request-Id", messages ? messages->id() : id);
@@ -33,7 +45,7 @@ Output::Output(Api a, fp4::net::Response& r, const Tokenizer& t, Value req, stri
 }
 void Output::record(Draw draw) {
     if (logprobs && !messages)
-        draws.push_back(std::move(draw));
+        pending.push_back(std::move(draw));
 }
 string Output::lp() {
     if (!logprobs || draws.empty())
@@ -139,7 +151,84 @@ void Output::event(string_view delta, string_view reason, string_view usage) {
     else
         res.send(200, "application/json", text);
 }
+void Output::fail(string_view message) {
+    if (!stream)
+        throw std::runtime_error(string(message));
+    string body;
+    if (messages) {
+        messages->failed(body, message);
+        res.write(body);
+    } else {
+        JsonOut(body)
+            .obj()
+            .key("error")
+            .obj()
+            .kv("type", "server_error")
+            .kv("message", message)
+            .end_obj()
+            .end_obj();
+        res.event("error", body);
+    }
+    res.abort();
+}
+// Hold the shortest suffix that could still complete a stop. Keep the
+// corresponding token records until their complete visible bytes are sent.
+void Output::flush(bool final) {
+    if (held.empty() || done())
+        return;
+    size_t emit = held.size(), first = string::npos;
+    for (auto& stop : stops) {
+        auto pos = held.find(stop);
+        if (pos < first) {
+            first = pos;
+            stopped = stop;
+        }
+        if (!final) {
+            for (size_t n = std::min(stop.size() - 1, held.size()); n; --n)
+                if (held.ends_with(string_view(stop).substr(0, n))) {
+                    emit = std::min(emit, held.size() - n);
+                    break;
+                }
+        }
+    }
+    if (done())
+        emit = first;
+    size_t bytes = 0;
+    while (!pending.empty()) {
+        auto n = tok.bytes(pending.front().id).size();
+        if (bytes + n > emit)
+            break;
+        bytes += n;
+        draws.push_back(std::move(pending.front()));
+        pending.pop_front();
+    }
+    if (!pending.empty() && !done() && !final) {
+        emit = bytes;
+        while (emit && !fp4::text::utf8_valid(string_view(held).substr(0, emit))) {
+            emit -= tok.bytes(draws.back().id).size();
+            pending.push_front(std::move(draws.back()));
+            draws.pop_back();
+        }
+    }
+    if (emit)
+        send({Kind::content, held.substr(0, emit), {}});
+    held.erase(0, emit);
+    if (final || done())
+        pending.clear();
+}
 void Output::put(const Piece& piece) {
+    if (done())
+        return;
+    if (piece.kind == Kind::content || piece.kind == Kind::commentary) {
+        held += piece.text;
+        flush(false);
+    } else {
+        flush(true);
+        if (!done())
+            send(piece);
+    }
+}
+void Output::send(const Piece& piece) {
     string buf;
     bool thought = piece.kind == Kind::reasoning;
     if (piece.kind == Kind::tool) {
@@ -183,6 +272,12 @@ void Output::put(const Piece& piece) {
         res.write(buf);
 }
 void Output::finish(fp4::server::EndInfo info) {
+    flush(true);
+    if (done()) {
+        info.reason = "stop";
+        info.stop_sequence = true;
+        info.stop_text = stopped;
+    }
     if (has_calls())
         info.reason = "tool_calls";
     if (messages) {

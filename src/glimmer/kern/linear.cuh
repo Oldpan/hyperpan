@@ -829,3 +829,143 @@ extern "C" __global__ void __launch_bounds__(256, 1) tf_mg_nvfp4_gemm_bf16_tma_2
     __trap();
 #endif
 }
+extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_bf16_tma(
+    const __grid_constant__ CUtensorMap tmap_a,
+    const __grid_constant__ CUtensorMap tmap_sa,
+    const uint32_t* __restrict__ b_words,
+    const uint8_t* __restrict__ b_scales,
+    float alpha,
+    __nv_bfloat16* __restrict__ out,
+    int M,
+    int N,
+    int K,
+    int group
+) {
+#if defined(__CUDA_ARCH_FEAT_SM120_ALL) || defined(__CUDA_ARCH_FEAT_SM121_ALL)
+    constexpr int BM = 128, BN = 128, WN = 4, STAGES = 2;
+    struct Stage {
+        uint4 a[BM][4];
+        uint2 b[2][2][256];
+        uint32_t sb[2][2][64];
+    };
+    __shared__ __align__(128) Stage st[STAGES];
+    __shared__ __align__(128) uint4 sa_buf[2][BM];
+    __shared__ __align__(8) uint64_t mbar[STAGES];
+
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+    const int wm = warp / WN, wn = warp % WN;
+    const int g = lane >> 2, t = lane & 3;
+    const int lrow = lane & 15, lchunk = lane >> 4;
+    const int KG = K / 64, KG2 = KG / 2;
+    const int tiles_m = (M + BM - 1) / BM, tiles_n = (N + BN - 1) / BN;
+    const int total_tiles = tiles_m * tiles_n;
+
+    if (tid == 0) {
+        mg_mbar_init(&mbar[0], 1);
+        mg_mbar_init(&mbar[1], 1);
+    }
+    __syncthreads();
+    uint32_t ph[2] = {0u, 0u};
+
+    for (int tile = blockIdx.x; tile < total_tiles; tile += gridDim.x) {
+        const int2 at = qmm_frag::tile_of(tile, M, N, BM, BN, group);
+        const int m0 = at.x, n0 = at.y, nt0 = n0 / 64;
+        const bool b0_in = n0 < N, b1_in = (n0 + 64) < N;
+        const uint32_t base_tx = 8192u + (b0_in ? 4608u : 0u) + (b1_in ? 4608u : 0u);
+
+        auto issue = [&](int s, int kg2) {
+            if (tid == 0) {
+                Stage& dst = st[s];
+                const bool load_sa = (kg2 & 1) == 0;
+                mg_mbar_arrive_tx(&mbar[s], base_tx + (load_sa ? 2048u : 0u));
+                mg_tma_load_2d(&dst.a[0][0], &tmap_a, kg2 * 64, m0, &mbar[s]);
+                if (load_sa) mg_tma_load_2d(&sa_buf[(kg2 >> 1) & 1][0], &tmap_sa, kg2 * 8, m0, &mbar[s]);
+                const int kg = kg2 * 2;
+                if (b0_in) {
+                    const size_t off0 = static_cast<size_t>(nt0) * KG + kg;
+                    mg_tma_load_1d_evict(dst.b[0], reinterpret_cast<const uint8_t*>(b_words) + off0 * 2048, 4096u, &mbar[s]);
+                    mg_tma_load_1d_evict(dst.sb[0], b_scales + off0 * 256, 512u, &mbar[s]);
+                }
+                if (b1_in) {
+                    const size_t off1 = static_cast<size_t>(nt0 + 1) * KG + kg;
+                    mg_tma_load_1d_evict(dst.b[1], reinterpret_cast<const uint8_t*>(b_words) + off1 * 2048, 4096u, &mbar[s]);
+                    mg_tma_load_1d_evict(dst.sb[1], b_scales + off1 * 256, 512u, &mbar[s]);
+                }
+            }
+        };
+
+        float acc[4][4][4];
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int j = 0; j < 4; ++j)
+#pragma unroll
+                for (int c = 0; c < 4; ++c) acc[i][j][c] = 0.0f;
+
+        auto comp = [&](int cur, int kg2) {
+            const Stage& p = st[cur];
+            const uint32_t* sa_cur = reinterpret_cast<const uint32_t*>(&sa_buf[(kg2 >> 1) & 1][0]);
+            const int sa_off = cur * 2;
+#pragma unroll
+            for (int u = 0; u < 2; ++u) {
+                uint32_t b0[4], b1[4], sb[4];
+#pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    const int nt = (wn & 1) * 4 + j;
+                    const uint2 raw = p.b[wn >> 1][u][nt * 32 + lane];
+                    b0[j] = raw.x; b1[j] = raw.y; sb[j] = p.sb[wn >> 1][u][nt * 8 + g];
+                }
+                uint32_t a[4][4], sa[4];
+#pragma unroll
+                for (int i = 0; i < 4; ++i) {
+                    const int r0 = wm * 64 + i * 16;
+                    const int r = r0 + lrow;
+                    qmm_frag::ldmatrix4(a[i], &p.a[r][(u * 2 + lchunk) ^ ((r >> 1) & 3)]);
+                    sa[i] = sa_cur[(r0 + g + (t & 1) * 8) * 4 + sa_off + u];
+                }
+#pragma unroll
+                for (int i = 0; i < 4; ++i)
+#pragma unroll
+                    for (int j = 0; j < 4; ++j) mg_mma_fp4_nv(acc[i][j], a[i], b0[j], b1[j], sa[i], sb[j]);
+            }
+        };
+
+        if (0 < KG2) issue(0, 0);
+        if (1 < KG2) issue(1, 1);
+        for (int kg2 = 0; kg2 < KG2; kg2 += 2) {
+            mg_mbar_wait(&mbar[0], ph[0]);
+            ph[0] ^= 1u;
+            comp(0, kg2);
+            __syncthreads();
+            if (kg2 + 2 < KG2) issue(0, kg2 + 2);
+            if (kg2 + 1 < KG2) {
+                mg_mbar_wait(&mbar[1], ph[1]);
+                ph[1] ^= 1u;
+                comp(1, kg2 + 1);
+                __syncthreads();
+                if (kg2 + 3 < KG2) issue(1, kg2 + 3);
+            }
+        }
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const int r0 = m0 + wm * 64 + i * 16;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const int col = n0 + wn * 32 + j * 8 + t * 2;
+                if (col >= N) continue;
+#pragma unroll
+                for (int h = 0; h < 2; ++h) {
+                    const int row = r0 + g + h * 8;
+                    if (row >= M) continue;
+                    *reinterpret_cast<__nv_bfloat162*>(out + static_cast<size_t>(row) * N + col) =
+                        __floats2bfloat162_rn(acc[i][j][2 * h] * alpha, acc[i][j][2 * h + 1] * alpha);
+                }
+            }
+        }
+    }
+#else
+    (void)tmap_a; (void)tmap_sa; (void)b_words; (void)b_scales; (void)alpha;
+    (void)out; (void)M; (void)N; (void)K; (void)group;
+    __trap();
+#endif
+}

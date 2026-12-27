@@ -171,6 +171,17 @@ def cases(model, spark):
         ]:
             yield "parser", dict(initial=initial, reply=text, tools=tools, step=step), result
 
+    union = dict(
+        name="lookup",
+        parameters=dict(properties=dict(x=dict(oneOf=[dict(type="string"), dict(type="null")]))),
+    )
+    xml = '<atem:function_calls><atem:invoke name="lookup"><atem:parameter name="x">1</atem:parameter></atem:invoke></atem:function_calls>'
+    yield (
+        "parser",
+        dict(initial="lookup", reply=xml, tools=[union], step=1),
+        ["", "", "", [["lookup", {"x": "1"}]]],
+    )
+
 
 def main():
     p = argparse.ArgumentParser()

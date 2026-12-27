@@ -37,6 +37,7 @@ string attr(string v) {
     return v;
 }
 string content(Value value) {
+    require(value.is_null() || value.is_string() || value.is_array(), "Invalid message content");
     if (value.is_string())
         return esc(str(value));
     string out;
@@ -196,6 +197,9 @@ Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_v
     Renderer renderer{style, req["deferred_render_mode"].as_string() == "tool_name_only"};
     auto messages = req["messages"], tools = req["tools"];
     require(messages.is_array(), "Missing messages array");
+    if (tools_disabled(req["tool_choice"]))
+        tools = {};
+    require(req["reasoning_effort"].is_null() || req["reasoning_effort"].is_string(), "Invalid reasoning_effort");
     auto effort = str(req["reasoning_effort"]);
     if (effort.empty())
         effort = "xhigh";
@@ -231,6 +235,8 @@ Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_v
     if (tools.size())
         out += "\n\n" + renderer.tools(tools);
     auto fmt = req["response_format"], schema = fmt["json_schema"]["schema"];
+    if (!schema.is_object())
+        schema = fmt["schema"];
     if (fmt["type"].as_string() == "json_schema" && schema.is_object())
         out += "\n\nIn your final response to the user's latest message the output must adhere to the following "
                "json schema: " +

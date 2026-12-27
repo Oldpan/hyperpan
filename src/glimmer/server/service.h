@@ -200,16 +200,20 @@ template <class Backend> struct Service {
             for (auto msg : req["messages"].items())
                 for (auto part : msg["content"].items()) {
                     auto type = part["type"].as_string();
-                    require(type == "text" || type == "input_text" || type == "output_text",
+                    require(part["text"].is_string() &&
+                                (type == "text" || type == "input_text" || type == "output_text"),
                             "Only text input is supported");
                 }
             auto chat = render(req, Template::spark, true, JsonStyle::huggingface, today());
             recipient = chat.recipient;
-            auto forced = req["tool_choice"]["function"]["name"].as_string();
+            auto choice = req["tool_choice"];
+            auto forced =
+                (choice["type"].as_string() == "tool" ? choice["name"] : choice["function"]["name"]).as_string();
+            require(!forced.empty() ||
+                        (choice["type"].as_string() != "tool" && choice["type"].as_string() != "function"),
+                    "Missing tool name");
             if (!forced.empty()) {
-                bool known = false;
-                for (auto t : req["tools"].items())
-                    known |= function(t)["name"].as_string() == forced;
+                bool known = declared_tool(req["tools"], forced).is_object() && !tools_disabled(choice);
                 require(known && forced.find_first_of("<|\n\r") == string_view::npos, "Unknown tool choice");
                 chat.text.resize(chat.text.size() - recipient.size() - string_view("<|message|>").size());
                 recipient = forced;
@@ -224,7 +228,8 @@ template <class Backend> struct Service {
         max_tokens = std::min(max_tokens, ctx - int(prompt.size()));
         Sampler sampler(req);
         require(req["cache_salt"].is_null() || req["cache_salt"].is_string(), "cache_salt must be a string");
-        auto cache = !req.find("cache_prompt") || req["cache_prompt"].as_bool();
+        require(req["cache_prompt"].is_null() || req["cache_prompt"].is_bool(), "cache_prompt must be a boolean");
+        bool cache = req["cache_prompt"].is_null() || req["cache_prompt"].as_bool();
         auto salt = str(req["cache_salt"]);
         std::unique_lock lock(mutex);
         if (res.cancelled() || stopping)
@@ -245,55 +250,68 @@ template <class Backend> struct Service {
         } reset{active};
         auto& prefix = prefixes[slot];
         prefix.tokens.clear(); // a failed or cancelled launch must not advertise a stale prefix
-        auto logits = engine.run(slot, matched, std::span(prompt).subspan(matched));
+        auto cancelled = [&] { return res.cancelled() || stopping; };
+        auto logits = engine.run(slot, matched, std::span(prompt).subspan(matched), {.cancelled = cancelled});
+        if (cancelled()) {
+            res.abort();
+            return;
+        }
         hits += matched;
         prefilled += prompt.size() - matched;
         int prompt_n = prompt.size();
         Output out(api, res, tok, req, config.alias, prompt_n, sampler.logprobs);
-        int n = 0, thought = 0;
-        Reply parser(req["tools"], recipient, [&](const Piece& piece) {
-            if (piece.kind == Kind::reasoning)
-                ++thought;
-            out.put(piece);
-        });
-        string buffer;
-        bool ended = false;
-        for (; n < max_tokens;) {
-            if (res.cancelled() || stopping)
-                return;
-            auto draw = sampler.next(logits);
-            int token = draw.id;
-            ++n;
-            ++generated;
-            auto bytes = tok.bytes(token);
-            ended = (token == eot || token == eos);
-            if (token < bos)
-                out.record(std::move(draw));
-            if (raw) {
-                if (!ended)
-                    buffer += bytes;
-                if (!buffer.empty() && (fp4::text::utf8_valid(buffer) || ended || n == max_tokens)) {
-                    out.put({Kind::content, clean(buffer), {}});
-                    buffer.clear();
+        try {
+            int n = 0, thought = 0;
+            Reply parser(tools_disabled(req["tool_choice"]) ? Value{} : req["tools"], recipient,
+                         [&](const Piece& piece) { out.put(piece); });
+            string buffer;
+            bool ended = false;
+            for (; n < max_tokens;) {
+                if (cancelled()) {
+                    if (stopping)
+                        out.fail("Server shutting down");
+                    else
+                        res.abort();
+                    return;
                 }
-            } else {
-                parser.feed(bytes);
-                ended |= parser.done();
+                auto draw = sampler.next(logits);
+                int token = draw.id;
+                ++n;
+                ++generated;
+                auto bytes = tok.bytes(token);
+                ended = (token == eot || token == eos);
+                if (token < bos && !raw && parser.in_reasoning())
+                    ++thought;
+                if (token < bos && (raw || parser.visible()))
+                    out.record(std::move(draw));
+                if (raw) {
+                    if (!ended)
+                        buffer += bytes;
+                    if (!buffer.empty() && (fp4::text::utf8_valid(buffer) || ended || n == max_tokens)) {
+                        out.put({Kind::content, clean(buffer), {}});
+                        buffer.clear();
+                    }
+                } else {
+                    parser.feed(bytes);
+                    ended |= parser.done();
+                }
+                if (ended || out.done() || n == max_tokens)
+                    break;
+                logits = engine.run(slot, prompt.size(), {&token, 1});
+                prompt.push_back(token);
             }
-            if (ended || n == max_tokens)
-                break;
-            logits = engine.run(slot, prompt.size(), {&token, 1});
-            prompt.push_back(token);
+            if (!raw)
+                parser.finish();
+            if (cache)
+                prefix = {std::move(prompt), std::move(salt), serial};
+            out.finish({.reason = ended ? "stop" : "length",
+                        .prompt_tokens = prompt_n,
+                        .cached_tokens = matched,
+                        .completion_tokens = n,
+                        .reasoning_tokens = thought});
+        } catch (const std::exception& e) {
+            out.fail(e.what());
         }
-        if (!raw)
-            parser.finish();
-        if (cache)
-            prefix = {std::move(prompt), std::move(salt), serial};
-        out.finish({.reason = ended ? "stop" : "length",
-                    .prompt_tokens = prompt_n,
-                    .cached_tokens = matched,
-                    .completion_tokens = n,
-                    .reasoning_tokens = thought});
     }
 };
 } // namespace

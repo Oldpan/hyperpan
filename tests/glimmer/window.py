@@ -324,6 +324,92 @@ def http():
         check(
             any(x["type"] == "tool_use" and x["name"] == "weather" for x in msg["content"]), "Anthropic tools"
         )
+        if cpu:
+            for i, bad in enumerate(
+                [
+                    dict(cache_prompt=1),
+                    dict(cache_prompt="false"),
+                    dict(reasoning_effort=8),
+                    dict(stop=[1]),
+                    dict(messages=[dict(role="user", content=1)]),
+                    dict(messages=[dict(role="user", content=[dict(type="text", text=3)])]),
+                ]
+            ):
+                call(f"bad-{i}", path, dict(math, **bad), 400)
+            for i in range(2):
+                r = call(f"null-{i}", path, dict(math, cache_salt="new", cache_prompt=None, logprobs=True))
+                check(bool(r["usage"]["prompt_tokens_details"]["cached_tokens"]) == bool(i), "null cache")
+                visible = b"".join(bytes(z["bytes"]) for z in r["choices"][0]["logprobs"]["content"])
+                check(visible.decode() == "42 ✅", "Internal token leaked")
+                check(r["usage"]["completion_tokens_details"]["reasoning_tokens"] == 2, "reasoning count")
+            frames = call("tool-lp", path, dict(request, logprobs=True, stream=True))
+            check(all(not x["choices"][0]["logprobs"] for x in frames), "hidden tool logprobs")
+            for i, opt in enumerate(
+                [
+                    dict(),
+                    dict(tools=tools, tool_choice="none"),
+                    dict(tools=tools, tool_choice={"type": "none"}),
+                ]
+            ):
+                result = call(f"unknown-{i}", path, chat(q, **opt))
+                check("tool_calls" not in result["choices"][0]["message"], "Undeclared call")
+            namespaced = [dict(type="namespace", name="ns", tools=tools)]
+            result = call(
+                "namespace",
+                path,
+                chat(
+                    "forced_fixture",
+                    tools=namespaced,
+                    tool_choice=dict(type="function", function=dict(name="ns.weather")),
+                ),
+            )
+            check(
+                result["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "ns.weather",
+                "forced tool",
+            )
+            message = "/v1/messages"
+            result = call(
+                "forced",
+                message,
+                chat(
+                    "forced_fixture",
+                    tools=[dict(name="weather", input_schema=spec["parameters"])],
+                    tool_choice=dict(type="tool", name="weather"),
+                ),
+            )
+            check(result["content"][0]["type"] == "tool_use", "Anthropic forced")
+            result = call(
+                "flat",
+                message,
+                chat(
+                    "schema_fixture",
+                    thinking=dict(type="disabled"),
+                    output_config=dict(format=dict(type="json_schema", schema=dict(type="object"))),
+                ),
+            )
+            check(result["content"][0]["text"] == "schema", "Flat schema")
+            result = call("stop", path, chat("stop", stop=[" ✅", "ignored"], logprobs=True))
+            check(result["choices"][0]["message"]["content"] == "42", "Stop suffix")
+            result = call("messages-stop", message, dict(anthropic, stop_sequences=["2 ✅"]))
+            check(
+                result["stop_reason"] == "stop_sequence" and result["stop_sequence"] == "2 ✅",
+                "Anthropic stop",
+            )
+            for i, route in enumerate([path, message]):
+                data = dict(chat("error_fixture"), stream=True, max_tokens=1024, cache_prompt=False)
+                req = urllib.request.Request(
+                    base + route, json.dumps(data).encode(), {"Content-Type": "application/json"}
+                )
+                import http.client
+
+                try:
+                    with opener.open(req, timeout=15) as r:
+                        r.read()
+                    raise RuntimeError("SSE error got clean EOF")
+                except http.client.IncompleteRead as e:
+                    (logdir / f"failed-{i}.txt").write_bytes(e.partial)
+                    check(b"event: error" in e.partial and b"[DONE]" not in e.partial, "Missing SSE error")
+            call("header", path, dict(data, stream=False), 500)
         if native:
             schema = dict(
                 type="object",

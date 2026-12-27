@@ -30,7 +30,9 @@ Sampler::Sampler(Value req)
     require(temp == 0 || temp >= 1e-6, "Invalid temperature");
 }
 Draw Sampler::next(std::span<const float> logits) {
-    int n = int(logits.size()), keep = k ? k : n;
+    if (logits.empty())
+        throw std::runtime_error("No logits");
+    int n = int(logits.size()), keep = k ? std::min(k, n) : n;
     int best = 0;
     for (int i = 0; i < n; ++i) {
         if (!std::isfinite(logits[i]))
@@ -42,9 +44,34 @@ Draw Sampler::next(std::span<const float> logits) {
         return {best, 0, {}};
     order.resize(n);
     std::iota(order.begin(), order.end(), 0);
-    int sorted = std::max(count, temp ? keep : 1);
+    int sorted = std::max(std::min(count, n), temp && k ? keep : 1);
     auto cmp = [&](int a, int b) { return logits[a] > logits[b] || (logits[a] == logits[b] && a < b); };
-    std::partial_sort(order.begin(), order.begin() + sorted, order.end(), cmp);
+    // With no top-k, partition by cumulative mass. A full vocabulary sort
+    // is unnecessary even for a nucleus close to 1.
+    if (!k && temp && p > 0 && p < 1) {
+        auto mass = [&](int id) { return std::exp((logits[id] - logits[best]) / temp); };
+        double target = 0;
+        for (int id : order)
+            target += mass(id);
+        target *= p;
+        int lo = 0, hi = n;
+        while (hi - lo > 1) {
+            int mid = lo + (hi - lo) / 2;
+            std::nth_element(order.begin() + lo, order.begin() + mid, order.begin() + hi, cmp);
+            double left = 0;
+            for (int i = lo; i < mid; ++i)
+                left += mass(order[i]);
+            if (target <= left)
+                hi = mid;
+            else {
+                lo = mid;
+                target -= left;
+            }
+        }
+        keep = hi;
+    }
+    if (k || logprobs)
+        std::partial_sort(order.begin(), order.begin() + sorted, order.end(), cmp);
     Draw draw{best, 0, {}};
     if (temp && keep > 1 && p > 0) {
         probs.resize(keep);
@@ -53,9 +80,11 @@ Draw Sampler::next(std::span<const float> logits) {
             sum += std::exp((logits[order[i]] - logits[best]) / temp);
             probs[i] = sum;
         }
-        auto cutoff = std::lower_bound(probs.begin(), probs.end(), p * sum);
+        auto cutoff = std::lower_bound(probs.begin(), probs.end(), (k ? p : 1.) * sum);
+        if (cutoff == probs.end())
+            --cutoff;
         auto r = std::generate_canonical<double, 53>(rng) * (*cutoff);
-        draw.id = order[std::lower_bound(probs.begin(), cutoff + 1, r) - probs.begin()];
+        draw.id = order[std::min<int>(keep - 1, std::lower_bound(probs.begin(), cutoff + 1, r) - probs.begin())];
     }
     if (logprobs) {
         double z = 0;
@@ -63,7 +92,7 @@ Draw Sampler::next(std::span<const float> logits) {
             z += std::exp(double(v - logits[best]));
         double norm = logits[best] + std::log(z);
         draw.logp = logits[draw.id] - norm;
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; i < std::min(count, n); ++i)
             draw.top.emplace_back(order[i], logits[order[i]] - norm);
     }
     return draw;

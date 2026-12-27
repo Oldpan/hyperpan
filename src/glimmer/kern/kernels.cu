@@ -127,7 +127,8 @@ void initialize() {
         cudaFuncSetAttribute(tf_mg_attn_bf16_tma_w8_swa, cudaFuncAttributeMaxDynamicSharedMemorySize, 65664));
 }
 void pack(cudaStream_t s, const Linear& w, const uint8_t* c, const uint8_t* b, bool mma) {
-    const int words = w.n * w.k / 8, scales = w.n * w.k / 16;
+    const int64_t elements = int64_t(w.n) * w.k;
+    const int words = elements / 8, scales = elements / 16;
     tf_pack_fp4_words<<<div_up(words, 256), 256, 0, s>>>(c, reinterpret_cast<uint32_t*>(w.codes), w.n, w.k, words);
     tf_pack_fp4_scales<<<div_up(scales, 256), 256, 0, s>>>(b, w.scales, w.n, w.k, scales);
     if (mma)
@@ -173,10 +174,16 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
                 hidden.values, hidden.scales, reinterpret_cast<uint32_t*>(l.ff_gate.codes), l.ff_gate.scales,
                 l.ff_gate.scale * l.ff_gate.act, reinterpret_cast<uint32_t*>(l.up.codes), l.up.scales,
                 l.up.scale * l.up.act, 1 / l.down.act, x.y, x.sy, m, I, H, std::min(tiles, 16));
-            tiles = div_up(m, 256);
-            tf_mg_nvfp4_gemm_bf16_tma_256<<<tiles*(H / 128), 256, 89152, s>>>(
-                intermediate.values, intermediate.scales, reinterpret_cast<uint32_t*>(l.down.codes), l.down.scales,
-                l.down.scale * l.down.act, x.sub, m, H, I, std::min(tiles, 8));
+            if (m < 256)
+                tf_mg_nvfp4_gemm_bf16_tma<<<tiles*(H / 128), 256, 0, s>>>(
+                    intermediate.values, intermediate.scales, reinterpret_cast<uint32_t*>(l.down.codes),
+                    l.down.scales, l.down.scale * l.down.act, x.sub, m, H, I, tiles);
+            else {
+                tiles = div_up(m, 256);
+                tf_mg_nvfp4_gemm_bf16_tma_256<<<tiles*(H / 128), 256, 89152, s>>>(
+                    intermediate.values, intermediate.scales, reinterpret_cast<uint32_t*>(l.down.codes),
+                    l.down.scales, l.down.scale * l.down.act, x.sub, m, H, I, std::min(tiles, 8));
+            }
         } else {
             decode(s, x.attn, m, Q, {{l.o, x.sub}});
             tf_mg_postnorm_add_rmsnorm<<<m, 256, 0, s>>>(x.h, x.sub, l.post_attn, l.pre_ff, x.x, H, post, pre, 1);

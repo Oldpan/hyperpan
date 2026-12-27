@@ -172,8 +172,8 @@ struct Upload {
             return;
         device->allocate(c.bytes + (8u << 20));
         stage.allocate(size_t(vocab) * H * 9 / 16);
-        codes = stage.take<uint8_t>(vocab * H / 2);
-        scales = stage.take<uint8_t>(vocab * H / 16);
+        codes = stage.take<uint8_t>(size_t(vocab) * H / 2);
+        scales = stage.take<uint8_t>(size_t(vocab) * H / 16);
         void* p = nullptr;
         GLIMMER_CUDA(cudaMallocHost(&p, buffer));
         host.reset(p);
@@ -184,8 +184,7 @@ struct Upload {
             t.shard->read(t.offset + off, host.get(), n);
             GLIMMER_CUDA(cudaMemcpyAsync(dst + off, host.get(), n, cudaMemcpyHostToDevice, s));
             GLIMMER_CUDA(cudaStreamSynchronize(s));
-            if (posix_fadvise(t.shard->fd, t.offset + off, n, POSIX_FADV_DONTNEED))
-                throw std::runtime_error("Failed to release checkpoint pages");
+            (void)posix_fadvise(t.shard->fd, t.offset + off, n, POSIX_FADV_DONTNEED);
         }
     }
     float* norm(const string& name, bool centered = true) {
