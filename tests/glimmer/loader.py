@@ -95,9 +95,42 @@ def run(exe, model, root):
     verify("unexpected shard path", False)
 
 
+def assistant(exe, model, source, root):
+    for name in ("hf_quant_config.json", "model.safetensors.index.json"):
+        shutil.copyfile(source / name, root / name)
+    (root / "model.safetensors").symlink_to((source / "model.safetensors").resolve())
+    config = json.loads((source / "config.json").read_text())
+
+    def check(label, valid):
+        (root / "config.json").write_text(json.dumps(config))
+        result = subprocess.run(
+            [exe, model, root], capture_output=True, text=True, env=dict(os.environ, CUDA_VISIBLE_DEVICES="")
+        )
+        print(label, result.returncode, result.stderr.strip().splitlines()[-1])
+        if (result.returncode == 0) != valid:
+            raise RuntimeError(result.stderr)
+
+    check("all 153 assistant tensors", True)
+    config["is_causal"] = True
+    check("causal assistant", False)
+    config["is_causal"] = False
+    config["dflash_config"]["target_layer_ids"][1] = 12
+    check("wrong assistant taps", False)
+    config["dflash_config"]["target_layer_ids"][1] = 13
+    index = root / "model.safetensors.index.json"
+    data = json.loads(index.read_text())
+    del data["weight_map"]["candidate_selector.predecessor_codebook"]
+    index.write_text(json.dumps(data))
+    check("incomplete selector", False)
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument("exe", type=Path)
 parser.add_argument("model", type=Path)
+parser.add_argument("--drafter", type=Path)
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(dir=args.exe.parent.parent) as root:
     run(args.exe, args.model, Path(root))
+if args.drafter:
+    with tempfile.TemporaryDirectory(dir=args.exe.parent.parent) as root:
+        assistant(args.exe, args.model, args.drafter, Path(root))

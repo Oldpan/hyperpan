@@ -213,6 +213,194 @@ void attention_case(bool swa, bool fp8) {
         z.compare(float(reinterpret_cast<__half*>(x.attn)[j]), average(base + rows + 1));
     z.finish(.003);
 }
+void conv_case() {
+    Buffers b;
+    constexpr int rows = 32, width = 64;
+    auto in = b.get<Bf>(rows * width), dyn = b.get<Bf>(rows * width / 4), base = b.get<Bf>(4 * width),
+         out = b.get<Bf>(rows * width);
+    for (int r = 0; r < rows; ++r)
+        std::fill_n(in + r * width, width, Bf(float(r + 1)));
+    std::fill_n(base, 4 * width, Bf(1.f));
+    std::fill_n(dyn, rows * width / 4, Bf(.5f));
+    tf_mg_df2_conv<<<dim3(1, rows), 256>>>(u16(in), dyn, base, nullptr, reinterpret_cast<uint16_t*>(out), rows,
+                                           width, 16, 16, 0, 0, 0, 0);
+    sync();
+    Test t{"DFlash two-lag grouped conv and stream boundaries"};
+    for (int i = 0; i < rows * width; ++i) {
+        int r = i / width;
+        t.compare(out[i], 1.5f * (r + 1 + (r % 16 ? r : 0)));
+    }
+    t.finish(0);
+}
+void tree_case() {
+    Buffers b;
+    DraftWorkspace d{};
+    d.input = b.get<RoundInput>(1);
+    *d.input = {};
+    d.output = b.get<RoundOutput>(1);
+    d.trees = b.get<SelectTreeOut>(1);
+    d.ancestors = b.get<uint64_t>(64);
+    d.samples = b.get<int>(64);
+    auto& p = d.input->params[0];
+    p.first_pos = 512;
+    p.anchor = 12;
+    auto& tree = *d.trees;
+    tree.count = 3;
+    tree.parents[0] = -1;
+    tree.parents[1] = -1;
+    tree.parents[2] = 1;
+    tree.tokens[0] = 21;
+    tree.tokens[1] = 22;
+    tree.tokens[2] = 33;
+    int *pos = b.get<int>(64), *ids = b.get<int>(64);
+    d.samples[0] = 22;
+    d.samples[1] = 900;
+    d.samples[2] = 33;
+    d.samples[3] = 44;
+    tf_mg_make_tree<<<1, 64>>>(d, pos, ids, 4, true);
+    tf_mg_accept<<<1, 1>>>(d, 4, true);
+    sync();
+    auto& path = d.output->path[0];
+    Test t{"Tree parent mask and accepted path plus bonus"};
+    t.compare(path.n, 3);
+    t.compare(path.row[1], 2);
+    t.compare(path.row[2], 3);
+    t.compare(path.token[2], 44);
+    t.compare(pos[3], 513);
+    t.compare(d.ancestors[3], 13);
+    t.finish(0);
+    constexpr int n = 4, planes = 4;
+    AttnSegs sg{};
+    int* pt = b.get<int>(2);
+    pt[0] = 0;
+    pt[1] = 1;
+    sg.META[0] = pos;
+    sg.N = 1;
+    sg.PT[0] = pt;
+    auto q = b.get<Bf>(n * Q);
+    std::fill_n(q, n * Q, Bf(0.f));
+    auto po = b.get<float>(n * Q * 4), pm = b.get<float>(n * 32 * 4), pl = b.get<float>(n * 32 * 4);
+    auto out = b.get<Bf>(n * Q);
+    for (int stride : {136, 256}) {
+        sg.PS = page * stride;
+        auto mem = b.get<Bf>(planes * page * 2 * stride);
+        std::fill_n(mem, planes * page * 2 * stride, Bf(0.f));
+        sg.KC[0] = mem;
+        sg.VC[0] = mem + 2 * sg.PS;
+        for (int h = 0; h < planes; ++h)
+            for (int j = 0; j < n; ++j)
+                std::fill_n(mem + h * page * 2 * stride + (511 + j) * stride, stride, Bf(float(j + 1)));
+        if (stride == 256) {
+            tf_mg_tree_attn_tc<<<12 + 2 * n, 256, 16384>>>(sg, q, pos, d.ancestors, po, pm, pl, n, 2048, 3,
+                                                           scale_attn, 0);
+            tf_mg_swa_merge<<<dim3(n, 32), 32>>>(po, pm, pl, out, nullptr, 32, 4, 0);
+            sync();
+            Test att{"TC prefix and branched GQA, sibling excluded"};
+            for (int c = 0; c < Q; ++c) {
+                att.compare(out[2 * Q + c], 4.f / 513.f);
+                att.compare(out[3 * Q + c], 8.f / 514.f);
+            }
+            att.finish(.0001);
+        }
+        tf_mg_compact_kv<<<2, 64>>>(sg, d.output, 2, stride);
+        sync();
+        Test comp{stride == 136 ? "FP8 accepted KV with scales across page" : "BF16 accepted KV across page"};
+        for (int h = 0; h < planes; ++h)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < stride; ++k)
+                    comp.compare(mem[h * page * 2 * stride + (511 + j) * stride + k], path.row[j] + 1);
+        comp.finish(0);
+    }
+}
+void selector_case() {
+    Buffers b;
+    constexpr int depth = 15;
+    auto p = b.get<SelectStreamParam>(1);
+    *p = {};
+    p->nodes = 63;
+    p->use_tree = 1;
+    p->children = 6;
+    p->temperature = 1;
+    p->tau = 1.6;
+    p->depth_decay = 1;
+    p->chance_scale = 1;
+    auto tree = b.get<SelectTreeOut>(1);
+    auto scores = b.get<float>(depth * 64);
+    auto ids = b.get<uint32_t>(depth * 64);
+    auto hidden = b.get<Bf>(depth * 64 * rank);
+    std::fill_n(hidden, depth * 64 * rank, Bf(0.f));
+    for (int i = 0; i < depth * 64; ++i) {
+        ids[i] = i;
+        scores[i] = -float(i % 64);
+    }
+    tf_mg_df2_select_tree<<<1, 256>>>(scores, ids, hidden, hidden, hidden, hidden, p, tree, depth, 64, vocab, 15,
+                                      0);
+    sync();
+    Test t{"GPU DFlash selector topology and depth"};
+    t.compare(tree->count, 63);
+    for (int i = 0; i < 63; ++i) {
+        int parent = tree->parents[i];
+        t.compare(parent < i && parent >= -1, 1);
+        int level = parent >= 0 && parent < i ? 1 + tree->tokens[parent] / 64 : 0;
+        t.compare(tree->tokens[i] / 64, level);
+        t.compare(tree->tokens[i] % 64 < 6, 1);
+    }
+    t.finish(0);
+}
+void sampling_case() {
+    Buffers b;
+    constexpr int trials = 65536;
+    DraftWorkspace d{};
+    d.input = b.get<RoundInput>(1);
+    *d.input = {};
+    auto& p = d.input->params[0];
+    p.seed = 8721;
+    p.temperature = 1;
+    p.top_p = .95f;
+    p.top_k = 20;
+    p.is_sampled = 1;
+    d.values = b.get<float>(trials * 64);
+    d.candidates = b.get<uint32_t>(trials * 64);
+    d.samples = b.get<int>(trials);
+    auto pos = b.get<int>(trials);
+    auto flags = b.get<uint32_t>(trials);
+    double total = 0, mass = 0;
+    for (int k = 0; k < 20; ++k)
+        total += std::exp(-.25 * k);
+    int n = 0;
+    while (mass < total * .95) {
+        mass += std::exp(-.25 * n);
+        ++n;
+    }
+    for (int i = 0; i < trials; ++i) {
+        pos[i] = i;
+        flags[i] = 0;
+        for (int k = 0; k < 64; ++k) {
+            d.values[i * 64 + k] = -.25f * k;
+            d.candidates[i * 64 + k] = k;
+        }
+    }
+    tf_mg_sample<<<trials, 32>>>(d, pos, flags, trials);
+    sync();
+    int bins[64]{};
+    for (int i = 0; i < trials; ++i) {
+        if (d.samples[i] < 0 || d.samples[i] >= n)
+            throw std::runtime_error("Draw outside target nucleus");
+        ++bins[d.samples[i]];
+    }
+    Test t{"Coupled Gumbel T=1 p=.95 k=20 empirical target mass (65536 positions)"};
+    for (int i = 0; i < n; ++i)
+        t.compare(float(bins[i]) / trials, std::exp(-.25 * i) / mass);
+    t.finish(.006);
+    // Same position and seed produce the same target draw on every branch.
+    std::fill_n(pos, 64, 42);
+    tf_mg_sample<<<64, 32>>>(d, pos, flags, 64);
+    sync();
+    Test replay{"Gumbel key independent of tree row"};
+    for (int i = 1; i < 64; ++i)
+        replay.compare(d.samples[i], d.samples[0]);
+    replay.finish(0);
+}
 } // namespace
 } // namespace glimmer
 int main() try {
@@ -222,6 +410,10 @@ int main() try {
     for (bool swa : {true, false})
         for (bool fp8 : {true, false})
             glimmer::attention_case(swa, fp8);
+    glimmer::conv_case();
+    glimmer::tree_case();
+    glimmer::selector_case();
+    glimmer::sampling_case();
     puts("All Glimmer kernel comparisons passed");
 } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

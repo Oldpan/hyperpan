@@ -5,6 +5,7 @@
 namespace glimmer {
 struct Scripted {
     Tokenizer tokenizer;
+    int slices = 0;
     std::vector<float> logits = std::vector<float>(vocab, -20.f);
     struct State {
         std::vector<int> ids, reply;
@@ -16,6 +17,7 @@ struct Scripted {
     void restore(int, Snapshot) {}
     std::span<const float> scores(int) { return logits; }
     int prefill(const Step& step, std::span<const int> ids, int remaining) {
+        ++slices;
         auto& state = states.at(step.slot);
         state.next = state.reply.size();
         run(step.slot, step.position, ids);
@@ -56,6 +58,8 @@ struct Scripted {
                 reply = "Checking.<|eom|><|start|>assistant to=weather<|message|>" + call("Paris") +
                         "<|eom|><|start|>assistant to=weather<|message|>" + call("Tokyo") + "<|eot|>";
             }
+            if (prompt.contains("shutdown_fixture"))
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
             if (prompt.contains("error_fixture"))
                 reply = "ok<|eom|>" + string(4200, 'a');
             if (prompt.contains("schema_fixture"))
@@ -73,8 +77,48 @@ struct Scripted {
         return logits;
     }
 };
+void guard_cases(const char* dir) {
+    Prefix p;
+    p.tokens.assign(1000, 7);
+    std::vector<int> ids(1001, 7);
+    p.high_water_mark = 5096;
+    require(p.match(ids, "", 0) == 1000, "Safe rewind rejected");
+    ++p.high_water_mark;
+    require(p.match(ids, "", 0) == 0, "Rejected speculative rows overwrote ring");
+    fp4::json::Document doc;
+    require(doc.parse(R"({"top_k":0,"top_p":0.95,"seed":123})"), "Sampler fixture");
+    Sampler sample(doc.root());
+    for (int i = 0; i < 100; ++i)
+        require(sample.next(std::array<float, 4>{-300, 5, 4, 3}).id > 0, "Sampled outside nucleus");
+    bool nonfinite = false;
+    try {
+        sample.next(std::array<float, 1>{INFINITY});
+    } catch (const std::runtime_error&) {
+        nonfinite = true;
+    }
+    require(nonfinite, "Non-finite logits were accepted");
+    Options opts{.ctx = 8192};
+    Scripted backend(dir, opts);
+    Scheduler<Scripted> scheduler(backend, opts);
+    RequestState job{std::vector<int>(7000, 42),
+                     "",
+                     false,
+                     sample,
+                     [&] { return backend.slices > 0; },
+                     [](Draw) {
+                         throw std::runtime_error("Decode after cancellation");
+                         return true;
+                     }};
+    scheduler.submit(job);
+    require(backend.slices == 1, "Second chunk submitted after cancellation");
+    std::cerr << "High-water rewind, unbounded top-k, finite check and chunk cancellation passed\n";
+}
 } // namespace glimmer
 int main(int argc, char** argv) try {
+    if (argc == 3 && std::string_view(argv[1]) == "--guards") {
+        glimmer::guard_cases(argv[2]);
+        return 0;
+    }
     return glimmer::serve<glimmer::Scripted>(argc, argv);
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

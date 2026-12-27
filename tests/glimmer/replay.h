@@ -30,9 +30,12 @@ struct ReplayTrace {
         }
     }
     void check_step(Engine& e, int token) {
+        record([&] { e.run(0, 0, {&token, 1}); });
+    }
+    template <class F> void record(F run) {
         require(cuptiSubscribe(&handle, callback, this) == CUPTI_SUCCESS, "CUPTI subscribe failed");
         require(cuptiEnableDomain(1, handle, CUPTI_CB_DOMAIN_RUNTIME_API) == CUPTI_SUCCESS, "CUPTI enable failed");
-        e.run(0, 0, {&token, 1});
+        run();
         require(cuptiEnableDomain(0, handle, CUPTI_CB_DOMAIN_RUNTIME_API) == CUPTI_SUCCESS,
                 "CUPTI disable failed");
         std::cout << "{\"replay_api\":[";

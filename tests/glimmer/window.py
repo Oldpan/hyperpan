@@ -453,6 +453,19 @@ def http():
             check("17" in final and "23" in final, "Multi-turn tool result")
         call("invalid", path, chat("test", reasoning_effort="unsupported"), 400)
         check("glimmer_completion_tokens_total" in call("metrics", "/metrics"), "Metrics")
+        if cpu:
+            payload = json.dumps(chat("shutdown_fixture", stream=True, cache_prompt=False)).encode()
+            req = urllib.request.Request(base + path, payload, {"Content-Type": "application/json"})
+            with opener.open(req, timeout=15) as response:
+                check(b"assistant" in response.readline(), "Missing initial role")
+                proc.terminate()
+                try:
+                    response.read()
+                    raise RuntimeError("Clean SSE EOF during shutdown")
+                except http.client.IncompleteRead as e:
+                    (logdir / "shutdown.txt").write_bytes(e.partial)
+                    check(b"event: error" in e.partial and b"[DONE]" not in e.partial, "Shutdown SSE error")
+            proc.wait(timeout=15)
         print("HTTP checks passed", flush=True)
 
 
