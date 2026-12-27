@@ -3,7 +3,7 @@
 #include "norm.cuh"
 #include "attention.cuh"
 #include "linear.cuh"
-#include "api.h"
+#include "draft.h"
 #include "tree.cuh"
 #include "df2.cuh"
 #include "src/gpu/kernels.cuh"
@@ -181,6 +181,10 @@ void pack(cudaStream_t s, const Linear& w, const uint8_t* c, const uint8_t* b, b
         tf_mg_qmmf_to_mma4_inplace<<<div_up(words, 512), 256, 0, s>>>(reinterpret_cast<uint2*>(w.codes),
                                                                       words / 64);
     GLIMMER_CUDA(cudaGetLastError());
+}
+void pack_conv(cudaStream_t s, const Linear& w, Bf* raw, uint8_t* codes, uint8_t* scales) {
+    tf_mg_bf16_to_nvfp4_raw<<<w.n, 256, 0, s>>>(raw, codes, scales, 1.f / w.scale, w.n, w.k);
+    pack(s, w, codes, scales, true);
 }
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int m, bool head,
              const Taps* taps, const Verify* verify) {

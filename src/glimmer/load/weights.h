@@ -1,5 +1,5 @@
 #pragma once
-#include "src/glimmer/kern/api.h"
+#include "src/glimmer/kern/draft.h"
 #include "src/glimmer/kern/check.h"
 #include <filesystem>
 #include <memory>
@@ -29,6 +29,8 @@ struct Arena {
 };
 
 // Header validation can run without initializing CUDA.
+void verify_drafter(const std::filesystem::path& path);
+DraftWeights load_drafter(const std::filesystem::path& path, Arena& storage, cudaStream_t stream);
 void verify_checkpoint(const std::filesystem::path& path);
 Weights load(const std::filesystem::path& path, Arena& storage, cudaStream_t stream);
 } // namespace glimmer
