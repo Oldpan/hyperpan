@@ -1,5 +1,5 @@
 {
-  "about": "The files the Nibbler server needs, by folder under <install>\\models. install.ps1 downloads each from https://huggingface.co/<repo>/resolve/<commit>/<path> (or takes it from -Source or, for \"bundled\", from the zip's models folder) and checks its size and sha256. \"sha256Also\" (optional) lists other sha256 values a file may have: another known version of it that serves the same (NVIDIA's later upload of shard 4, whose only changes are the MTP tensors, which the server does not load); a file with one of them is kept, but downloads still fetch the pinned commit.",
+  "about": "The files the Hyperpan server needs, by folder under <install>\\models. install.ps1 downloads each from https://huggingface.co/<repo>/resolve/<commit>/<path> (or takes it from -Source or, for \"bundled\", from the zip's models folder) and checks its size and sha256. \"sha256Also\" (optional) lists other sha256 values a file may have: another known version of it that serves the same (NVIDIA's later upload of shard 4, whose only changes are the MTP tensors, which the server does not load); a file with one of them is kept, but downloads still fetch the pinned commit.",
   "format": 1,
   "files": [
     {
@@ -115,7 +115,7 @@
     }
   ],
   "checkpoints": {
-    "about": "The quantized checkpoint in models\\<dir>: NVIDIA's, the one Nibbler supports. \"files\" above lists it too, for installers that know no \"checkpoints\"; an installer that does replaces every file of <dir> in \"files\" with the files of the choice it takes (here the only one, \"default\").",
+    "about": "The quantized checkpoint in models\\<dir>: NVIDIA's, the one Hyperpan supports. \"files\" above lists it too, for installers that know no \"checkpoints\"; an installer that does replaces every file of <dir> in \"files\" with the files of the choice it takes (here the only one, \"default\").",
     "dir": "qwen4-nvfp4",
     "default": "nvidia",
     "choices": [

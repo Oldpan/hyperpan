@@ -6,12 +6,12 @@
 # Requests 2 and 3 are then read once more cold (a cache_salt), and their replies compared with the resumed ones.
 # Then cache_salt on request 1: a salted repeat must be read cold (cached 0), its salted repeat must hit, another salt
 # is cold again. DOC_CACHE_DUMP=<file>: every reply as JSON (to compare runs with an option on and off).
-# It starts nibbler (port 8097, never 8085), waits for /health, runs, and stops it (also on failure). GPU: through
+# It starts hyperpan (port 8097, never 8085), waits for /health, runs, and stops it (also on failure). GPU: through
 # tools\gpu.ps1, e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 300 <basalt>\.venv\Scripts\python.exe -Is tests\server\doc_cache_real.py
-#        build\<name>\bin\nibbler.exe [tokens=100000] [reply=4] [cold=N] [args for nibbler ...]
+#        build\<name>\bin\hyperpan.exe [tokens=100000] [reply=4] [cold=N] [args for hyperpan ...]
 # cold=N: only N cold reads of request 1, each with a fresh cache_salt (the read cost of an option, A B B A).
-# The environment passes through (NIBBLER_STAGE2, NIBBLER_PROMPT_*, NIBBLER_SNAP_STRIDE, ...).
+# The environment passes through (HYPERPAN_STAGE2, HYPERPAN_PROMPT_*, HYPERPAN_SNAP_STRIDE, ...).
 import glob
 import json
 import os
@@ -106,7 +106,7 @@ def show(name, r):
 def main():
     global REPLY
     if len(sys.argv) < 2:
-        raise SystemExit("usage: doc_cache_real.py nibbler.exe [tokens=100000] [reply=4] [nibbler args ...]")
+        raise SystemExit("usage: doc_cache_real.py hyperpan.exe [tokens=100000] [reply=4] [hyperpan args ...]")
     exe = os.path.abspath(sys.argv[1])
     tokens = 100000
     cold = 0
@@ -127,17 +127,17 @@ def main():
         t0 = time.perf_counter()
         while True:
             if server.poll() is not None:
-                raise SystemExit("nibbler exited")
+                raise SystemExit("hyperpan exited")
             try:
                 if http("GET", "/health", timeout=1)[0] == 200:
                     break
             except OSError:
                 pass
             if time.perf_counter() - t0 > 90:
-                raise SystemExit("nibbler did not answer /health in 90 s")
+                raise SystemExit("hyperpan did not answer /health in 90 s")
             time.sleep(0.2)
-        env = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith("NIBBLER_") and k != "NIBBLER_MODELS")
-        print(f"nibbler ready in {time.perf_counter() - t0:.1f} s; {env or 'no NIBBLER_ options'} {' '.join(extra)}",
+        env = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith("HYPERPAN_") and k != "HYPERPAN_MODELS")
+        print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s; {env or 'no HYPERPAN_ options'} {' '.join(extra)}",
               flush=True)
         sysm = {"role": "system", "content": SYSTEM}
         user_a = {"role": "user", "content": doc + "\n\nQuestion: which file defines the conversation cache, and what does "

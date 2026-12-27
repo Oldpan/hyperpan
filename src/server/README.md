@@ -1,10 +1,10 @@
-# src/server - the OpenAI-compatible API server (nibbler)
+# src/server - the OpenAI-compatible API server (hyperpan)
 
 Library target `fp4_server` (links `fp4_net`, `fp4_chat`, `fp4_json`, `fp4_text`, `fp4_media`, `fp4_grammar`, `bcrypt`,
-`synchronization`) and the executable `nibbler.exe` (also `fp4_engine` and `fp4_vision` when they are in the build). It turns HTTP requests (OpenAI chat and text completions, Anthropic Messages, OpenAI
+`synchronization`) and the executable `hyperpan.exe` (also `fp4_engine` and `fp4_vision` when they are in the build). It turns HTTP requests (OpenAI chat and text completions, Anthropic Messages, OpenAI
 Responses) into `RequestSpec`s for an `Engine` and the engine's token ids
 back into Basalt-shaped JSON and SSE (docs/spec/14-api-compat.md). Today the only engine is the `FakeEngine`
-(`nibbler --fake`); the real one (src/engine) implements the same `engine_api.h`. Tests: `tests/server`
+(`hyperpan --fake`); the real one (src/engine) implements the same `engine_api.h`. Tests: `tests/server`
 (target `server_tests`).
 
 ## Engine interface (`src/server/engine_api.h`)
@@ -39,7 +39,7 @@ the pass (`stop_ids` = `</think>` for a forced call, else a cancel at the budget
 thinking), drops what came after, and submits a further pass whose prompt is the old one plus the ids kept plus its
 own ids (`segments` gain one segment for them). That costs a prompt read per pass unless the engine reuses the
 earlier pass's cache (the FakeEngine does, A17). The real engine implements `think_control()` since M8 (forced rows,
-src/engine/README.md); `NIBBLER_THINK_CONTROL=0` in its environment turns it off for measurements.
+src/engine/README.md); `HYPERPAN_THINK_CONTROL=0` in its environment turns it off for measurements.
 
 Fourth addition (vision, design section 4): `RequestSpec::media`, one `MediaRows` per image or video frame group:
 `cell` (the prompt index of its first pad), the merged grid `gh` x `gw`, `key` (the span's content key, below),
@@ -54,9 +54,9 @@ FakeEngine checks it again.
 |---|---|
 | `GET /`, `/dashboard` | The dashboard page (below), text/html; no API key needed. |
 | `GET /health`, `/api/health` | `{"status": "ok", "max_context", "model", "images": bool, "image_fetch": bool}`, and with the engine `"memory": {"device", "pinned"}` (bytes the server holds by its own count, `gpu::held`; a `--plan` beside it on Linux counts them as free); no API key needed. |
-| `GET /props`, `/v1/models`, `/models`, `/v1/models/<id>` | Model id `qwen4-35b-a3b-nibbler` (`--alias`), n_ctx, slots, `build_info`. `/props`: `modalities: {"vision", "video"}` and `nibbler.capabilities` with `"vision"` / `"video"` when served; `/v1/models`: `architecture.input_modalities` `["text", "image", "video"]` as served. |
+| `GET /props`, `/v1/models`, `/models`, `/v1/models/<id>` | Model id `qwen4-35b-a3b-hyperpan` (`--alias`), n_ctx, slots, `build_info`. `/props`: `modalities: {"vision", "video"}` and `hyperpan.capabilities` with `"vision"` / `"video"` when served; `/v1/models`: `architecture.input_modalities` `["text", "image", "video"]` as served. |
 | `GET /slots` | Basalt's field names, one row per slot, from the snapshot. |
-| `GET /v1/status` | The part of Basalt's status object that tools read to wait until the server is idle (the shape of a Basalt 0.10.0 capture, the same as the Mistral fork's): `{"engine": "nibbler 0.4.12", "model", "checkpoint", "concurrency": {"running", "queued", "serving"}, "activity": {"requests", "in_flight"}, "context": {"native", "max_positions"}, "dialects": [...]}` (below). `model` is the model id (`--alias`), `checkpoint` the name of the checkpoint's folder behind it (the last component only, never the path; null with the fake engine). `/status` is not served (404): Basalt's is another object. API key as `/slots`. |
+| `GET /v1/status` | The part of Basalt's status object that tools read to wait until the server is idle (the shape of a Basalt 0.10.0 capture, the same as the Mistral fork's): `{"engine": "hyperpan 0.4.12", "model", "checkpoint", "concurrency": {"running", "queued", "serving"}, "activity": {"requests", "in_flight"}, "context": {"native", "max_positions"}, "dialects": [...]}` (below). `model` is the model id (`--alias`), `checkpoint` the name of the checkpoint's folder behind it (the last component only, never the path; null with the fake engine). `/status` is not served (404): Basalt's is another object. API key as `/slots`. |
 | `GET /metrics` | Basalt's JSON: the 12 newest finished requests and the totals (llmtop reads it because `build_info` starts with "basalt"); a request's `decode_tok_s` is the engine's `decoded_n / predicted_ms` (that clock starts before the round that writes the first token, so all n tokens fall inside it; the Mistral fork's starts at the first token and takes n - 1), null for a one-token answer, whose one round is a latency and no writing speed (the fork's issue #8 showed 500,000 tok/s and more there); the answers' final `timings` give `predicted_per_second` and `predicted_per_token_ms` 0 for one token, and the live ones (`timings_per_token`, the monitor record; the server's clock from the first batch of ids) count the ids after that batch, 0 until a later one came; `engine.vision` holds the image counters (below), `engine.cache` the conversation cache's (hits, tokens reused, evictions, snapshots; below), `engine.grammar` the compiled grammars' (structured output, below). |
 | `GET /api/monitor`, `?id=`; `POST /api/monitor/clear` | Last 100 requests; detail with input (indented as Basalt, so llmtop splits the messages), reasoning, answer, tool calls, usage, as they stream. |
 | `GET /api/agents?window=S` | The monitor's requests as agents (agents.h, for the dashboard page), conversations active in the last S seconds (default 10800): `{"now", "agents": [{key, title, state, kind, requests, tools, ctx_tokens, slot, started_at, last_at, active}]}`, working ones first. 400 for a window that is not a number >= 0. |
@@ -143,7 +143,7 @@ Beyond the route table (S14 2.2, 2.8):
   copy window is not counted even when it equals the prediction. Without a prediction, `usage` is unchanged. Tests:
   server_tests `prediction` (FakeEngine), `engine_predict_tests`.
 
-- **Call guard** (2026-12-20, lever 46, pr-toolgate; `NIBBLER_CALL_GUARD=0` switches it off): Qwen4 sometimes writes
+- **Call guard** (2026-12-20, lever 46, pr-toolgate; `HYPERPAN_CALL_GUARD=0` switches it off): Qwen4 sometimes writes
   `<tool_call>read_file>...` (or `<tool_call>=read_file>`, `<tool_call>function=...`) instead of
   `<tool_call>\n<function=read_file>`; the parser cannot read such a call and the client gets it as text. On 117
   agent prompts with thinking off the defaults did it on 4 (stage 1 on 2), sampled up to 18 times in 20
@@ -176,8 +176,8 @@ Beyond the route table (S14 2.2, 2.8):
   fork): the name of the checkpoint folder the engine loaded (its model dir: `--model-dir`, settings.json `modelDir` or
   the installation's `models\qwen4-nvfp4`), the last component only, never the path; null with the fake engine.
   `context.native` and `max_positions`: the context in tokens; `dialects`: the chat routes. Basalt's other members
-  (preempted, swap, models, startup) are left out. Idle, 8 slots, 1M context: `{"engine": "nibbler 0.4.12", "model":
-  "qwen4-35b-a3b-nibbler", "checkpoint": "qwen4-nvfp4", "concurrency": {"running": 0, "queued": 0, "serving": 8},
+  (preempted, swap, models, startup) are left out. Idle, 8 slots, 1M context: `{"engine": "hyperpan 0.4.12", "model":
+  "qwen4-35b-a3b-hyperpan", "checkpoint": "qwen4-nvfp4", "concurrency": {"running": 0, "queued": 0, "serving": 8},
   "activity": {"requests": 42, "in_flight": 0}, "context": {"native": 1048576, "max_positions": 1048576}, "dialects":
   ["/v1/chat/completions", "/v1/messages", "/v1/responses"]}`.
 
@@ -314,7 +314,7 @@ compiler's 1.5 s deadline; one by that deadline alone is not kept, since a busy 
 src/grammar/README.md "Known costs"). One compile per text at a time: requests that need a text another request is
 compiling wait for that compile and share its Program or its refusal (also one by the deadline), so agents that send
 the same new tool set at once compile it once instead of each on every core. Each compile logs a line to stderr:
-`nibbler: grammar (answer, response_format): N bytes of GBNF written or found in X ms, compiled in Y ms (R rules, S
+`hyperpan: grammar (answer, response_format): N bytes of GBNF written or found in X ms, compiled in Y ms (R rules, S
 states, K KiB); P grammars cached, M MiB` (a request that waited logs none). `/metrics` `engine.grammar`: programs,
 bytes, hits, misses, evictions, failures, refusals_again, compiles, waits (requests that waited for a compile in
 flight), compile_ms, texts, text_bytes, text_hits, text_misses, text_evictions.
@@ -392,7 +392,7 @@ note), `url_downloads`, `url_download_failures`, `url_bytes_downloaded`, `url_do
 `url_cache_entries`, `url_cache_bytes`, `url_cache_evictions`, `url_failure_hits` (errors given again without a
 download), `url_failures_kept`.
 
-The tower backend (`TowerBackend` in vision.h): `open_gpu_tower` (gpu_tower.cpp, nibbler.exe only, when src/vision is
+The tower backend (`TowerBackend` in vision.h): `open_gpu_tower` (gpu_tower.cpp, hyperpan.exe only, when src/vision is
 in the build) wraps `vision::Tower` with its own stream and copies its BF16 output into the cache blocks;
 `make_fake_tower` (`--fake` and the tests) computes deterministic rows from the patches on the CPU into a host
 arena. The monitor (`/api/monitor`) keeps a request's input without the media bytes: data: URLs of 512 characters or
@@ -438,29 +438,29 @@ predicted_ms`, where `predicted_ms` runs from the end of the prompt read to the 
 `predicted_per_second` and `predicted_per_token_ms`, are 0 for a one-token answer since 2026-12-23). A client
 that times the streamed events itself (`tests/server/stream_speed.py`, the speed test's request) sees the same
 within 0.3 %: C++ new code 131.6 tok/s engine / 131.7 client, C++ think-then-code 98.1 / 98.1, C# 91.5 / 91.5,
-JS 97.8 / 97.8. The same prompt ids and sampling (T 1, top-p 0.95, top-k 20, seed 42) through `nibbler-run` (the
+JS 97.8 / 97.8. The same prompt ids and sampling (T 1, top-p 0.95, top-k 20, seed 42) through `hyperpan-run` (the
 Generator alone, 1 slot, 32K context) give the same tokens at 131.25 and 97.7 tok/s, so the server adds nothing
-measurable per round (the launch thread's host time besides the spin wait: src/engine/README.md, `NIBBLER_TRACE`).
+measurable per round (the launch thread's host time besides the spin wait: src/engine/README.md, `HYPERPAN_TRACE`).
 Outside the engine's clocks a request spends about 1 ms in the server (parse, template, submit; done to the last
 write). The user's speed-test runner (dot-sourced, headless) gave C++ new code 131.9, 1 at once 137.1, 8 at once
 440.3 tok/s in the same session; the lower numbers of an earlier run came from that run's conditions, not the
 server. A thinking request that reaches its budget without `think_control()` costs a cancelled round and a re-read
 of the kept thinking (the conversation cache has no snapshot at the cut). Measured 2026-12-08 (build tc,
 `think_real.py measure off|on 3 300`, twice each, alternating): "think, then C++" with `thinking_budget_tokens` 300,
-`max_tokens` 700, seed 42, three different prompts. Off (`NIBBLER_THINK_CONTROL=0`, the server's second pass): 2
+`max_tokens` 700, seed 42, three different prompts. Off (`HYPERPAN_THINK_CONTROL=0`, the server's second pass): 2
 engine passes, 5-13 tokens and 1 whole round after the budget dropped, 320 prompt tokens read again (~110 ms of
 prompt read). On (the engine's forced rows, M8): 1 pass, nothing dropped, nothing read again. The replies are
 identical in both modes, character for character; time to the last byte 7,758 / 7,254 / 6,438 ms off against
 7,536 / 7,037 / 6,174 ms on (second round 7,681 / 7,265 / 6,404 against 7,582 / 7,047 / 6,182): 99-264 ms, median
 220 ms (3 %) less per request that reaches its budget.
 
-`stream_speed.py nibbler.exe [--port P] [new|think|par:N ...]` starts nibbler, runs the cases and stops it; GPU, so
+`stream_speed.py hyperpan.exe [--port P] [new|think|par:N ...]` starts hyperpan, runs the cases and stops it; GPU, so
 through tools\gpu.ps1 (`-Is`, because gpu.ps1 takes a bare `-I` for one of its own parameters):
-`pwsh -File tools\gpu.ps1 -TimeoutSec 90 <basalt>\.venv\Scripts\python.exe -Is tests\server\stream_speed.py build\<name>\bin\nibbler.exe`.
+`pwsh -File tools\gpu.ps1 -TimeoutSec 90 <basalt>\.venv\Scripts\python.exe -Is tests\server\stream_speed.py build\<name>\bin\hyperpan.exe`.
 
-## nibbler
+## hyperpan
 
-`nibbler [--fake] [--host 127.0.0.1] [--port 8086] [--alias id] [--models dir] [--model-dir dir] [--drafter-dir dir]
+`hyperpan [--fake] [--host 127.0.0.1] [--port 8086] [--alias id] [--models dir] [--model-dir dir] [--drafter-dir dir]
 [--w4-file file] [--no-w4] [--api-key k] [--ctx n] [--slots n] [--kv-gib g] [--answer-room n]
 [--thinking-loop n] [--unknown-calls-as-text] [--allowed-host name] [--trusted-origin url] [--fake-speed tok/s] [--fake-read tok/s]
 [--fake-round n] [--fake-reply n] [--fake-think-control] [--no-vision] [--image-max-pixels n] [--image-cache-mib n]
@@ -472,7 +472,7 @@ checkpoint folder.
 (below), `--qsa-key16`, `--copy-wide 128` and `--snap-stride 8192` are on without being asked for (engine.cpp
 `core_options`; `Settings` -1 = the server's default). Key16, wide copy rounds and the snapshot stride are turned off
 with `--no-qsa-key16`, `--copy-wide 0` and `--snap-stride 0` (settings.json `false` / `0`); the plain flags still say
-on. Where `NIBBLER_QSA_KEY16` or `NIBBLER_SNAP_STRIDE` is set and the flag is not given, the variable decides as
+on. Where `HYPERPAN_QSA_KEY16` or `HYPERPAN_SNAP_STRIDE` is set and the flag is not given, the variable decides as
 before. The core's own defaults (`CoreOptions`, what the engine's tests open) stay off. What the defaults cost: +0.59
 GiB in the GPU share (wide copy rounds), ~5 % fewer tokens in the same KV pool (Key16), and the automatic snapshot pool
 takes 96 entries instead of 64 when it grows (snap_stride; docs/memory.md). The measurement behind the switch:
@@ -481,10 +481,10 @@ docs/LEVERS.md rows 39, 41, 42.
 **`--kv8` on by default since 2026-12-20** (the user's decision; docs/LEVERS.md 40): the conversation cache as 8-bit
 codes (engine `kStageKv8`, gate-passed, tests/gate README "kv8"): the same pool holds 1.86x the tokens, decode is equal
 (32-row round 28.43 against 28.30-28.92 ms), and the 16-bit prompt attention acts. `--no-kv8` (settings.json `"kv8": false`,
-`tools\start-nibbler.ps1 -NoKv8`) keeps the 16-bit cache; `NIBBLER_KV8=0/1` decides where neither flag is given.
-`engine::kServeKv8` stays false, so nibbler-run and the engine's tests keep their forms.
+`tools\start-hyperpan.ps1 -NoKv8`) keeps the 16-bit cache; `HYPERPAN_KV8=0/1` decides where neither flag is given.
+`engine::kServeKv8` stays false, so hyperpan-run and the engine's tests keep their forms.
 
-**The call guard stays on by default** (the user's decision, 2026-12-20; "Call guard" below, `NIBBLER_CALL_GUARD=0`
+**The call guard stays on by default** (the user's decision, 2026-12-20; "Call guard" below, `HYPERPAN_CALL_GUARD=0`
 off).
 
 **The 8-bit prompt path's gated forms** are always on (their server switches `--prompt-r16`, `--prompt-hc2`,
@@ -503,15 +503,15 @@ gate in the prompt form and makes long reads faster). They act on the K8 chunks,
 - With kv8, attention with q and P at 16 bits (engine `prompt_a16`, 2026-12-16, src/engine README "Prompt attention at
   16 bits"): ~1.4 % at 32K; without kv8 it does nothing (the start report says so).
 
-For tests and the quality gate, `NIBBLER_PROMPT_R16`, `_HC2`, `_GDNC`, `_K4X2` and `_A16` (0 / 1) still decide a form
-when set, as in the engine's tests and nibbler-run; `NIBBLER_PROMPT_K8=0` (the Nibbler app's "8-bit prompt path"
+For tests and the quality gate, `HYPERPAN_PROMPT_R16`, `_HC2`, `_GDNC`, `_K4X2` and `_A16` (0 / 1) still decide a form
+when set, as in the engine's tests and hyperpan-run; `HYPERPAN_PROMPT_K8=0` (the Hyperpan app's "8-bit prompt path"
 switch) turns the whole path off. settings.json keys of the removed switches (`promptR16`, `promptHc2`, `promptGdnc`,
 `promptK4x2`, `promptA16`) are ignored by the start scripts.
 
 `--copy-wide N` (2026-12-17; default 128 since 2026-12-20, 0 off): after a confirmed copy from the prompt, a round of
 one request may verify up to N rows (64, 128; engine `wide`, src/engine README "Wide copy rounds", "Wide round
 policy"): rewrites and edits +8-61 %, other writing unchanged, greedy output the same; +0.59 GiB of the GPU share.
-`tools\start-nibbler.ps1 -CopyWide 0`, installed settings.json `"copyWide": 0`.
+`tools\start-hyperpan.ps1 -CopyWide 0`, installed settings.json `"copyWide": 0`.
 
 `--prompt-k8-min N` (2026-12-16, for tests): prompts (a request's uncached rest) of N tokens and more read on the
 8-bit path; shorter ones on the 4-bit path, the decode windows' bits (engine `prompt_k8_min`, src/engine README). The
@@ -519,8 +519,8 @@ default stays 4,096 for now. On 2026-12-10 the drafter kept 4.5 % fewer tokens p
 2026-12-16 (readgap15, 16K chunks, R16, GDNC, kv8; the 15 writing tests twice each, A B B A) 0 read their ~1K-token
 prompts 13-21 % faster, kept 2-3 % fewer tokens per round and wrote as fast: +4.4 % on the average of the tests, -0.4 %
 over all tokens and time. 1K-3K reads alone ran 9-11 % faster. The gated prompt forms act on the 8-bit reads, so they
-follow N. `tools\start-nibbler.ps1 -PromptK8Min 0`, installed settings.json `"promptK8Min": 0`; without
-the flag `NIBBLER_PROMPT_K8_MIN` still sets it.
+follow N. `tools\start-hyperpan.ps1 -PromptK8Min 0`, installed settings.json `"promptK8Min": 0`; without
+the flag `HYPERPAN_PROMPT_K8_MIN` still sets it.
 
 `--snap-stride N` (2026-12-17; default 8192 since 2026-12-20, 0 off): long prompt reads also keep a snapshot every N
 tokens (rounded up to whole prompt chunks, at chunk ends the read cuts anyway: the same bits) and where a prompt
@@ -531,15 +531,15 @@ continued conversation was already fast (49 ms) and stays so. Reads give the sam
 off; a read resumed from one of these snapshots rounds like any cache hit (with the 8-bit prompt path a short rest is
 read on the 4-bit path; with the chunked GDN scan the fork cut changes the chunking), src/engine README. No extra GPU memory (snapshot entries come from the
 existing pool; a conversation keeps at most 4; the automatic pool takes half as many entries again, docs/memory.md).
-`tools\start-nibbler.ps1 -SnapStride 0`, installed settings.json `"snapStride": 0`; without the flag
-`NIBBLER_SNAP_STRIDE` still sets it.
+`tools\start-hyperpan.ps1 -SnapStride 0`, installed settings.json `"snapStride": 0`; without the flag
+`HYPERPAN_SNAP_STRIDE` still sets it.
 
 `--prompt-slice-ms N` (2026-12-20, default 0): while other slots decode, a prompt read goes on with further chunk
 parts until N ms have passed before the next decode round (engine `BatchConfig::prompt_slice_ms`, src/engine README
 "Many readers behind writers"); 0 is one chunk part (2 layers of an 8,192-row chunk) per round. Larger values bring
 the first token of long prompts queued behind writers sooner and give the writers fewer rounds meanwhile; the same
 tokens either way. For many agents with long contexts (docs/linux.md "Many agents, long contexts").
-`tools\start-nibbler.ps1 -PromptSliceMs 600`, installed settings.json `"promptSliceMs": 600`. The start log says
+`tools\start-hyperpan.ps1 -PromptSliceMs 600`, installed settings.json `"promptSliceMs": 600`. The start log says
 `engine: prompt_slice_ms N` when it is on.
 
 `--agent-slice-ms N` (2026-12-23, docs/LEVERS.md lever 22; 0, off, the default; `--agent-slice-ms 600` turns it on,
@@ -549,8 +549,8 @@ up to N ms between two decode rounds, and a chat's stream never waits for more t
 `BatchConfig::agent_slice_ms`, src/engine README "The automatic slice"). `--prompt-slice-ms` still applies beside
 every writer; the larger of the two acts while no writer is watched. The same tokens either way. Off by default, as
 every new speed option: an agent's stream a person watches pauses for up to N ms beside another long read (0.7 s
-with 600). `tools\start-nibbler.ps1 -AgentSliceMs 600`, settings.json `"agentSliceMs": 600`
-(installer/linux/start-nibbler.sh too). The start log says `engine: agent_slice_ms N` when it acts.
+with 600). `tools\start-hyperpan.ps1 -AgentSliceMs 600`, settings.json `"agentSliceMs": 600`
+(installer/linux/start-hyperpan.sh too). The start log says `engine: agent_slice_ms N` when it acts.
 
 `/metrics` `engine.cache` (2026-12-20): the conversation cache's counters (engine_api.h `CacheStatus`, from
 `ConvCache::stats()`): `conversations`, `idle`, `lookups` (requests matched), `hits` (those that resumed),
@@ -574,8 +574,8 @@ the new prompt), `divergence_last_at` / `divergence_last_ideal` the newest one's
 cache lookup compares where its match stopped anyway (`ConvCache::find`, engine_api.h `cache_divergence`): the
 conversation is the idle one with the longest common prefix; a prompt that holds it whole, a retry (a prefix of it)
 and another conversation (the difference lies before its last reply and that reply's last 12 ids do not come back
-later in the prompt) count nothing. `NIBBLER_CACHE_TRACE=1` (off by default) also logs one line per such engine pass:
-`nibbler: cache divergence: request <id> pass N (engine id, slot): ideal I, differs at D (in its last reply / in the
+later in the prompt) count nothing. `HYPERPAN_CACHE_TRACE=1` (off by default) also logs one line per such engine pass:
+`hyperpan: cache divergence: request <id> pass N (engine id, slot): ideal I, differs at D (in its last reply / in the
 history), resumes at R, cached text ends at E in the new prompt: L tokens read again; at "<text before>|": cached
 "..." new "..." (ids a / b)`, about 40 characters of each side with newlines escaped. The snippets are conversation
 text: they go to the local log only. Causes it finds: a client that drops the thinking (`reasoning_content`, Anthropic
@@ -589,7 +589,7 @@ text and calls showed no drift. Divergences came only from clients changing text
 of 11, 59-120 tokens; compact spacing alone changes nothing), old tool results cleared (every request after the
 clear re-read 2.7-5.1K tokens, 300-900 of them only because the restart snapshot lies at the end of the system turn).
 
-Read ahead (docs/LEVERS.md lever 54, 2026-12-24; on with 2 slots or more, `NIBBLER_READ_AHEAD=0` turns it off): after
+Read ahead (docs/LEVERS.md lever 54, 2026-12-24; on with 2 slots or more, `HYPERPAN_READ_AHEAD=0` turns it off): after
 a reply with thinking that ends the turn without a tool call, the engine reads it again while it idles, in the form a
 client that drops the thinking sends it back, so that client's next turn reads only its own new turn (after a
 1,500-token answer ~20 tokens in ~30 ms instead of ~1,500 in ~300 ms; src/engine README "Read ahead"). A request that
@@ -602,7 +602,7 @@ conversation whole).
 `--host-cache-gib N` (2026-12-17, default 0 = off): the conversation cache's host tier (engine `host_cache_gib`,
 src/engine README "Host tier"): conversations the GPU pool evicts keep their KV pages and snapshots in N GiB of pinned
 Windows RAM (taken at start) and are copied back when a later request continues them, instead of the whole prompt
-being read again; the same tokens. `tools\start-nibbler.ps1 -HostCacheGib N`, installed settings.json
+being read again; the same tokens. `tools\start-hyperpan.ps1 -HostCacheGib N`, installed settings.json
 `"hostCacheGib": N`.
 
 `--kv-disk-dir DIR`, `--kv-disk-gib G` (2026-12-24, docs/LEVERS.md 70, default off): the disk store (src/engine README
@@ -611,17 +611,17 @@ first), and after a restart a request that continues one reads it back through t
 `--host-cache-gib` is not given) instead of the whole prompt; the same tokens. It stores what users wrote, so it is
 never on unasked; the server makes DIR readable by the current user alone (Windows: a protected DACL with that user
 only, on the folder when it makes it and on every file; Linux: mode 0700 and 0600). A clean stop is Ctrl+C, SIGTERM
-(Linux), or on Windows the named event `Local\nibbler-stop-<pid>` (tools\stop-nibbler.ps1 sets it and kills the
-process only if it has not ended in 30 s; a plain TerminateProcess writes nothing). `tools\start-nibbler.ps1
--KvDiskDir DIR [-KvDiskGib G]`, installed settings.json `"kvDiskDir"`, `"kvDiskGib"` (installer/linux/start-nibbler.sh
+(Linux), or on Windows the named event `Local\hyperpan-stop-<pid>` (tools\stop-hyperpan.ps1 sets it and kills the
+process only if it has not ended in 30 s; a plain TerminateProcess writes nothing). `tools\start-hyperpan.ps1
+-KvDiskDir DIR [-KvDiskGib G]`, installed settings.json `"kvDiskDir"`, `"kvDiskGib"` (installer/linux/start-hyperpan.sh
 the same keys).
 
 `--qsa-key16` (2026-12-17; default on since 2026-12-20, `--no-qsa-key16` off): decode windows pick the attended groups of the 10 full-attention layers from
 an f16 copy of the QSA index keys, with exact rescoring of the uncertain ones: the same groups and tokens bit for bit,
 faster writing at long context (engine `qsa_key16`, src/engine README "Key16", src/kern/qsa README "Key16"):
 writing (decode) +4 % at 128K tokens, +16 % at 512K, +30 % at 1M (65 -> 85 tok/s), measured 2026-12-17 with DFlash drafts A B B A; short contexts about unchanged (the kernel costs ~2 us per layer more below 16K). The copy takes 660 B per token inside the KV pool (`--kv-gib`), so ~5 % fewer tokens fit in the
-same pool (kv8). `tools\start-nibbler.ps1 -NoQsaKey16`, installed settings.json `"qsaKey16": false`; without the
-flag `NIBBLER_QSA_KEY16` still decides.
+same pool (kv8). `tools\start-hyperpan.ps1 -NoQsaKey16`, installed settings.json `"qsaKey16": false`; without the
+flag `HYPERPAN_QSA_KEY16` still decides.
 
 `--tables-gpu` (2026-12-19, default off, experimental: for 64 GB machines, not tested on one): the gather tables
 (embedding, n-gram table, drafter codebooks, 20.26 GiB) go into the device block in the GPU share instead of mapped
@@ -630,15 +630,15 @@ part of its RAM (half on a 64 GB laptop: 15.4 of 30.7 GiB), too little for the t
 when it is set to 48 GB. The block grows by 20.26 GiB, the pinned memory shrinks by as much; the same tokens, the same
 speed (A B B A on this laptop). A start refused for want of pinned room says when it would fit with it.
 The first start on a 64 GB laptop (0.4.5, issue #4) failed at the CUDA graphs; fixed 2026-12-20 (src/engine README
-"The CUDA graphs", docs/memory.md) and tested here with the share held at 48 GB (`NIBBLER_DEV_SHARE_FREE_GIB`).
-`tools\start-nibbler.ps1 -TablesGpu`, settings.json `"tablesGpu": true`.
+"The CUDA graphs", docs/memory.md) and tested here with the share held at 48 GB (`HYPERPAN_DEV_SHARE_FREE_GIB`).
+`tools\start-hyperpan.ps1 -TablesGpu`, settings.json `"tablesGpu": true`.
 
 `--ngram-ssd` (2026-12-21, default off; pull request #15): the 19.07 GiB n-gram table stays in the checkpoint files,
 and each window's and prompt chunk's rows are read through a page cache of plain RAM (`--ngram-cache-mib N`, 64..65536,
 default 1024). Without `--tables-gpu` it frees 19 GiB of pinned Windows RAM; with it, the block shrinks by as much
 (a 64 GB machine's start fits a 32 GB share instead of 48). The same tokens; writing about 9 % and long reads about
 15 % slower (src/engine README "N-gram table on the SSD"). `/metrics` `engine.ngram_ssd`: pages, hits, ssd_reads,
-stage_us. `tools\start-nibbler.ps1 -NgramSsd [-NgramCacheMib N]`, settings.json `"ngramSsd": true`, `"ngramCacheMib"`.
+stage_us. `tools\start-hyperpan.ps1 -NgramSsd [-NgramCacheMib N]`, settings.json `"ngramSsd": true`, `"ngramCacheMib"`.
 
 `--kv-on-demand` (2026-12-24, default off, `--no-kv-on-demand`; docs/LEVERS.md 50): the KV pool (`--kv-gib`) takes
 GPU memory as conversations need it, 8 MiB at a time, and gives free memory above 1 GiB back while the engine is idle,
@@ -646,7 +646,7 @@ instead of holding its whole size from the start (engine `kv_on_demand`, src/eng
 With the defaults (the automatic 16 GiB pool) the server holds 16.0 GiB less at start (GET /health `memory.device`
 26.65 against 42.64 GiB) and grows with its conversations; the same tokens. Off by default: a program that fills the
 GPU after the start can leave the pool smaller than planned (idle conversations then make room; a request that still
-finds none ends as with a full pool). `tools\start-nibbler.ps1 -KvOnDemand`, settings.json `"kvOnDemand": true`.
+finds none ends as with a full pool). `tools\start-hyperpan.ps1 -KvOnDemand`, settings.json `"kvOnDemand": true`.
 
 **Kernel forms of 2026-12-21** (docs/LEVERS.md 23, 26, 32): the K8 prompt tiles on TMA (shape 6), the GDN scan and
 the attention writing out_proj's / o_proj's int8 rows themselves in long prompts (prompt_qfuse), and pick's partitioned
@@ -654,19 +654,19 @@ pass in decode windows past 256K always run; they give the bits of the forms bef
 (`--no-k8-tma`, `--no-qfuse`, `--no-pick-parts`, branch pr-offswitch, 2026-12-21) were removed on 2026-12-23 with
 `--no-sc5` (below; branch pr-rmfb, the maintainer's decision: the new kernels work, no fallback is needed). The server
 still takes all eight spellings (`--k8-tma`, `--qfuse`, `--pick-parts`, `--sc5` and their `--no-` forms) and ignores
-them with one start-log line each (`nibbler: ignored --no-qfuse: the fallback kernels are gone`), so an older Nibbler
+them with one start-log line each (`hyperpan: ignored --no-qfuse: the fallback kernels are gone`), so an older Hyperpan
 app that passes them still starts the server. The start scripts pass them no more and ignore the settings.json keys
 `k8Tma`, `qfuse`, `pickParts` and `sc5`. The start report's line `kernel forms: K8 prompt tiles on TMA on,
 prompt_qfuse on, pick partitions on` still shows what runs (the TMA tiles are off only when the driver gives no
 tensor-map encoder, prompt_qfuse without dense_a8). Lever 3 and lever 6 rewrote kernels in place and never had a
 switch. Two more switches of 2026-12-21, `--hc2-level 2` (hc2 level 2, the kernels before the tensor copies of lever
 28) and `--sel8 v1` (prompt_sel8 v1, before lever 31), were removed on 2026-12-22 with the kernels they selected
-(`NIBBLER_PROMPT_HC2` now takes only 0 and 1, `NIBBLER_SEL8` is gone): hc2 level 3 and prompt_sel8 v3 are simply what
+(`HYPERPAN_PROMPT_HC2` now takes only 0 and 1, `HYPERPAN_SEL8` is gone): hc2 level 3 and prompt_sel8 v3 are simply what
 runs.
 
 Tests: `forward_tests prompt qfuse` still compares prompt_qfuse with the quantization passes (it sets
-`NIBBLER_QFUSE=0`, a test's variable, for its pass engines); past 256K, pick's partitions are covered by
-`kern_qsa_tests` (`NIBBLER_AB=parts`), the expert scale codes by `kern_moe_tests sc5all`. `forward_tests prompt
+`HYPERPAN_QFUSE=0`, a test's variable, for its pass engines); past 256K, pick's partitions are covered by
+`kern_qsa_tests` (`HYPERPAN_AB=parts`), the expert scale codes by `kern_moe_tests sc5all`. `forward_tests prompt
 switches` went with the switches. The installers' tests (tests/installer/install_w4_tests.ps1 G,
 tests/installer/linux/install_tests.sh H, tests/installer/start_args_tests.ps1) check that the scripts pass none of
 the removed options.
@@ -680,25 +680,25 @@ The option `--block-verify` / `--no-block-verify` and settings.json `blockVerify
 measurements: src/engine README "Block verification (lever 67)".
 
 **Copy corpus** (2026-12-22, branch pr-l44; docs/LEVERS.md 12): `--copy-corpus N` (MiB, 1..4096; settings.json
-`"copyCorpusMib": N`, `start-nibbler.ps1 -CopyCorpusMib N`, installer/linux/start-nibbler.sh; off by default,
+`"copyCorpusMib": N`, `start-hyperpan.ps1 -CopyCorpusMib N`, installer/linux/start-hyperpan.sh; off by default,
 `--copy-corpus 0` or `--no-copy-corpus`) keeps earlier requests' new prompt text and replies in a ring of N MiB of
 Windows RAM (16 bytes a token, 64 MiB = 4M tokens) and lets a later request draft from them where they match longer
 than its own text: a retry, a subagent's file the parent writes again, the same edit in another conversation. Drafts
 only, so the text is the same. Off by default because it is a timing side channel between users (one request's speed
 shows whether another's text continued the same way); requests with a `cache_salt` neither add to it nor read from
-it, `cache_prompt: false` requests add nothing. The start scripts pass nothing for 0, as the Nibbler app does, which
+it, `cache_prompt: false` requests add nothing. The start scripts pass nothing for 0, as the Hyperpan app does, which
 passes the key where the server's `--help` names `--copy-corpus` (no switch on its settings page). The start log says
 `engine: copy corpus N MiB ...`. Details and measurements: src/engine README "Copy corpus".
 
 Edit copy (lever 44, src/engine README "Edit copy") has no option: drafts that carry a replacement the model already
-made while copying (a rename) to its later places; always on, the same text (`NIBBLER_EDIT_COPY=0` turns it off for
+made while copying (a rename) to its later places; always on, the same text (`HYPERPAN_EDIT_COPY=0` turns it off for
 tests).
 
 Diff and JSON views (levers 85 and 86, src/engine README "Diff and JSON views") have no option either: when the
 prompt shows a diff format (an apply_patch tool, a hunk header, "a diff", ...) the server adds the prompt's lines as
 a diff writes them (after ' ', '-' and '+') to the lookup's copies, and when the answer is JSON (`response_format`
 json_object or json_schema) the prompt's text JSON-escaped, so a patch or a JSON string that quotes a file copies
-from it. Drafts only, the same text; `NIBBLER_DIFF_VIEW=0` and `NIBBLER_JSON_VIEW=0` turn them off for tests.
+from it. Drafts only, the same text; `HYPERPAN_DIFF_VIEW=0` and `HYPERPAN_JSON_VIEW=0` turn them off for tests.
 
 **Expert scale codes** (2026-12-22, branch pr-l66; docs/LEVERS.md 66): on by default. At start the routed experts'
 8-bit block scales are re-coded in place as 5-bit offsets from a base per row, which gives the same tokens with
@@ -711,7 +711,7 @@ the encoder's scratch, keeps its scales as loaded, and the start log says so. De
 codes".
 
 **Ultra mode** (2026-12-22, branch pr-ultra-a; docs/LEVERS.md "Ultra mode"): `--ultra` (settings.json `"ultra": true`,
-`start-nibbler.ps1 -Ultra`, off by default, `--no-ultra`) turns on lossy speed levers, U1 and U2: greedy requests
+`start-hyperpan.ps1 -Ultra`, off by default, `--no-ultra`) turns on lossy speed levers, U1 and U2: greedy requests
 keep a drafted token that is among the model's top 3 with at least a tenth of the best one's probability (never at
 special or stop tokens); new code +5.6 % at one request, +11-13 % at four and eight. Sampled requests (temperature >
 0, also the default 1.0 when a client sends none, as the App's tests do) keep a drafted token the exact test refused by
@@ -721,12 +721,12 @@ K,A` and `--ultra-accept-sampled K,A` tune the two acceptances and act only with
 
 `--snapshots N|auto` (2026-12-19): the snapshot pool's entries, the conversation cache's resume points (74.4 MiB of
 pinned RAM each); auto (no option) is the choice it always was (32, 64 with room, fewer when short), 0 turns the
-conversation cache off. It wins over `NIBBLER_SNAPSHOTS`. settings.json `"snapshots": N`, `start-nibbler.ps1
+conversation cache off. It wins over `HYPERPAN_SNAPSHOTS`. settings.json `"snapshots": N`, `start-hyperpan.ps1
 -Snapshots N`. What every option costs: docs/memory.md; `--plan`'s fields: docs/memory.md "Which --plan field belongs
 to which option".
 
 Vision: the tower and the embedding cache start before the engine (the GPU tower from the checkpoint's
-`model.visual.*` tensors; the fake tower with `--fake`); a tower that does not start stops nibbler with "the vision
+`model.visual.*` tensors; the fake tower with `--fake`); a tower that does not start stops hyperpan with "the vision
 tower did not start: ... (start with --no-vision to serve text only)". `--no-vision` loads no tower and allocates
 no cache: memory and behaviour as before vision, image requests 400. `--image-max-pixels` (default and most 4,194,304 =
 2048 x 2048 = 16,384 patch rows, the largest call the tower takes) is the resize limit and sizes the tower's workspace (pixels / 256 patch rows, at least
@@ -755,13 +755,13 @@ Model files (src/model/paths.h): `--models <root>` names a models folder that ho
 `config.json`, `tiktoken.model`, `tokenizer_config.json`, the shards `model-0000N-of-00004.safetensors`), `dflash2\`
 (`config.json`, `model.safetensors`) and `w4\dense-nvfp4.safetensors` (the dense_w4 side file, in a folder of its own
 because the loader reads every `*.safetensors` of a folder). Without `--models`: `<exe dir>\..\models` when that
-folder exists (the installed layout `<dir>\bin\nibbler.exe` + `<dir>\models\`), else this machine's development
+folder exists (the installed layout `<dir>\bin\hyperpan.exe` + `<dir>\models\`), else this machine's development
 folders under `<models>`. `--model-dir`, `--drafter-dir` and `--w4-file` override single paths;
-`NIBBLER_W4_SHA256` in the environment still overrides the side file's hash. The first
-output line says where the files came from (`nibbler: model files: ...`). Before anything else starts, the files the
+`HYPERPAN_W4_SHA256` in the environment still overrides the side file's hash. The first
+output line says where the files came from (`hyperpan: model files: ...`). Before anything else starts, the files the
 run needs are checked (the fake engine: the tokenizer's two; the real engine: the checkpoint's and the drafter's); a
 missing one stops the start with exit code 1 and a plain message on stderr: the file, the folder it was expected in,
-where that folder came from, and "run the Nibbler installer again, or start with --models". A missing side file is not
+where that folder came from, and "run the Hyperpan installer again, or start with --models". A missing side file is not
 an error: the engine starts without dense_w4 (slower) and says so.
 
 **`--no-w4`** (2026-12-20, the user's request: the side file is the user's choice): dense_w4 off on purpose
@@ -773,13 +773,13 @@ the dense matrices in K8 / BF16 from the checkpoint (with the file, writing was 
 (`prompt_k8`) needs dense_w4, its gated forms have nothing to act on. `--no-w4` wins over `--w4-file` (the start log
 then names no side file).
 `--plan` takes it into account (its `plan.w4` says whether dense_w4 would be on; docs/memory.md). settings.json
-`"w4": false` (the Nibbler app's setup, `installer\install.ps1 -NoW4`, `install.sh --no-w4`) makes
-`tools\start-nibbler.ps1` (`-NoW4`) and `installer/linux/start-nibbler.sh` pass it, without `--w4-file`.
+`"w4": false` (the Hyperpan app's setup, `installer\install.ps1 -NoW4`, `install.sh --no-w4`) makes
+`tools\start-hyperpan.ps1` (`-NoW4`) and `installer/linux/start-hyperpan.sh` pass it, without `--w4-file`.
 
 Other start errors in plain words (stderr, exit code 1): not an N1X ("this build runs only on the NVIDIA N1X (compute
 capability 12.1)"), a driver older than the CUDA runtime ("update the NVIDIA driver to 616.41 or later"; on Linux
 "install an NVIDIA driver for CUDA 13.0 or newer", the build's CUDA version). Those two come from `gpu::start()`, which main calls once before the
-vision tower and the engine, so they read `nibbler: <sentence>` and not as a fault of the tower (issue #6: with
+vision tower and the engine, so they read `hyperpan: <sentence>` and not as a fault of the tower (issue #6: with
 `--no-vision` the same check would fail the same way). Then a GPU share
 without room for the device block (the GiB needed and free, and "NVIDIA app > System > Advanced > GPU memory (set at
 least 32 GB), then restart"), and too little free RAM or shared GPU memory for the pinned tables, or a share another
@@ -789,14 +789,14 @@ app should be set to).
 `--plan` (2026-12-18): prints what a start with the other options would take on this PC as one line of JSON on
 stdout and ends, exit code 0 when it would fit, 1 when not; it opens no CUDA context and reads only the model files'
 headers (~2 s), so it runs beside a running server or another GPU program (the numbers are then those of the machine
-as it is, with that program's memory in use; but a nibbler server on the plan's `--port` is the one the start would
-replace, so its memory counts as free: `system.runningServer`, below). The Nibbler app's setup asks it, and so does `installer\install.ps1`
+as it is, with that program's memory in use; but a hyperpan server on the plan's `--port` is the one the start would
+replace, so its memory counts as free: `system.runningServer`, below). The Hyperpan app's setup asks it, and so does `installer\install.ps1`
 once the model files are in place (with the settings' memory options; before that it uses the same rule in
 PowerShell, tested by `tests\installer\install_memory_tests.ps1`). Fields: `format` (1), `ok`, `error`
 (the start's sentence when not ok; since issue #6 also a driver older than this build's CUDA, from
 `cudaDriverGetVersion` against `cudaRuntimeGetVersion`, neither of which opens a context: then `ok` is false with the
 driver sentence of the start, `system` and nothing else), `system` (`gpuShare`, `gpuShareUsed`, `sharedGpuMemory`, `sharedGpuMemoryUsed`,
-`ramTotal`, `ramFree`, `ramInstalled`: bytes; `runningServer` only when a nibbler listens on `--port`: `pid`, `port`,
+`ramTotal`, `ramFree`, `ramInstalled`: bytes; `runningServer` only when a hyperpan listens on `--port`: `pid`, `port`,
 `counted`, and when counted `device`, `pinned` and `ram`, its bytes in the share, of Windows RAM mapped for the GPU
 and of its other resident RAM, which the figures before it and the plan then count as free; on Linux from the
 server's own `GET /health` "memory" and its `RssAnon`, and `counted` false for a server older than that field;
@@ -808,33 +808,33 @@ The vision tower is counted from its measured size (0.83 GiB weights, 0.27 GiB w
 picture cache) as `--plan` does not load it. On this machine (64 GiB share, defaults): device 41.9 GiB, pinned 25.1
 GiB, a 16 GiB pool, 64 snapshots, share range 32-88 GB.
 
-`tests/server/installed_layout.py <nibbler.exe>` (CPU only, `--fake`, ~5 s) builds the installed layout in a temp
-folder (a copy of nibbler.exe in `bin\`, the tokenizer's two files in `models\qwen4-nvfp4\`) and checks that the
+`tests/server/installed_layout.py <hyperpan.exe>` (CPU only, `--fake`, ~5 s) builds the installed layout in a temp
+folder (a copy of hyperpan.exe in `bin\`, the tokenizer's two files in `models\qwen4-nvfp4\`) and checks that the
 server finds it without `--models`, that `--models` overrides it, the missing-file and missing-folder messages, and the
 fallback to the development folders: `<basalt>\.venv\Scripts\python.exe -I tests\server\installed_layout.py
-build\<name>\bin\nibbler.exe`.
+build\<name>\bin\hyperpan.exe`.
 
-## Start and stop (`tools/start-nibbler.ps1`, `tools/stop-nibbler.ps1`)
+## Start and stop (`tools/start-hyperpan.ps1`, `tools/stop-hyperpan.ps1`)
 
-`tools\Start Nibbler.cmd` starts the newest build under `build\` (the folder with the newest `bin\nibbler.exe`) in its
-own window, titled "Nibbler server :8085", and waits until `/health` answers (about 10-15 s), then prints the dashboard's address. The window shows the
+`tools\Start Hyperpan.cmd` starts the newest build under `build\` (the folder with the newest `bin\hyperpan.exe`) in its
+own window, titled "Hyperpan server :8085", and waits until `/health` answers (about 10-15 s), then prints the dashboard's address. The window shows the
 server's output and stays open if the server ends, so an error stays readable; the output also goes to
-`build\<build>\nibbler-<port>.log`. If the port already has a Nibbler server it says so and starts nothing. The
+`build\<build>\hyperpan-<port>.log`. If the port already has a Hyperpan server it says so and starts nothing. The
 settings are the script's parameters: port 8085, context 196608 (fits the Surface's 32 GB GPU share with 8 slots),
 8 slots, 127.0.0.1, no API key.
 
-`tools\Stop Nibbler.cmd` stops the server on port 8085 and closes its window, but leaves it running while requests
+`tools\Stop Hyperpan.cmd` stops the server on port 8085 and closes its window, but leaves it running while requests
 are in progress (it lists them); `-Force` stops it anyway. Both run in Windows PowerShell 5.1 and pwsh 7:
 
 ```
-pwsh -File tools\start-nibbler.ps1 -Build int17     that build instead of the newest
-pwsh -File tools\start-nibbler.ps1 -Port 8086 -Ctx 131072 -Slots 4
-pwsh -File tools\stop-nibbler.ps1 -Force
+pwsh -File tools\start-hyperpan.ps1 -Build int17     that build instead of the newest
+pwsh -File tools\start-hyperpan.ps1 -Port 8086 -Ctx 131072 -Slots 4
+pwsh -File tools\stop-hyperpan.ps1 -Force
 ```
 
 ## Dashboard (`dashboard.html`, http://127.0.0.1:8085/)
 
-A live page nibbler.exe serves itself at `/` and `/dashboard`: status, uptime, context and build; writing and reading
+A live page hyperpan.exe serves itself at `/` and `/dashboard`: status, uptime, context and build; writing and reading
 tok/s, requests running of the slots and agents working; charts of the speeds and of the requests running over the
 last 5 minutes (a table view beside them); one card per slot (reading with its progress and cached part, writing
 with tokens of the cap, t/s, draft acceptance, context; a request that just ended shows for 6 s); the finished
@@ -855,7 +855,7 @@ localStorage and sends it as `Authorization: Bearer`. Without a key the Host che
 
 ## Model view (`GET /api/routes`, `routes.h`, `Engine::routes`)
 
-For the Nibbler App's grid of 40 layers x 256 routed experts. Per token a decode round ran through the model one
+For the Hyperpan App's grid of 40 layers x 256 routed experts. Per token a decode round ran through the model one
 record (engine_api.h `RouteRecord`, 344 bytes): `seq` (global, from 1, +1 per record), `request` (the submit id),
 `slot`, `token`, and `experts[40][8]`, each layer's 8 experts in rank order (rank 0 = largest router probability).
 
@@ -1012,7 +1012,7 @@ the start of the calls it would write (the server's pass after a one-call stop a
   Messages and Responses ignore it. 2026-12-20: all sections 3,855 checks, 0 failed, 24.5 s.
 - stream, lever 46 (2026-12-20, pr-toolgate, 4 checks more): /v1/completions with logprobs, plain and streamed; the
   call guard with a scripted malformed reply (the second pass from the prompt plus `<tool_call>\n<function` gives
-  the call read_file {"path": "src/main.cpp"}) and with `NIBBLER_CALL_GUARD=0` (the text stays, no call). All
+  the call read_file {"path": "src/main.cpp"}) and with `HYPERPAN_CALL_GUARD=0` (the text stays, no call). All
   sections 3,859 checks, 0 failed, 25.0 s.
 
 - golden: the 27 captured Basalt requests (tests/golden/basalt/agent and chat) with Basalt's ids and logprobs as
@@ -1092,25 +1092,25 @@ the start of the calls it would write (the server's pass after a one-call stop a
   name as SNI, five redirects from the public server to private places refused on their hop, a connection to another
   address than the checked one refused (Windows after the one request, Linux at connect), this machine's addresses
   refused, `allow_private` fetching both, no network list refusing a public host; a TLS server (aia_tls_server.py, needs
-  `python` / `python3` on the PATH or NIBBLER_PYTHON) whose certificate names issuer, OCSP and CRL URLs on the private
+  `python` / `python3` on the PATH or HYPERPAN_PYTHON) whose certificate names issuer, OCSP and CRL URLs on the private
   picture server, which must get no request, by name and with `allow_private`; a lookup cut at its time limit, the limit
   of 32 lookups at once, and refusals from either not kept in the failure cache (an ordinary refusal kept); through a
   proxy unresolved and slow names refused, plain http asked for the checked address, https by its CONNECT target on
   Linux (by name on Windows); and on Linux `http_proxy` / `no_proxy`, a direct hop redirecting to a proxied one, and
   SOCKS 4, 4a, 5 and 5h.
-- `vision_real.py nibbler.exe --model-dir ... --drafter-dir ... --w4-file ...` (GPU, through tools\gpu.ps1 with
+- `vision_real.py hyperpan.exe --model-dir ... --drafter-dir ... --w4-file ...` (GPU, through tools\gpu.ps1 with
   `-Is -TimeoutSec 240`): the real tower and engine on port 8099: /props, a drawn picture (a red circle left of a
   blue square, 640 x 400 PNG as a data: URL) whose answer must name both, and the resend a cache hit. 2026-12-11
   (build w67g, the engine as it was on pr-vision then): ready in 109.5 s (checkpoint from the USB SSD), 281 prompt
   tokens read in 123 ms, first request 771 ms in all, the tower 25.8 ms for 240 rows; "On the left, there is a
   **red circle**. On the right, there is a **blue square**."; resent 458 ms, a cache hit, the same answer.
-- `think_real.py nibbler.exe check` (M8; GPU, through tools\gpu.ps1 with `-Is`): the think cases against the REAL
+- `think_real.py hyperpan.exe check` (M8; GPU, through tools\gpu.ps1 with `-Is`): the think cases against the REAL
   engine on port 8098 (started and stopped by the script): answer room (cap 200: 84 + 16 reasoning tokens),
   budget 50, Messages `budget_tokens`, Responses reasoning tokens, a forced named call after the wrap-up, a forced
   required call after the model's own `</think>`, a loop of one token (`--thinking-loop 32`, if the model repeats);
-  each must be one engine pass (counted from the `NIBBLER_TRACE` request lines). `think_real.py nibbler.exe measure
+  each must be one engine pass (counted from the `HYPERPAN_TRACE` request lines). `think_real.py hyperpan.exe measure
   on|off [N] [budget]`: the measurement below. The engine-level cases are `forward_tests think` (src/engine/README.md).
-- `doc_cache_real.py nibbler.exe [tokens=100000] [reply=4] [cold=N]` (2026-12-17; GPU, through tools\gpu.ps1 with
+- `doc_cache_real.py hyperpan.exe [tokens=100000] [reply=4] [cold=N]` (2026-12-17; GPU, through tools\gpu.ps1 with
   `-Is -TimeoutSec 300`, port 8097): "a new question about the same long document": request 1 = system + ~100K tokens
   of the repo's sources + question A, request 2 a new conversation with question B, 2' request 1 continued with B,
   3 a new conversation with question C, then request 2 read cold (cache_salt) and its reply compared; then cache_salt
@@ -1118,9 +1118,9 @@ the start of the calls it would write (the server's pass after a one-call stop a
   engine's prompt_ms and the client time per request (table in src/engine/README.md "Snapshots along long reads").
   `cold=N`: only N cold reads (a fresh salt each), for A B B A runs of a read option.
 
-- `toolmask_real.py nibbler.exe default|bv [model dir]` (2026-12-22; GPU, through tools\gpu.ps1 with `-Is`, port
+- `toolmask_real.py hyperpan.exe default|bv [model dir]` (2026-12-22; GPU, through tools\gpu.ps1 with `-Is`, port
   8094, started and stopped by the script; `bv` adds `--ultra` (until 2026-12-22 also `--block-verify`, now always
-  on) and `NIBBLER_THINK_CONTROL=0`): forced
+  on) and `HYPERPAN_THINK_CONTROL=0`): forced
   calls on the REAL model with two tools it would not pick (`zq_lookup_city_weather`, `xx_fetch`) in a conversation
   that called `read_file` (not offered) before and asks for it again. 2026-12-22, NVIDIA's checkpoint, both modes
   PASS (21 checks each, 20-25 s of requests after a 10 s start): chat required at T = 0 and T = 1 (4 seeds) thinking
@@ -1133,7 +1133,7 @@ the start of the calls it would write (the server's pass after a one-call stop a
   the name's rows `=`, `xx`, `_fetch` list 3, 3 and 4 alternatives (the masked distribution), each on the way to an
   offered name; the `>` row lists 20.
 
-- `structured_real.py nibbler.exe default|bv [model dir]` (2026-12-22, lever 45; GPU, through tools\gpu.ps1 with
+- `structured_real.py hyperpan.exe default|bv [model dir]` (2026-12-22, lever 45; GPU, through tools\gpu.ps1 with
   `-Is`, port 8093, started and stopped by the script, which refuses a port that already answers; `bv` as above):
   structured output on the REAL model, every reply checked by the script's own small JSON-schema checker (no
   jsonschema package here): json_object; json_schema weather (enum), nested (an array of 2 to 4 objects, const,
@@ -1153,12 +1153,12 @@ the start of the calls it would write (the server's pass after a one-call stop a
   `signature` checks (we send ""), Responses `store` (always false) and stored responses.
 - Without `Engine::think_control()` the thinking's ends cost a second pass, i.e. a new prompt read of the kept ids
   unless the engine reuses its cache. Only the FakeEngine without `--fake-think-control` and the real engine with
-  `NIBBLER_THINK_CONTROL=0` take that path now.
+  `HYPERPAN_THINK_CONTROL=0` take that path now.
 - With ThinkControl and logprobs, the ids the engine wrote itself carry logprob 0 (no alternatives).
 - Images: two requests that send the same new picture at the same time both run the tower (no in-flight
   sharing; the second insert finds the first and uses it). Every picture of a request is its own tower call (no
   batching across pictures). The patches are copied from pageable host memory. The content key is a 64-bit
   non-cryptographic hash. `/apply-template` and `Prompt::text` show the unwidened markers. server_tests use the
   fake tower; the GPU tower runs only in `vision_real.py`.
-- The Video repo's llmtop finds nibbler only when pointed at it (`-Llama 127.0.0.1:8086`); it detects Basalt by
-  process name. The dashboard (above) replaces it for Nibbler.
+- The Video repo's llmtop finds hyperpan only when pointed at it (`-Llama 127.0.0.1:8086`); it detects Basalt by
+  process name. The dashboard (above) replaces it for Hyperpan.

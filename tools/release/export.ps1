@@ -3,26 +3,26 @@
 # machine's paths replaced by placeholders and tests\text\golden.bin rebuilt from the cleaned texts, then checks every
 # file (text and binary) for private strings and fails if one is left. It publishes nothing; the private repository
 # is not changed. Plain ASCII source; runs in Windows PowerShell 5.1 and pwsh 7.
-#   export.ps1 -Out D:\nibbler-public               HEAD
-#   export.ps1 -Out D:\nibbler-public -Commit master
+#   export.ps1 -Out D:\hyperpan-public               HEAD
+#   export.ps1 -Out D:\hyperpan-public -Commit master
 # The private strings are not written in this file (it is exported too): they come from this machine at run time:
 # the Windows user name, git's user.email and its domain, the LAN prefix 192.168., and every line of the file
 # -PrivateWords (outside the repository; one word or name per line) for names that are not derived from this machine.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Commit = 'HEAD',
-    [string]$ModelDir = '',      # the checkpoint folder, for golden.bin; empty: the installed Nibbler's (below)
-    [string]$PrivateWords = (Join-Path $env:USERPROFILE '.nibbler-private-words.txt'),
+    [string]$ModelDir = '',      # the checkpoint folder, for golden.bin; empty: the installed Hyperpan's (below)
+    [string]$PrivateWords = (Join-Path $env:USERPROFILE '.hyperpan-private-words.txt'),
     [string]$Python = (Join-Path $env:USERPROFILE 'basalt\.venv\Scripts\python.exe')                  # with regex
 )
 
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-# The installed Nibbler's checkpoint: models\qwen4-nvfp4, or the model folder its settings.json names ("modelDir")
+# The installed Hyperpan's checkpoint: models\qwen4-nvfp4, or the model folder its settings.json names ("modelDir")
 if (-not $ModelDir) {
-    $ModelDir = Join-Path $env:LOCALAPPDATA 'Nibbler\models\qwen4-nvfp4'
+    $ModelDir = Join-Path $env:LOCALAPPDATA 'Hyperpan\models\qwen4-nvfp4'
     if (-not (Test-Path -LiteralPath (Join-Path $ModelDir 'tiktoken.model'))) {
         try {
-            $md = [string](Get-Content -Raw -LiteralPath (Join-Path $env:LOCALAPPDATA 'Nibbler\settings.json') -ErrorAction Stop | ConvertFrom-Json).modelDir
+            $md = [string](Get-Content -Raw -LiteralPath (Join-Path $env:LOCALAPPDATA 'Hyperpan\settings.json') -ErrorAction Stop | ConvertFrom-Json).modelDir
             if ($md) { $ModelDir = $md }
         } catch { }
     }
@@ -34,7 +34,7 @@ $Paths = [ordered]@{}
 $Paths[$Repo] = '<repo>'
 $Paths[(Split-Path -Parent $Repo)] = '<dev>'
 $Paths["$Home_\Documents\LLM"] = '<models>'
-$Paths[(Join-Path $env:LOCALAPPDATA 'Nibbler\models')] = '<models>'
+$Paths[(Join-Path $env:LOCALAPPDATA 'Hyperpan\models')] = '<models>'
 $Paths["$Home_\cuda-13.5"] = '%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v13.5'
 $Paths["$Home_\basalt"] = '<basalt>'
 $Paths["$Home_\fp4-ref"] = '<ref>'
@@ -72,7 +72,7 @@ if (Test-Path -LiteralPath $Out) {
 $Out = (Resolve-Path -LiteralPath $Out).Path
 
 # The tracked files at the commit, through git archive (no build folders, no untracked files).
-$tar = Join-Path $env:TEMP ("nibbler-export-{0}.tar" -f [guid]::NewGuid().ToString('N').Substring(0, 8))
+$tar = Join-Path $env:TEMP ("hyperpan-export-{0}.tar" -f [guid]::NewGuid().ToString('N').Substring(0, 8))
 & git -C $Repo archive --format=tar -o $tar $Commit
 if ($LASTEXITCODE -ne 0) { Say "git archive failed." Red; exit 1 }
 & tar.exe -xf $tar -C $Out
@@ -157,8 +157,8 @@ if (Test-Path -LiteralPath $mk) {
     if (-not (Test-Path -LiteralPath $Python) -or -not (Test-Path -LiteralPath (Join-Path $ModelDir 'tiktoken.model'))) {
         Say "  cannot rebuild tests\text\golden.bin: give -Python (with the regex module) and -ModelDir (the checkpoint)" Red; exit 1
     }
-    $before = $env:NIBBLER_MODEL_DIR; $env:NIBBLER_MODEL_DIR = $ModelDir
-    try { & $Python -I $mk | Out-Null; $rc = $LASTEXITCODE } finally { $env:NIBBLER_MODEL_DIR = $before }
+    $before = $env:HYPERPAN_MODEL_DIR; $env:HYPERPAN_MODEL_DIR = $ModelDir
+    try { & $Python -I $mk | Out-Null; $rc = $LASTEXITCODE } finally { $env:HYPERPAN_MODEL_DIR = $before }
     Get-ChildItem -LiteralPath $Out -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
     if ($rc -ne 0) { Say "  rebuilding tests\text\golden.bin failed (exit $rc)" Red; exit 1 }
     Say '  tests\text\golden.bin rebuilt from the cleaned texts'

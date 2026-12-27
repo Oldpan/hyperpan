@@ -77,11 +77,11 @@ target's own draw decides what is kept. The exception is the speculative-samplin
 entry is on takes `walk_sampled` instead of the greedy walk. Per row e (warp per slot, lane = candidate):
 
 - scores v = the lattice row of the drawn predecessor (row 0: the anchor); ranks by value desc, candidate index asc
-  (the head values of the row alone, `src = 1` set by `NIBBLER_SPEC_Q=head`, were removed on 2026-12-22);
+  (the head values of the row alone, `src = 1` set by `HYPERPAN_SPEC_Q=head`, were removed on 2026-12-22);
 - q_e = exp((v - v_max) / (T x qtemp)) over the ranks the request's top-k (at most 16), top-p (smallest prefix of
   the top-k mass reaching top_p) and min-p keep, divided by their sum; all sums in rank order, so q is one set of f32
   numbers; qtemp = `kDraftQTemp` = 0.8 (engine README "Speculative sampling": the largest sum min(p, q) on recorded
-  rows; `NIBBLER_SPEC_QT`, which set it, was removed on 2026-12-22);
+  rows; `HYPERPAN_SPEC_QT`, which set it, was removed on 2026-12-22);
 - the draw: u from Philox (seed, counter (P, 3, anchor position, 0), P = the draft's position), the first rank r
   with u x sum < cum_r;
 - writes d_{e+1} into `drafts`, the row's largest share into `q` (the window rule's calibration input: it depends on
@@ -109,7 +109,7 @@ q_2(. | d_1), chi-square z 0.41 / -1.41).
 ## The fast drafter (`draft_screen_build` + `draft_compress`)
 
 Drafts never change the output, so the fast drafter is bound by AL, not by bits; it stays deterministic and
-batch-invariant (each slot alone = its row in a 4-slot pass, checked). The engine always runs it (`NIBBLER_DRAFT16`,
+batch-invariant (each slot alone = its row in a 4-slot pass, checked). The engine always runs it (`HYPERPAN_DRAFT16`,
 which kept the 16-bit drafter, was removed on 2026-12-22); the 16-bit forms stay for `kern_draft_tests`, whose BF16
 checks are the reference the fast drafter is checked against.
 
@@ -131,7 +131,7 @@ checks are the reference the fast drafter is checked against.
 
 The screen reads all 248,320 head rows every round (286 MB, about half of the walk), yet a draft that is not a
 frequent token rarely survives. With hot = N (the engine: 131,072, core.cpp `kDraftVocab`; 0: the full screen; the
-variable `NIBBLER_DRAFT_VOCAB` that set it was removed on 2026-12-22) the screen holds only T = N rounded up to 128 rows: the 33 added tokens 248044..248076 (chat template, `<think>`, tool
+variable `HYPERPAN_DRAFT_VOCAB` that set it was removed on 2026-12-22) the screen holds only T = N rounded up to 128 rows: the 33 added tokens 248044..248076 (chat template, `<think>`, tool
 calls), then the ids of `hot_vocab.inc` by count, then the lowest ids (merge ranks) until T is full; ascending, so
 "id asc" on a tie still holds. The rows keep the full screen's codes and scales (scale2 of the whole head), so a hot
 id scores as before. `hot_select_kernel` (section "Drafter kernels, round tail" below: a cluster of 8 CTAs per row,
@@ -139,7 +139,7 @@ each the exact 32 best of its eighth, CTA 0 ranks the 256) replaces `head_select
 it maps rows to ids, and the rescore and ranking run as before. Memory at 96K: 113 MB instead of 286 MB. From 9
 screen rows (the 4- and 8-slot graphs) `hot_pick_kernel` selects instead, from the screen's chunk maxima (section "The
 hot screen, o, q|k|v and kp at 33-64 rows", lever 18b).
-`NIBBLER_DRAFT_VOCAB_ORDER=<file>` (int32 ids, most wanted first) replaces `hot_vocab.inc`, for trying other orders.
+`HYPERPAN_DRAFT_VOCAB_ORDER=<file>` (int32 ids, most wanted first) replaces `hot_vocab.inc`, for trying other orders.
 
 Output: only drafts change, the target verifies every row (greedy: the same tokens, `drafted copy / chat / m5`,
 `window`, `prompt identity short`, `cache`, `parallel` pass with 98304). Sampled (rs): `DraftQ` holds the 16
@@ -177,7 +177,7 @@ unchanged (4.74). `batch_probe speed 4 8 tokens=128`: 34.8 / 34.3 / 34.1 / 37.3 
 With the hot screen the drafter can never propose an id outside it, even when the reply copies it from the prompt.
 So each slot keeps up to `kDraftExtra` = 512 of its prompt's ids that the hot set lacks (engine: mapped table, filled
 by `job_start` from the prompt's tokens, first come; rebuilt from the history on resume; cleared on reset; always on
-in the engine since `NIBBLER_DRAFT_EXTRA=0`, which turned it off, was removed on 2026-12-22). Every round, `extra_ids_kernel` copies its ring's list to rows 1..7, the ids are
+in the engine since `HYPERPAN_DRAFT_EXTRA=0`, which turned it off, was removed on 2026-12-22). Every round, `extra_ids_kernel` copies its ring's list to rows 1..7, the ids are
 scored exactly (`head2_rescore_ids` with a per-row count; BF16 head: `extra_bf16_kernel`), and `hot_select_kernel`
 selects the 32 best over the T screen values and these exact values together; the rescore and ranking run as before.
 An empty list costs the two small launches. Drafts only: the target verifies every row.
@@ -188,7 +188,7 @@ identifiers are not the problem: they split into common pieces). German prose is
 (18 %) outside the set, all of them in its prompt (62 distinct ids). `draft_probe copy/02_prose_german 256` with the
 full screen: AL 3.88 -> 6.92. German or Chinese text the prompt does not hold (chat/07, chat/09) keeps its loss.
 
-Measured (NIBBLER_STAGE2 set, 128K hot set; `draft_probe ... 256`): copy/02 AL 3.88 -> 7.11 (kept per block 2.92 ->
+Measured (HYPERPAN_STAGE2 set, 128K hot set; `draft_probe ... 256`): copy/02 AL 3.88 -> 7.11 (kept per block 2.92 ->
 6.41); copy/04, chat/03, chat/07 unchanged bit for bit (7.53, 4.74, 1.45). `forward_tests drafted copy2`, A B B A,
 15 s pauses, GPU 62-73 C at 2.35-2.48 GHz:
 
@@ -289,7 +289,7 @@ screen, fast, fast with the hot vocabulary; 1 and 4 slots, ring wrap, window cut
 - conv, conv_addnorm, embed_norm, commit_norm and qk_prep load their weights (base kernel taps, norm weights) before
   `griddepcontrol.wait`; they do not depend on the previous kernel.
 
-Critical-path increment per kernel (nsys, `batch_probe same 1 tokens=256`, NIBBLER_STAGE2 full, median, us; under
+Critical-path increment per kernel (nsys, `batch_probe same 1 tokens=256`, HYPERPAN_STAGE2 full, median, us; under
 the profiler):
 
 | Kernel | before | after |
@@ -527,7 +527,7 @@ the warp's 4 m16 tiles in registers, the 8 lanes of a column by shuffles, the 2 
 then ck, the running maxima (`atomicMax`, the lower bound from the 32 slots) and the kept y as `ScreenKeys` does. The
 n8 tiles past the live rows skip their mma (`ncols`). Bits: y = sum * scale2 from the tiles (prod()'s bits per row, as
 the staged kernel's), the keys of the same y: the same ck, maxima and y. `g_draft_screen_tiles = 0` or
-`NIBBLER_SCREEN_EPI=0` (tests only) keep the staged rows.
+`HYPERPAN_SCREEN_EPI=0` (tests only) keep the staged rows.
 
 `kern_draft_tests rowspeed hotscreen`, screen with the keys, staged -> tiles, us per call (graphs of 8, median of 7;
 "maxima": the engine's form, running maxima zeroed before each call; two runs in different sessions):
@@ -701,13 +701,13 @@ The fast drafter's block: 66 launches up to 4 slots (71 before 2026-12-09: one q
 ## Drafts while the model thinks (M7, 2026-12-08, `think_probe`)
 
 The speed test's three "think, then code" prompts (C++, C#, JS; reasoning effort high, thinking open, sampled as the
-server's default: T 1, top-p 0.95, top-k 20, seed 42). Nibbler keeps 41-44 % of its drafts there (37.6-38.0 % inside
+server's default: T 1, top-p 0.95, top-k 20, seed 42). Hyperpan keeps 41-44 % of its drafts there (37.6-38.0 % inside
 the thinking, 49-51 % after it), Basalt 63-68 %. Measured with `think_probe` (every round offers all 7 drafts, 1,500
 thinking tokens per prompt, 1,905 first drafts):
 
 - The drafter is not worse while thinking than its calibration says: kept share by q, inside the thinking, 0.31 ->
   0.26, 0.50 -> 0.39, 0.62 -> 0.51, 0.75 -> 0.68, 0.88 -> 0.80, 0.97 -> 0.96 - the same as Basalt's own table for its
-  DFlash 2 windows (0.32 / 0.50 / 0.64 / 0.75 / 0.85 / 0.93, spec 11 2.6). The 16-bit drafter (then NIBBLER_DRAFT16=1, removed
+  DFlash 2 windows (0.32 / 0.50 / 0.64 / 0.75 / 0.85 / 0.93, spec 11 2.6). The 16-bit drafter (then HYPERPAN_DRAFT16=1, removed
   2026-12-22) gives the same numbers as the fast one (first draft equal to the target's argmax 65.5 % against 64.9 %).
 - The limit is the text: at T 1 the target's own argmax equals its draw only 71.3 % of the time while thinking; the
   drafter's first draft equals the target's argmax 66.6 % of the time and its draw 55.6 %. The same prompt greedy

@@ -5,7 +5,7 @@
 //   engine_diskcache_tests identity [--dir D] [--ngram-ssd]
 //       the next turn after the restart gives the tokens, logprobs and alternatives (FNV digest) and the cached count
 //       of the same turn in the first engine, which never left the GPU (the same conversation under another
-//       cache_salt); with NIBBLER_PROMPT_K8=0 also those of a cold read (the 8-bit prompt path reads the last turn's
+//       cache_salt); with HYPERPAN_PROMPT_K8=0 also those of a cold read (the 8-bit prompt path reads the last turn's
 //       reply in another form than the decode that wrote it, as forward_tests cache identity notes). Files of another
 //       fingerprint, short ones and ones with a damaged header are deleted at the start; one with a damaged page is
 //       deleted when a request reads it, and that request reads cold. Two engine starts, ~30-40 s.
@@ -13,7 +13,7 @@
 //       an N-token conversation: the stop's time and the file's size; after the restart the first token of the next
 //       turn from the store and from a cold read (what a restart without the store costs).
 //
-// Loads the model twice: run through tools\gpu.ps1 (NIBBLER_MODELS set). D: an empty folder of the test's own (default
+// Loads the model twice: run through tools\gpu.ps1 (HYPERPAN_MODELS set). D: an empty folder of the test's own (default
 // disk-store-test beside the program); its *.nkv files are deleted first.
 #include <chrono>
 #include <condition_variable>
@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
     const std::vector<int32_t> p1 = source_tokens(tok, 6000);
     std::vector<int32_t> p2, p3;
     Got r2gpu, r2cold;
-    const bool plain = env_is("NIBBLER_PROMPT_K8", "0");
+    const bool plain = env_is("HYPERPAN_PROMPT_K8", "0");
     {
         auto a = open("engine A");
         if (!expect(a != nullptr, "engine A started")) return 1;
@@ -312,7 +312,7 @@ int main(int argc, char** argv) {
     h[200] ^= 1;
     spill(bad_head, h);
     std::vector<uint8_t> o = b;
-    o[44] ^= 0x20;   // a letter of the fingerprint ("nibbler test; ...")
+    o[44] ^= 0x20;   // a letter of the fingerprint ("hyperpan test; ...")
     reseal(o);
     spill(other, o);
     const std::filesystem::path foreign = dir / u8"\u65e5\u672c.nkv";   // a name many code pages cannot hold: not ours
@@ -339,7 +339,7 @@ int main(int argc, char** argv) {
                            r2gpu.ids.size()));
         if (plain)
             expect(r2disk.ids == r2cold.ids && r2disk.digest == r2cold.digest,
-                   "turn 2 after the restart: the same as a cold read (NIBBLER_PROMPT_K8=0)");
+                   "turn 2 after the restart: the same as a cold read (HYPERPAN_PROMPT_K8=0)");
         expect(!std::filesystem::exists(f_plain), "the stored conversation was read whole and its file deleted");
         p3 = p2;
         p3.insert(p3.end(), r2gpu.ids.begin(), r2gpu.ids.end());

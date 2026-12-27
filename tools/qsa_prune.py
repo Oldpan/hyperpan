@@ -1,5 +1,5 @@
 # qsa_prune.py - would block-level upper bounds let the QSA selection skip most groups at deep positions? Reads the
-# dump of NIBBLER_DUMP_QSA (Core::qsa_dump: index queries of every 64th position, group keys of the slot, attention
+# dump of HYPERPAN_DUMP_QSA (Core::qsa_dump: index queries of every 64th position, group keys of the slot, attention
 # layers 0, 4, 8) and reports, per layer, depth, block size and bound, how many blocks and groups survive the cut.
 #
 #   python -I tools/qsa_prune.py <dump dir> [--rows N] [--depths 250000,500000,750000,1000000] [--blocks 16,64,256,1024]

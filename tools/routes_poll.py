@@ -1,5 +1,5 @@
 # routes_poll.py - a viewer of the model view (GET /api/routes, src/server/README.md "Model view") without the app:
-# polls a running nibbler N times a second and checks what it gets. No GPU of its own (it only talks HTTP), so it
+# polls a running hyperpan N times a second and checks what it gets. No GPU of its own (it only talks HTTP), so it
 # runs beside a server that was started through tools\gpu.ps1 (or beside tests\server\stream_speed.py's server).
 #
 #   python -I tools\routes_poll.py --port 8097 [--hz 30] [--seconds 60] [--key K]

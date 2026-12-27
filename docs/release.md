@@ -1,18 +1,18 @@
 # Release checklist
 
-How a Nibbler release is made. Steps 1-3 run on the build machine and publish nothing. Step 4 publishes and is done
+How a Hyperpan release is made. Steps 1-3 run on the build machine and publish nothing. Step 4 publishes and is done
 only when the owner decides to publish.
 
 ## 1. Build and package
 
 ```powershell
-pwsh -File tools\release\build-release.ps1     # build\relbuild\bin\nibbler.exe: NIBBLER_RELEASE, no private strings
-pwsh -File tools\release\package.ps1 -Version 0.4.8   # side file and tokenizer from NIBBLER_MODELS, else the
-                                                # installed %LOCALAPPDATA%\Nibbler\models (-SideFile, -TokenizerDir)
+pwsh -File tools\release\build-release.ps1     # build\relbuild\bin\hyperpan.exe: HYPERPAN_RELEASE, no private strings
+pwsh -File tools\release\package.ps1 -Version 0.4.8   # side file and tokenizer from HYPERPAN_MODELS, else the
+                                                # installed %LOCALAPPDATA%\Hyperpan\models (-SideFile, -TokenizerDir)
 ```
 
 `build-release.ps1` fails when the exe has no vision tower (src/vision missing from the build). `package.ps1` makes
-`build\release\Nibbler-<version>-win-arm64.zip` and `build\release\SHA256SUMS` beside it, the zip's checksum for the
+`build\release\Hyperpan-<version>-win-arm64.zip` and `build\release\SHA256SUMS` beside it, the zip's checksum for the
 release page (`sha256sum -c SHA256SUMS` checks the download). It keeps the lines of other files in that folder, so the
 Linux tar.gz copied there with its line from package.sh's `SHA256SUMS` stays listed; lines of files that are gone
 are dropped. Inside the zip a second `SHA256SUMS` lists every file of the package. `package.json` lists the files of
@@ -26,8 +26,8 @@ are dropped. Inside the zip a second `SHA256SUMS` lists every file of the packag
 Linux (in WSL or on the DGX Spark):
 
 ```bash
-tools/release/build-release.sh    # <build root>/relbuild/bin/nibbler: NIBBLER_RELEASE, no private strings
-tools/release/package.sh          # <build root>/release/Nibbler-<version>-linux-arm64.tar.gz and SHA256SUMS
+tools/release/build-release.sh    # <build root>/relbuild/bin/hyperpan: HYPERPAN_RELEASE, no private strings
+tools/release/package.sh          # <build root>/release/Hyperpan-<version>-linux-arm64.tar.gz and SHA256SUMS
 ```
 
 As on Windows, `SHA256SUMS` beside the tar.gz holds its checksum (and keeps the lines of other files in the folder),
@@ -35,26 +35,26 @@ and the one inside lists the package's files. `package.json`'s `commit` comes fr
 Windows made (`git worktree add`, a `.git` file naming the repository by a `C:/...` path, which git under WSL cannot
 follow) package.sh maps that path to `/mnt/c/...` and asks git there.
 
-`package.sh` takes the tokenizer for its smoke test from `NIBBLER_MODEL_DIR` or `NIBBLER_MODELS`. It refuses to make
+`package.sh` takes the tokenizer for its smoke test from `HYPERPAN_MODEL_DIR` or `HYPERPAN_MODELS`. It refuses to make
 the archive when the program needs a shared library other than glibc's, `libcurl.so.4` and `libcuda.so.1`, has an
 RPATH, holds a private string, or does not stop with exit code 0 on SIGTERM. `--out` must be on a Linux file system
-(file modes). Add `NIBBLER_CMAKE_ARGS=-DNIBBLER_MCPU=<cores>` when the build machine's cores are not the DGX Spark's.
+(file modes). Add `HYPERPAN_CMAKE_ARGS=-DHYPERPAN_MCPU=<cores>` when the build machine's cores are not the DGX Spark's.
 
 ## 2. Test the zip
 
-- Unpack it into a new folder and run `Install Nibbler.cmd -Source <models folder> -Link`.
-- Start Nibbler from the Start Menu.
+- Unpack it into a new folder and run `Install Hyperpan.cmd -Source <models folder> -Link`.
+- Start Hyperpan from the Start Menu.
 - Run `speed-test.ps1 -Quick` against it, and send one picture (`/health` says `images`).
 - Uninstall.
 
 Linux: unpack the tar.gz, run `sha256sum -c SHA256SUMS`, then `./install.sh --source <models folder> --link`,
-`start-nibbler.sh --plan`, `start-nibbler.sh --service`, `stop-nibbler.sh`, `uninstall.sh`.
+`start-hyperpan.sh --plan`, `start-hyperpan.sh --service`, `stop-hyperpan.sh`, `uninstall.sh`.
 `bash tests/installer/linux/install_tests.sh` runs the scripts without GPU or network.
 
 ## 3. The public commit
 
 ```powershell
-pwsh -File tools\release\public-commit.ps1 -Message "Nibbler <version>"
+pwsh -File tools\release\public-commit.ps1 -Message "Hyperpan <version>"
 ```
 
 There is no permanent copy of the public tree on the build machine. The script works in a new folder under
@@ -81,8 +81,8 @@ There is no permanent copy of the public tree on the build machine. The script w
   on GitHub's website): the new tree would undo it. Bring it over first (Outside contributions, below).
 
 It prints the commit and the folder. `golden.bin` needs the checkpoint's tokenizer: without the models in their
-development folders, give `-ModelDir <models>\qwen4-nvfp4` (an installed Nibbler has them in
-`%LOCALAPPDATA%\Nibbler\models`). `export.ps1 -Out <empty folder>` alone writes only the cleaned tree.
+development folders, give `-ModelDir <models>\qwen4-nvfp4` (an installed Hyperpan has them in
+`%LOCALAPPDATA%\Hyperpan\models`). `export.ps1 -Out <empty folder>` alone writes only the cleaned tree.
 
 ## Outside contributions
 
@@ -91,7 +91,7 @@ on GitHub, so each is one commit with the contributor as author. Before the next
 the Forgejo history:
 
 ```powershell
-git fetch https://github.com/HelgeMagnusKeck/Nibbler.git development
+git fetch https://github.com/Oldpan/hyperpan.git development
 git switch -c pr-gh-<number> master
 git cherry-pick -x <the squash commit>     # keeps the contributor as author, adds "cherry picked from commit <sha>"
 ```

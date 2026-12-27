@@ -1,12 +1,12 @@
 # edit_replay.py - lever 44 (docs/LEVERS.md, src/engine/README.md "Edit copy"): rename-everywhere edits and ordinary
-# edits of a file shown in the prompt, each asked once, against nibbler on port 8096 (never 8085) started twice: with
-# edit copy off (NIBBLER_EDIT_COPY=0) and on (the default). Prints per case the tokens, rounds, tokens per round, drafts
+# edits of a file shown in the prompt, each asked once, against hyperpan on port 8096 (never 8085) started twice: with
+# edit copy off (HYPERPAN_EDIT_COPY=0) and on (the default). Prints per case the tokens, rounds, tokens per round, drafts
 # kept / offered, the kept drafts of rounds that drafted from edit copy's proposals and the replacements it learnt
-# (NIBBLER_TRACE's request lines), tok/s as a by-product, and whether the greedy texts are the same both times.
+# (HYPERPAN_TRACE's request lines), tok/s as a by-product, and whether the greedy texts are the same both times.
 # GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 900 <basalt>\.venv\Scripts\python.exe -Is tools\edit_replay.py
-#        build\<name>\bin\nibbler.exe [quick] [on] [off]
-# quick: the four rename cases and two ordinary edits, greedy only; on / off: only that server. REPLAY_ARGS: nibbler's
+#        build\<name>\bin\hyperpan.exe [quick] [on] [off]
+# quick: the four rename cases and two ordinary edits, greedy only; on / off: only that server. REPLAY_ARGS: hyperpan's
 # arguments (an environment variable, since gpu.ps1 would take arguments that start with - for its own); default
 # "--model-dir D:\Models\nvidia-Qwen4-35B-NVFP4 --ctx 65536 --slots 8". REPLAY_JSON=<path>: each server's results
 # are kept in <path>.off.json / <path>.on.json, and a run of one server compares with the other's file when it exists.
@@ -37,7 +37,7 @@ def http(path, body=None, timeout=600):
 
 
 def start(exe, extra, trace, env_extra):
-    env = dict(os.environ, NIBBLER_TRACE=trace, **env_extra)
+    env = dict(os.environ, HYPERPAN_TRACE=trace, **env_extra)
     log_path = trace + ".log"
     log = open(log_path, "w", encoding="utf-8", errors="replace")
     server = subprocess.Popen([exe, "--host", "127.0.0.1", "--port", str(PORT)] + extra, env=env,
@@ -48,7 +48,7 @@ def start(exe, extra, trace, env_extra):
             log.close()
             with open(log_path, encoding="utf-8", errors="replace") as f:
                 tail = f.read()[-2000:]
-            raise SystemExit("nibbler exited:\n" + tail)
+            raise SystemExit("hyperpan exited:\n" + tail)
         try:
             if http("/health", timeout=1)[0] == 200:
                 break
@@ -56,9 +56,9 @@ def start(exe, extra, trace, env_extra):
             pass
         if time.perf_counter() - t0 > 180:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 180 s")
+            raise SystemExit("hyperpan did not answer /health in 180 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra)}; {env_extra or 'defaults'})", flush=True)
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra)}; {env_extra or 'defaults'})", flush=True)
     return server
 
 
@@ -146,8 +146,8 @@ class Settings:
                 self._values.update(json.load(f))
 
     def get_value(self, key, default=None):
-        """The value of key: the environment first (NIBBLER_<KEY>), then the file, then the default."""
-        env = os.environ.get("NIBBLER_" + key.upper())
+        """The value of key: the environment first (HYPERPAN_<KEY>), then the file, then the default."""
+        env = os.environ.get("HYPERPAN_" + key.upper())
         if env is not None:
             return type(DEFAULTS.get(key, ""))(env) if key in DEFAULTS else env
         return self._values.get(key, default)
@@ -191,7 +191,7 @@ def load(path=None):
 
 
 def main():
-    s = load(os.environ.get("NIBBLER_SETTINGS"))
+    s = load(os.environ.get("HYPERPAN_SETTINGS"))
     print(s.describe())
     print("listening on", s.get_value("host"), s.get_value("port"))
 
@@ -304,9 +304,9 @@ def main():
             with open(f"{keep}.{side}.json", "w", encoding="utf-8") as f:
                 json.dump(res, f)
     if want_off:
-        print("edit copy off (NIBBLER_EDIT_COPY=0)")
+        print("edit copy off (HYPERPAN_EDIT_COPY=0)")
         print(head)
-        off = run_all(exe, extra, {"NIBBLER_EDIT_COPY": "0"}, the_cases)
+        off = run_all(exe, extra, {"HYPERPAN_EDIT_COPY": "0"}, the_cases)
         save("off", off)
     if want_on:
         print("edit copy on (the default)")

@@ -4,7 +4,7 @@
 // prompt chunk graphs (A16), the launch with a spin wait on the mapped done word, the debug graph of ref_match, the
 // per-family profile and the state fingerprints of the identity tests.
 #include "src/engine/core.h"
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
 #include "src/engine/probe.h"
 #endif
 
@@ -282,7 +282,7 @@ struct GdnLayer {
     bool fused = false;
     bool k8 = false;                          // stage 2 (kStageGdn): in8 and out8 replace in and out
     bool w4 = false;                          // dense_w4: in is an NVFP4 (K3) matrix, in8 unused (out: out.fmt nvfp4,
-                                              // or out8 with NIBBLER_W4_SKIP=gdn_out; k8: in8 or out8 has weights)
+                                              // or out8 with HYPERPAN_W4_SKIP=gdn_out; k8: in8 or out8 has weights)
     kern::K8Matrix in8{}, out8{};
     kern::W17Matrix in_w17{}, out_w17{};      // opt-in Phase 2 (--prompt-fp4-dense): W17 prefill matrices in place
     kern::W17BaFp8Matrix ba_fp8{};            // opt-in Phase 2 (--prompt-gdn-ba-fp8): FP8 64-row a|b gate projection
@@ -354,10 +354,10 @@ kern::ProdMatrix bf16_matrix(const void* w, int M, int K) {
 // output"). The hot screen also scores the prompt's ids outside the hot set (README "Prompt ids outside the hot set").
 constexpr int kDraftVocab = 131072;
 constexpr int kHeadApproxDefault = 128;
-// NIBBLER_DRAFT_VOCAB_ORDER=<file>: int32 ids, most wanted first (experiments); unset: src/kern/draft/hot_vocab.inc.
+// HYPERPAN_DRAFT_VOCAB_ORDER=<file>: int32 ids, most wanted first (experiments); unset: src/kern/draft/hot_vocab.inc.
 std::vector<int> draft_vocab_order() {
     std::vector<int> v;
-    const char* e = std::getenv("NIBBLER_DRAFT_VOCAB_ORDER");
+    const char* e = std::getenv("HYPERPAN_DRAFT_VOCAB_ORDER");
     if (!e || !*e) return v;
     if (FILE* f = std::fopen(e, "rb")) {
         int x;
@@ -382,16 +382,16 @@ struct ForkEvents {
     }
 };
 
-// Test only (tests/engine reopen_tests, README "Reopened engines"): NIBBLER_TEST_OPEN_OOM=arena|graphs makes the next
+// Test only (tests/engine reopen_tests, README "Reopened engines"): HYPERPAN_TEST_OPEN_OOM=arena|graphs makes the next
 // start fail there with an out-of-memory, as a full share would, and clears the variable, so the server's retry
 // (engine.cpp) opens a second engine in the process. One getenv per start; unset, nothing changes.
 bool test_open_oom(std::string_view at) {
-    const char* e = std::getenv("NIBBLER_TEST_OPEN_OOM");
+    const char* e = std::getenv("HYPERPAN_TEST_OPEN_OOM");
     if (!e || at != e) return false;
 #ifdef _WIN32
-    _putenv_s("NIBBLER_TEST_OPEN_OOM", "");
+    _putenv_s("HYPERPAN_TEST_OPEN_OOM", "");
 #else
-    unsetenv("NIBBLER_TEST_OPEN_OOM");
+    unsetenv("HYPERPAN_TEST_OPEN_OOM");
 #endif
     return true;
 }
@@ -407,7 +407,7 @@ struct Core::Impl {
     gpu::DeviceInfo dev;
     std::unique_ptr<gpu::Arena> arena;
     gpu::Stream stream;
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
     std::unique_ptr<Probe> probe;
 #endif
     std::unique_ptr<load::Weights> w;
@@ -428,34 +428,34 @@ struct Core::Impl {
     double w4_k8 = 0, w4_bytes = 0;           // dense_w4: bytes per pass of those matrices as K8 and as NVFP4
     double w4_bf16 = 0;                       // dense_w4: of those, matrices that were BF16 (v, index q/k, o 11/15/19): BF16 bytes
     int w4_count = 0, w4_file_count = 0;
-    int w4_kept = 0;                          // dense_w4: matrices NIBBLER_W4_SKIP keeps K8 (w4_skip)
-    std::string w4_skip_list;                 // dense_w4: the skip list in effect (NIBBLER_W4_SKIP or kW4DefaultSkip)
-    // prompt_k8 (CoreOptions::prompt_k8, NIBBLER_PROMPT_K8; 2026-12-09, branch pr-promptk8): the dense_w4 matrices
+    int w4_kept = 0;                          // dense_w4: matrices HYPERPAN_W4_SKIP keeps K8 (w4_skip)
+    std::string w4_skip_list;                 // dense_w4: the skip list in effect (HYPERPAN_W4_SKIP or kW4DefaultSkip)
+    // prompt_k8 (CoreOptions::prompt_k8, HYPERPAN_PROMPT_K8; 2026-12-09, branch pr-promptk8): the dense_w4 matrices
     // that were K8 keep that form too (behind their NVFP4 bytes, in the same BF16 tensor: no extra memory); prompt
-    // chunks run K8 (+ dense_a8), windows and score mode NVFP4 (NIBBLER_SCORE_FORM=prompt: score mode on K8, gate)
+    // chunks run K8 (+ dense_a8), windows and score mode NVFP4 (HYPERPAN_SCORE_FORM=prompt: score mode on K8, gate)
     bool prompt_k8 = false, score_k8 = false;
-    // prompt_r16 (CoreOptions::prompt_r16, NIBBLER_PROMPT_R16=1; 2026-12-16, basalt-0.8-hc-dense H1): the K8 prompt
+    // prompt_r16 (CoreOptions::prompt_r16, HYPERPAN_PROMPT_R16=1; 2026-12-16, basalt-0.8-hc-dense H1): the K8 prompt
     // chunks keep the streams in BF16 (cR16, hc.h Read::R16, ple.h Mix::R16) and round y to BF16 where it is read;
     // every other chunk graph keeps f32. cr16_only: no graph uses f32 streams (no NVFP4 chunks, score mode on K8), so
     // the streams buffer has BF16 size; else it has f32 size and the K8 chunks use its first half.
     bool prompt_r16 = false, cr16_only = false, r16_asked = false;
-    // prompt_hc2 (CoreOptions::prompt_hc2, NIBBLER_PROMPT_HC2; 2026-12-18): the hc reads of the prompt_r16 chunks at
+    // prompt_hc2 (CoreOptions::prompt_hc2, HYPERPAN_PROMPT_HC2; 2026-12-18): the hc reads of the prompt_r16 chunks at
     // hc::Read::hc2 = this level (kHc2Level when on, 0 off; src/kern/hc README "hc2")
     int hc2 = 0, hc2_asked = 0;
     // prompt_k8_min (2026-12-10, branch pr-k8min): reads shorter than this run NVFP4 chunks (g_chunk4 / g_part4, the
     // windows' bits). K8 saves ~5 % of the read, a few ms below 4K tokens, while a short prompt read on K8 changes
     // the text the model writes and measured 4 % fewer drafter tokens per round on new code (9 texts, A B B A).
     int k8_min = 0, chunk4_graphs = 0;
-    // prompt_gdnc (CoreOptions::prompt_gdnc, NIBBLER_PROMPT_GDNC; 2026-12-16): prompt chunks run the GDN scan in chunked
+    // prompt_gdnc (CoreOptions::prompt_gdnc, HYPERPAN_PROMPT_GDNC; 2026-12-16): prompt chunks run the GDN scan in chunked
     // (WY) form on tensor cores (gdn::chunk_wy, f16 operands); windows keep the serial scan. Score graphs follow it
-    // only with NIBBLER_SCORE_FORM=prompt (score_prompt), so the decode form stays the windows' arithmetic
+    // only with HYPERPAN_SCORE_FORM=prompt (score_prompt), so the decode form stays the windows' arithmetic
     bool gdnc = false, score_prompt = false;
-    // prompt_k4x2 (CoreOptions::prompt_k4x2, NIBBLER_PROMPT_K4X2; 2026-12-16, basalt-0.8-experts change 1): the K8
+    // prompt_k4x2 (CoreOptions::prompt_k4x2, HYPERPAN_PROMPT_K4X2; 2026-12-16, basalt-0.8-experts change 1): the K8
     // prompt chunks run the routed experts as k4x2 (MoeLayer::a4: x and h as two NVFP4 terms on mxf4nvf4); every other
     // graph keeps the layers' own form (moe_a8 H4 in the serving set), decode included. On by default since
     // 2026-12-17 (the user's decision): faster long reads and closer to A16 than H4 (src/kern/moe README "k4x2")
     bool k4x2 = true;
-    // prompt_a16 (CoreOptions::prompt_a16, NIBBLER_PROMPT_A16=1; 2026-12-16, basalt-0.8-attention R2): the K8 prompt
+    // prompt_a16 (CoreOptions::prompt_a16, HYPERPAN_PROMPT_A16=1; 2026-12-16, basalt-0.8-attention R2): the K8 prompt
     // chunks' selecting rows attend with q and P rounded once to bf16 and ex2.approx (qsa::Layer::a16, kv8 only);
     // windows, the NVFP4 chunks and score mode's decode form keep the exact form
     bool a16 = false, a16_asked = false;
@@ -465,7 +465,7 @@ struct Core::Impl {
     int w17_count = 0;
     int pk8_count = 0;                        // matrices with both forms
     double pk8_bytes = 0;                     // their K8 bytes (per prompt pass)
-    bool w4_skip_env = false;                 // ... from NIBBLER_W4_SKIP
+    bool w4_skip_env = false;                 // ... from HYPERPAN_W4_SKIP
     // dense_w4 side file (CoreOptions::w4_file, w4_open): calibrated NVFP4 values of the dense matrices
     std::unique_ptr<model::TensorIndex> w4_index;
     std::FILE* w4_fp = nullptr;
@@ -482,7 +482,7 @@ struct Core::Impl {
         std::string name;                     // tensor prefix in the side file; empty: RTN from the BF16 rows
         int rows = 0;
     };
-    // dense_w4 calibration (NIBBLER_W4_HESS=<dir>, debug, default off): H = X^T X (f32, upper 128-tiles) of every
+    // dense_w4 calibration (HYPERPAN_W4_HESS=<dir>, debug, default off): H = X^T X (f32, upper 128-tiles) of every
     // dense_w4 matrix input over the prompt chunks' rows; hess_dump writes them to <dir>
     struct Hess {
         int layer = 0, K = 0;
@@ -496,7 +496,7 @@ struct Core::Impl {
     // and shared expert down input hs (3)
     int hess_at[kLayers][4];
     Result<void> hess_init();
-    // QSA pruning study (NIBBLER_DUMP_QSA=<dir>, debug, default off): the prompt chunks copy the index queries of every
+    // QSA pruning study (HYPERPAN_DUMP_QSA=<dir>, debug, default off): the prompt chunks copy the index queries of every
     // 64th position of attention layers kQdumpLayer into qdump (device, [qdump_rows][512] each); qsa_dump writes them
     // and the slot's group keys of those layers to <dir> (tools/qsa_prune.py)
     static constexpr int kQdumpLayers = 3;
@@ -507,7 +507,7 @@ struct Core::Impl {
     bool null_weight = false;
     kern::Head2 head2m{};                     // stage 2 (kStageHead): lm_head as two int16 planes + this table
     float2* head2_table = nullptr;
-    double hc_e4_bytes = 0;                   // stage 2 (kStageHc): bytes of the 81 modules' reads after conversion                 // NIBBLER_GATE_NULL: one weight changed by one ulp (gate noise floor)
+    double hc_e4_bytes = 0;                   // stage 2 (kStageHc): bytes of the 81 modules' reads after conversion                 // HYPERPAN_GATE_NULL: one weight changed by one ulp (gate noise floor)
     // score mode (A7)
     float* slogits = nullptr;                 // [kScoreBlock][kVocab]
     ScoreIo sio{}, sio_dev{};
@@ -554,7 +554,7 @@ struct Core::Impl {
     bool a8 = false;
     // prompt_qfuse (docs/LEVERS.md 26; always on since 2026-12-23): with a8, gdn::chunk / chunk_wy and qsa::prompt write
     // out_proj's / o_proj's input as cq8 / cqs themselves (gdn::Layer::q8, qsa::Layer::q8), no quantization pass.
-    // NIBBLER_QFUSE=0 (the passes) / gdn / attn (only that producer): forward_tests prompt qfuse compares the forms
+    // HYPERPAN_QFUSE=0 (the passes) / gdn / attn (only that producer): forward_tests prompt qfuse compares the forms
     bool qfuse = true, qfuse_gdn = true, qfuse_attn = true;
     int8_t *Q8 = nullptr, *cq8 = nullptr;
     float *QS = nullptr, *cqs = nullptr;
@@ -574,7 +574,7 @@ struct Core::Impl {
     float* gdn_logs = nullptr;
     uint8_t* kv_pool = nullptr;
     int kv_pages = 0;
-    // Key16 (CoreOptions::qsa_key16, NIBBLER_QSA_KEY16; 2026-12-17, src/kern/qsa README "Key16"): the f16 copy of the
+    // Key16 (CoreOptions::qsa_key16, HYPERPAN_QSA_KEY16; 2026-12-17, src/kern/qsa README "Key16"): the f16 copy of the
     // group keys, one qsa::kK16Page block per KV page plus one for the leaves (block kv_pages); decode windows select
     // from it (bound16 + pick, the same groups as score + select). Its bytes count in kv_gib (kv_page_cost)
     bool key16 = false;
@@ -608,8 +608,8 @@ struct Core::Impl {
     double graph_bytes = 0;     // graph_estimate(): the device bytes init()'s CUDA graphs will take (the plan keeps them)
     std::array<double, kEngineParts> dry_parts{};   // the last dry layout's bytes by EnginePart (Core::plan)
     bool kv8 = false;                        // stage-2 group kv8: int8 KV pages (qsa.h), fixed at start
-    int kvq = 0;                              // gate emulation of kv8 in BF16 pages (NIBBLER_KV8_EMU=<group>), 0 = off
-    // gate emulation of D3 (NIBBLER_GATE_DFAKE, score mode in the prompt form; tests/gate README "D3 again"): dfa the
+    int kvq = 0;                              // gate emulation of kv8 in BF16 pages (HYPERPAN_KV8_EMU=<group>), 0 = off
+    // gate emulation of D3 (HYPERPAN_GATE_DFAKE, score mode in the prompt form; tests/gate README "D3 again"): dfa the
     // activation form (kern::kFake*) of the K8 chunk products, dfw: their weights as MXFP8 values in BF16 instead of
     // NVFP4 + K8 (dfw_m: those matrices); dq16 [chunk_cap][4096] the emulated rows
     int dfa = 0;
@@ -642,17 +642,17 @@ struct Core::Impl {
     int32_t* extra_host = nullptr;            // mapped [slots][kDraftExtra] + [slots]: each slot's prompt ids outside
     int32_t* extra_dev = nullptr;             // the hot set (DraftModel::extra; null: no prompt chunks)
     std::vector<char> hot_host;               // [vocab] 1: the drafter's screen holds the id
-    int head_approx = 0;                      // NIBBLER_HEAD_APPROX=C: the approximate stage-2 head (head2.h Head2::approx)
+    int head_approx = 0;                      // HYPERPAN_HEAD_APPROX=C: the approximate stage-2 head (head2.h Head2::approx)
     void* head_screen = nullptr;              // its NVFP4 copy of the whole head (draft_screen_bytes(0), 286 MB)
     float* dtaps = nullptr;                   // [kRows][kTapLd] the window's taps (f16: the NVFP4 drafter reads them)
-    // Tree-cut study (tests only: test_hooks and NIBBLER_CUT_TAP=<layer>): `mixed` of that layer's attention read for
+    // Tree-cut study (tests only: test_hooks and HYPERPAN_CUT_TAP=<layer>): `mixed` of that layer's attention read for
     // every row of a window, [N][2048] f32 (Core::cut_taps). Off: no buffer, no launch.
     int cut_tap = -1;
     float* cut_taps = nullptr;
     float* taps_ring = nullptr;               // [kRingTapRows][kTapLd] taps of a chunked prompt's last positions (same)
     // The read's ring commit as one pass over all rows (lever 68b, src/kern/draft README "Many-row commit"; the same
     // cells): its work (draft_commit_rows_bytes) in taps_ring's upper half, which the f16 taps leave free. The 128-row
-    // windows' commit takes the same pass and work (lever 68d). NIBBLER_RING_PASS=0 (read once at open): 32-row calls
+    // windows' commit takes the same pass and work (lever 68d). HYPERPAN_RING_PASS=0 (read once at open): 32-row calls
     // as before, in both.
     bool ring_pass = true;
     void* ring_work = nullptr;
@@ -681,14 +681,14 @@ struct Core::Impl {
     unsigned* gdn_ready = nullptr;            // wide: [30][rows_max][gdn::kReadyFlags] GDN row handoff (gdn.h Layer::ready)
     // Windows of 33..64 rows: the dense NVFP4 products by prod_rows_mid's forms (README "Dense products and hc reads at
     // 33-64 rows", docs/LEVERS.md 20e); its partial sums and counters (sized for o_proj, 2048 x 4096, the one shape that
-    // takes a partial-sum form). NIBBLER_MID=0 (tests) keeps prod_rows' tiles.
+    // takes a partial-sum form). HYPERPAN_MID=0 (tests) keeps prod_rows' tiles.
     bool mid = false;
     float* mid_part = nullptr;
     int* mid_ctr = nullptr;
     size_t mid_part_bytes = 0;
     static constexpr int kMidCounters = 256;
     // Windows of 33..64 rows: the MoE by moe() on its decode kernels (a scratch of kMoeMidRows rows) instead of
-    // moe_prompt (README "Routed experts at 33-64 rows", docs/LEVERS.md 20g; the same bits). NIBBLER_MOE_MID=0 (tests)
+    // moe_prompt (README "Routed experts at 33-64 rows", docs/LEVERS.md 20g; the same bits). HYPERPAN_MOE_MID=0 (tests)
     // keeps moe_prompt there.
     bool moe_mid = false;
     uint16_t* cple_e = nullptr;
@@ -699,7 +699,7 @@ struct Core::Impl {
     gpu::Stream ple_side;                     // the chunk's PLE gather on a graph branch beside layer 0 (kPleBranchCtas)
     ForkEvents ple_ev;
     // Decode windows of more than 32 rows: the shared expert's gate+up on a graph branch beside the router and the
-    // routed experts (README "Shared expert beside the routed ones", docs/LEVERS.md 20c); NIBBLER_MOE_SIDE=0 (tests)
+    // routed experts (README "Shared expert beside the routed ones", docs/LEVERS.md 20c); HYPERPAN_MOE_SIDE=0 (tests)
     // keeps it in line
     gpu::Stream moe_side;
     ForkEvents moe_ev;
@@ -707,8 +707,8 @@ struct Core::Impl {
     float *cple_K = nullptr, *cple_V = nullptr;
     void *hc_cwork = nullptr, *moe_pbase = nullptr;
     // Shared prompt scratch (README "Shared prompt scratch"): cproj, cX, emb_x, qsa's qn / iq / sel, cple_V and the
-    // MoE prompt scratch in one region, by phase (share_plan). NIBBLER_SCRATCH_SHARE=0 (read once at open) and
-    // NIBBLER_W4_HESS: separate buffers as before. share_note: why not, for the start report.
+    // MoE prompt scratch in one region, by phase (share_plan). HYPERPAN_SCRATCH_SHARE=0 (read once at open) and
+    // HYPERPAN_W4_HESS: separate buffers as before. share_note: why not, for the start report.
     bool scratch_share = true;
     size_t share_bytes = 0, share_saved = 0;
     std::string share_note;
@@ -740,7 +740,7 @@ struct Core::Impl {
     int32_t* history_host = nullptr;          // [slots][max_context] tokens by position (device penalties)
     int32_t* history_dev = nullptr;
     int32_t* force_host = nullptr;            // [40][8], mapped; force_dev points at its device view
-    int32_t* xstat_host = nullptr;            // NIBBLER_TRIM_STATS: [40][32][8] every row's experts, mapped
+    int32_t* xstat_host = nullptr;            // HYPERPAN_TRIM_STATS: [40][32][8] every row's experts, mapped
     int32_t* xstat_dev = nullptr;
     uint8_t* route_host = nullptr;            // [32][40][8] every row's routed experts of the last full window, mapped
     int32_t* mask_host = nullptr;             // [kMaxWindow][kHead2MaskLd] masked rows' ids (WindowIn::allow), mapped;
@@ -987,27 +987,27 @@ Result<load::LoadPlan> Core::Impl::configure() {
     // 16-bit GDN state (CoreOptions::gdn16, Ultra mode): before anything is sized by gfl (layout, snap_layout)
     gdn16 = opt.gdn16 > 0 ? (opt.gdn16 == 2 ? gdn::kS16F16 : gdn::kS16Bf16) : 0;
     if (opt.gdn16 < 0)
-        if (const char* e = std::getenv("NIBBLER_GDN16"); e && *e && std::string_view(e) != "0") {
+        if (const char* e = std::getenv("HYPERPAN_GDN16"); e && *e && std::string_view(e) != "0") {
             if (e[0] == 'h' || e[0] == 'H') gdn16 = gdn::kS16F16;
             else if (e[0] == '1' || e[0] == 'b' || e[0] == 'B') gdn16 = gdn::kS16Bf16;
-            else return fail("NIBBLER_GDN16: {} (0, 1 / b bf16, h f16)", e);
+            else return fail("HYPERPAN_GDN16: {} (0, 1 / b bf16, h f16)", e);
         }
     gfl = gdn::state_floats(gdn16);
     // the GDN log (CoreOptions::gdn_log): before layout sizes the logs
     gdn_log = opt.gdn_log >= 0 ? opt.gdn_log : kGdnLogDefault;
     if (opt.gdn_log < 0)
-        if (const char* e = std::getenv("NIBBLER_GDN_LOG"); e && *e) gdn_log = std::atoi(e);
+        if (const char* e = std::getenv("HYPERPAN_GDN_LOG"); e && *e) gdn_log = std::atoi(e);
     if (gdn_log == 1 || gdn_log < 0 || gdn_log > kGdnLogMax) return fail("gdn_log: {} (0 off, 2..{})", gdn_log, kGdnLogMax);
     chunk_cap = 0;
     for (int b = 0; b < kChunkBucketCount; ++b)
         if (kChunkBuckets[b] <= opt.prompt_chunk) chunk_cap = kChunkBuckets[b], chunk_graphs = b + 1;
     if (opt.prompt_chunk > 0 && chunk_cap != opt.prompt_chunk)
         return fail("prompt_chunk must be 0 or one of 64, 256, 1024, 4096, 8192, 16384, not {}", opt.prompt_chunk);
-    // joint chunks (lever 21): several slots, the chunk path; NIBBLER_JOINT_READ=0 (Batch's switch for joint reads)
+    // joint chunks (lever 21): several slots, the chunk path; HYPERPAN_JOINT_READ=0 (Batch's switch for joint reads)
     // builds none. Not in score mode (its chunks are one sequence's by design).
     joint_slots = 0;
     if (chunk_cap > 0 && opt.slots > 1 && !opt.score) {
-        const char* e = std::getenv("NIBBLER_JOINT_READ");
+        const char* e = std::getenv("HYPERPAN_JOINT_READ");
         if (!(e && e[0] == '0')) joint_slots = std::min(kJointSlots, opt.slots);
     }
     ws = std::min(opt.slots, kWS);   // a window holds distinct slots < opt.slots: kernels never look further
@@ -1022,11 +1022,11 @@ Result<load::LoadPlan> Core::Impl::configure() {
         int n = opt.part_layers;
         if (n < 0) {
             n = std::clamp(kPartRowLayers / chunk_cap, 1, kPartLayersMax);
-            if (const char* e = std::getenv("NIBBLER_PART_LAYERS"); e && *e) {
+            if (const char* e = std::getenv("HYPERPAN_PART_LAYERS"); e && *e) {
                 char* end = nullptr;
                 const long pl = std::strtol(e, &end, 10);
                 if (*end || pl < 0 || pl > kLayers)
-                    return fail("NIBBLER_PART_LAYERS: {} (layers per part, 1..{}; 0: 4-layer parts of 4,096-row chunks)", e,
+                    return fail("HYPERPAN_PART_LAYERS: {} (layers per part, 1..{}; 0: 4-layer parts of 4,096-row chunks)", e,
                                 kLayers);
                 n = static_cast<int>(pl);
             }
@@ -1047,10 +1047,10 @@ Result<load::LoadPlan> Core::Impl::configure() {
         }
         for (int b = 0; b < chunk_graphs; ++b)
             if (part_l[b] > 0) part_n[b] = (kLayers + part_l[b] - 1) / part_l[b];
-        if (const char* e = std::getenv("NIBBLER_PART_FAR"); e && *e) {
+        if (const char* e = std::getenv("HYPERPAN_PART_FAR"); e && *e) {
             char* end = nullptr;
             const long far_pos = std::strtol(e, &end, 10);
-            if (*end || far_pos < 0 || far_pos > (1 << 24)) return fail("NIBBLER_PART_FAR: {} (a position, 0: never)", e);
+            if (*end || far_pos < 0 || far_pos > (1 << 24)) return fail("HYPERPAN_PART_FAR: {} (a position, 0: never)", e);
             part_far = static_cast<int>(far_pos);
         }
     }
@@ -1060,40 +1060,40 @@ Result<load::LoadPlan> Core::Impl::configure() {
     stage2g = (opt.stage2 < 0 ? stage2_from_env() : static_cast<unsigned>(opt.stage2)) & (kStageAvailable | kStageDenseA8 | kStageDenseW4);
     a8 = (stage2g & kStageDenseA8) != 0;
     w4 = (stage2g & kStageDenseW4) != 0;
-    // NIBBLER_HEAD_APPROX=C (src/kern/head README "Approximate head"): the stage-2 head screens with an NVFP4 copy of the
+    // HYPERPAN_HEAD_APPROX=C (src/kern/head README "Approximate head"): the stage-2 head screens with an NVFP4 copy of the
     // head and takes every result from the exact values of the C best screened ids; default 128 (since 2026-12-09, the
     // user's decision), 0: the exact head. Requests that want logprobs and score mode always use the exact head.
     head_approx = kHeadApproxDefault;
-    if (const char* e = std::getenv("NIBBLER_HEAD_APPROX"); e && *e) {
+    if (const char* e = std::getenv("HYPERPAN_HEAD_APPROX"); e && *e) {
         head_approx = std::atoi(e);
         if (head_approx < 0 || head_approx > kern::kHead2ApproxMax)
-            return fail("NIBBLER_HEAD_APPROX: {} (0..{})", e, kern::kHead2ApproxMax);
+            return fail("HYPERPAN_HEAD_APPROX: {} (0..{})", e, kern::kHead2ApproxMax);
     }
     FP4_TRY(w4_open());   // may switch dense_w4 off (no valid side file): before anything is sized for it (plan_only:
                           // the file's presence, no hash)
     if (opt.prompt_k8 >= 0) prompt_k8 = w4 && opt.prompt_k8 > 0;
     else {
-        const char* e = std::getenv("NIBBLER_PROMPT_K8");
+        const char* e = std::getenv("HYPERPAN_PROMPT_K8");
         prompt_k8 = w4 && !(e && std::string_view(e) == "0");
     }
     k8_min = opt.prompt_k8_min;
     if (k8_min < 0) {
         k8_min = kPromptK8MinDefault;
-        if (const char* e = std::getenv("NIBBLER_PROMPT_K8_MIN"); e && *e) {
+        if (const char* e = std::getenv("HYPERPAN_PROMPT_K8_MIN"); e && *e) {
             char* end = nullptr;
             const long nv = std::strtol(e, &end, 10);
-            if (*end || nv < 0 || nv > (1 << 24)) return fail("NIBBLER_PROMPT_K8_MIN: {} (tokens, 0 = K8 for every read)", e);
+            if (*end || nv < 0 || nv > (1 << 24)) return fail("HYPERPAN_PROMPT_K8_MIN: {} (tokens, 0 = K8 for every read)", e);
             k8_min = static_cast<int>(nv);
         }
     }
     if (opt.prompt_gdnc >= 0) gdnc = opt.prompt_gdnc > 0;
-    else if (const char* e = std::getenv("NIBBLER_PROMPT_GDNC"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_PROMPT_GDNC: {} (0, 1)", e);
+    else if (const char* e = std::getenv("HYPERPAN_PROMPT_GDNC"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_PROMPT_GDNC: {} (0, 1)", e);
         gdnc = std::string_view(e) == "1";
     }
     if (opt.prompt_k4x2 >= 0) k4x2 = opt.prompt_k4x2 > 0;
-    else if (const char* e = std::getenv("NIBBLER_PROMPT_K4X2"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_PROMPT_K4X2: {} (0, 1)", e);
+    else if (const char* e = std::getenv("HYPERPAN_PROMPT_K4X2"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_PROMPT_K4X2: {} (0, 1)", e);
         k4x2 = std::string_view(e) == "1";
     }
     // Opt-in Phase 2 prefill switches (ALL default OFF)
@@ -1102,34 +1102,34 @@ Result<load::LoadPlan> Core::Impl::configure() {
         const char* e = std::getenv(var);
         return (e && *e) ? (std::string_view(e) == "1") : def;
     };
-    const bool fp4_master = opt_flag(opt.prompt_fp4, "NIBBLER_PROMPT_FP4", false);
-    fp4_dense = opt_flag(opt.prompt_fp4_dense, "NIBBLER_PROMPT_FP4_DENSE", fp4_master);
-    fp4_moe = opt_flag(opt.prompt_fp4_moe, "NIBBLER_PROMPT_FP4_MOE", fp4_master);
-    gdn_ba_fp8 = opt_flag(opt.prompt_gdn_ba_fp8, "NIBBLER_PROMPT_GDN_BA_FP8", false);
-    fp4_bf16 = opt_flag(opt.prompt_fp4_bf16, "NIBBLER_PROMPT_FP4_BF16", false);
-    if (const char* e = std::getenv("NIBBLER_SCORE_FORM"); e && *e) {
+    const bool fp4_master = opt_flag(opt.prompt_fp4, "HYPERPAN_PROMPT_FP4", false);
+    fp4_dense = opt_flag(opt.prompt_fp4_dense, "HYPERPAN_PROMPT_FP4_DENSE", fp4_master);
+    fp4_moe = opt_flag(opt.prompt_fp4_moe, "HYPERPAN_PROMPT_FP4_MOE", fp4_master);
+    gdn_ba_fp8 = opt_flag(opt.prompt_gdn_ba_fp8, "HYPERPAN_PROMPT_GDN_BA_FP8", false);
+    fp4_bf16 = opt_flag(opt.prompt_fp4_bf16, "HYPERPAN_PROMPT_FP4_BF16", false);
+    if (const char* e = std::getenv("HYPERPAN_SCORE_FORM"); e && *e) {
         if (std::string_view(e) != "prompt" && std::string_view(e) != "decode")
-            return fail("NIBBLER_SCORE_FORM: {} (prompt, decode)", e);
+            return fail("HYPERPAN_SCORE_FORM: {} (prompt, decode)", e);
         score_prompt = std::string_view(e) == "prompt";
         score_k8 = prompt_k8 && score_prompt;
     }
     if (opt.prompt_a16 >= 0) a16_asked = opt.prompt_a16 > 0;
-    else if (const char* e = std::getenv("NIBBLER_PROMPT_A16"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_PROMPT_A16: {} (0, 1)", e);
+    else if (const char* e = std::getenv("HYPERPAN_PROMPT_A16"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_PROMPT_A16: {} (0, 1)", e);
         a16_asked = std::string_view(e) == "1";
     }
     if (opt.prompt_r16 >= 0) r16_asked = opt.prompt_r16 > 0;
     else {
-        const char* e = std::getenv("NIBBLER_PROMPT_R16");
+        const char* e = std::getenv("HYPERPAN_PROMPT_R16");
         r16_asked = e && std::string_view(e) == "1";
     }
     prompt_r16 = prompt_k8 && r16_asked;
     if (opt.prompt_hc2 >= 0) {
         if (opt.prompt_hc2 > 1) return fail("prompt_hc2: {} (0 off, 1 on)", opt.prompt_hc2);
         hc2_asked = opt.prompt_hc2 ? hc::kHc2Level : 0;
-    } else if (const char* e = std::getenv("NIBBLER_PROMPT_HC2"); e && *e) {
+    } else if (const char* e = std::getenv("HYPERPAN_PROMPT_HC2"); e && *e) {
         const std::string_view hv(e);
-        if (hv != "0" && hv != "1") return fail("NIBBLER_PROMPT_HC2: {} (0, 1)", e);
+        if (hv != "0" && hv != "1") return fail("HYPERPAN_PROMPT_HC2: {} (0, 1)", e);
         hc2_asked = hv == "1" ? hc::kHc2Level : 0;
     }
     hc2 = prompt_r16 ? hc2_asked : 0;
@@ -1139,26 +1139,26 @@ Result<load::LoadPlan> Core::Impl::configure() {
     // joins, and with prompt_r16 the streams' buffer is BF16-sized only, so none is built (2026-12-24: --prompt-k8-min 0
     // with the default prompt_r16 failed the start capturing the 64-row joint chunk)
     if (prompt_k8 && k8_min == 0) joint_slots = 0;
-    if (const char* e = std::getenv("NIBBLER_SCRATCH_SHARE"); e && std::string_view(e) == "0") {
+    if (const char* e = std::getenv("HYPERPAN_SCRATCH_SHARE"); e && std::string_view(e) == "0") {
         scratch_share = false;
-        share_note = "NIBBLER_SCRATCH_SHARE=0";
+        share_note = "HYPERPAN_SCRATCH_SHARE=0";
     }
-    if (const char* e = std::getenv("NIBBLER_RING_PASS"); e && std::string_view(e) == "0") ring_pass = false;   // lever 68b
-    if (const char* e = std::getenv("NIBBLER_W4_HESS"); e && *e && scratch_share) {   // hacc reads xb and hs: kept apart
+    if (const char* e = std::getenv("HYPERPAN_RING_PASS"); e && std::string_view(e) == "0") ring_pass = false;   // lever 68b
+    if (const char* e = std::getenv("HYPERPAN_W4_HESS"); e && *e && scratch_share) {   // hacc reads xb and hs: kept apart
         scratch_share = false;
-        share_note = "NIBBLER_W4_HESS";
+        share_note = "HYPERPAN_W4_HESS";
     }
-    if (const char* e = std::getenv("NIBBLER_QFUSE"); e && *e) {   // a test's: the forms compared
+    if (const char* e = std::getenv("HYPERPAN_QFUSE"); e && *e) {   // a test's: the forms compared
         const std::string_view qv(e);
-        if (qv != "0" && qv != "1" && qv != "gdn" && qv != "attn") return fail("NIBBLER_QFUSE: {} (0, 1, gdn, attn)", e);
+        if (qv != "0" && qv != "1" && qv != "gdn" && qv != "attn") return fail("HYPERPAN_QFUSE: {} (0, 1, gdn, attn)", e);
         qfuse = qv != "0", qfuse_gdn = qv != "attn", qfuse_attn = qv != "gdn";
     }
     qfuse = qfuse && a8;
     // y as f16 halves the routed y of the MoE prompt scratch (256 MiB at 8,192 rows). The gate's stage-1 runs
-    // (NIBBLER_GATE_NULL / NIBBLER_GATE_FAKEQ, convert_stage2) drop moe_y after the layout: f32 size for them.
+    // (HYPERPAN_GATE_NULL / HYPERPAN_GATE_FAKEQ, convert_stage2) drop moe_y after the layout: f32 size for them.
     {
-        const char* fq = std::getenv("NIBBLER_GATE_FAKEQ");
-        const bool gate_stage1 = std::getenv("NIBBLER_GATE_NULL") || (fq && *fq);
+        const char* fq = std::getenv("HYPERPAN_GATE_FAKEQ");
+        const bool gate_stage1 = std::getenv("HYPERPAN_GATE_NULL") || (fq && *fq);
         moe_yfmt = (stage2g & kStageMoeY) && !gate_stage1 ? kern::kMoeYf16 : kern::kMoeYf32;
     }
     if (opt.score && !chunk_cap) return fail("score mode needs the prompt chunk path (prompt_chunk > 0)");
@@ -1186,14 +1186,14 @@ Result<load::LoadPlan> Core::Impl::configure() {
     {   // many-row windows of several slots: on with the wide rows unless switched off (the same bits either way)
         int mw = opt.multi_wide;
         if (mw < 0)
-            if (const char* e = std::getenv("NIBBLER_MULTI_WIDE"); e && *e) mw = std::atoi(e) != 0 ? 1 : 0;
+            if (const char* e = std::getenv("HYPERPAN_MULTI_WIDE"); e && *e) mw = std::atoi(e) != 0 ? 1 : 0;
         multi_wide = wide > 0 && opt.slots > 1 && mw != 0;
         multi_two = multi_wide && draft_tiers == kDraftTiers && opt.slots > kDraftSlotsPerCall;
     }
     {   // 33..64-row windows: prod_rows_mid for the dense NVFP4 products (the same bits as the tiles)
-        const char* e = std::getenv("NIBBLER_MID");
+        const char* e = std::getenv("HYPERPAN_MID");
         mid = rows_max > kMaxWindow && !(e && e[0] == '0' && !e[1]);
-        const char* m = std::getenv("NIBBLER_MOE_MID");
+        const char* m = std::getenv("HYPERPAN_MOE_MID");
         moe_mid = rows_max > kMaxWindow && !(m && m[0] == '0' && !m[1]);
     }
     host_gib = opt.host_cache_gib;
@@ -1204,27 +1204,27 @@ Result<load::LoadPlan> Core::Impl::configure() {
     ld_pages = opt.max_context / 256;
     ld_scores = (opt.max_context / 4 + 3) & ~3;
     kg16_groups = joint_slots > 1 ? std::max(ld_scores, kJointKeys) : ld_scores;
-    if (const char* fq = std::getenv("NIBBLER_GATE_FAKEQ"); std::getenv("NIBBLER_GATE_NULL") || (fq && *fq))
+    if (const char* fq = std::getenv("HYPERPAN_GATE_FAKEQ"); std::getenv("HYPERPAN_GATE_NULL") || (fq && *fq))
         stage2g &= ~kStageKv8;   // the gate's stage-1 runs (they drop stage 2 after the layout): BF16 pages
     kv8 = (stage2g & kStageKv8) != 0;
     a16 = a16_asked && prompt_k8 && kv8;   // prompt_a16 has only a kv8 form (qsa prompt_sel8)
-    if (const char* e = std::getenv("NIBBLER_KV8_EMU"); e && *e && !kv8) {   // tests/gate: kv8's values in BF16 pages
+    if (const char* e = std::getenv("HYPERPAN_KV8_EMU"); e && *e && !kv8) {   // tests/gate: kv8's values in BF16 pages
         kvq = std::atoi(e);
         if (kvq != 8 && kvq != 16 && kvq != 32 && kvq != 64 && kvq != 128 && kvq != 256)
-            return fail("NIBBLER_KV8_EMU must be a group size 8..256 (a power of two), not {}", e);
+            return fail("HYPERPAN_KV8_EMU must be a group size 8..256 (a power of two), not {}", e);
     }
     // [mx8|i8g32|cp][w|bf]: the activation form (cp: a plain copy, a check), then w = MXFP8 weights, bf = BF16 weights
-    if (const char* e = std::getenv("NIBBLER_GATE_DFAKE"); e && *e) {
+    if (const char* e = std::getenv("HYPERPAN_GATE_DFAKE"); e && *e) {
         std::string_view df = e;
         dfa = df.starts_with("mx8") ? kern::kFakeMx8 : df.starts_with("i8g32") ? kern::kFakeI8G
             : df.starts_with("cp") ? kern::kFakeCopy : kern::kFakeNone;
         df.remove_prefix(dfa == kern::kFakeMx8 ? 3 : dfa == kern::kFakeI8G ? 5 : dfa == kern::kFakeCopy ? 2 : 0);
         dfw = df == "w" || df == "bf", dfw_bf = df == "bf";
-        if ((!dfw && !df.empty()) || (!dfw && !dfa)) return fail("NIBBLER_GATE_DFAKE must be [mx8|i8g32|cp][w|bf], not {}", e);
-        if (!opt.score) return fail("NIBBLER_GATE_DFAKE needs score mode");
+        if ((!dfw && !df.empty()) || (!dfw && !dfa)) return fail("HYPERPAN_GATE_DFAKE must be [mx8|i8g32|cp][w|bf], not {}", e);
+        if (!opt.score) return fail("HYPERPAN_GATE_DFAKE needs score mode");
     }
     // The calibration and gate emulation paths need the original products and their input rows.
-    const char* hess_dir = std::getenv("NIBBLER_W4_HESS");
+    const char* hess_dir = std::getenv("HYPERPAN_W4_HESS");
     const bool hybrid = prompt_k8 && chunk_cap && !dfa && !dfw && !(hess_dir && *hess_dir);
     fp4_dense &= hybrid;
     fp4_moe &= hybrid;
@@ -1232,26 +1232,26 @@ Result<load::LoadPlan> Core::Impl::configure() {
     fp4_bf16 &= fp4_dense && gdn_ba_fp8 && gdnc;
     page_b = qsa::page_bytes(kv8);
     if (opt.qsa_key16 >= 0) key16 = opt.qsa_key16 > 0;
-    else if (const char* e = std::getenv("NIBBLER_QSA_KEY16"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_QSA_KEY16: {} (0, 1)", e);
+    else if (const char* e = std::getenv("HYPERPAN_QSA_KEY16"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_QSA_KEY16: {} (0, 1)", e);
         key16 = std::string_view(e) == "1";
     }
     // Deep Key16 prompts share each sweep of the gathered keys over more rows.
     // Plan the whole FP32 fallback tile before allocating the KV pool.
     int tile = kv8 && key16 && ld_scores > 32768 ? 1024 : 256;
-    if (const char* e = std::getenv("NIBBLER_QSA_TILE_ROWS"); e && *e) {
+    if (const char* e = std::getenv("HYPERPAN_QSA_TILE_ROWS"); e && *e) {
         const std::string_view value(e);
         if (value == "256") tile = 256;
         else if (value == "512") tile = 512;
         else if (value == "1024") tile = 1024;
-        else return fail("NIBBLER_QSA_TILE_ROWS: expected 256, 512 or 1024");
+        else return fail("HYPERPAN_QSA_TILE_ROWS: expected 256, 512 or 1024");
     }
     ctile = std::min(tile, std::max(chunk_cap, 1));
     // on-demand KV memory (docs/LEVERS.md 50, README "On-demand KV memory"): CoreOptions::kv_on_demand (off by
-    // default), NIBBLER_KV_VMM=1 / 0 over it
+    // default), HYPERPAN_KV_VMM=1 / 0 over it
     kv_vmm = opt.kv_on_demand;
-    if (const char* e = std::getenv("NIBBLER_KV_VMM"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_KV_VMM: {} (0, 1)", e);
+    if (const char* e = std::getenv("HYPERPAN_KV_VMM"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_KV_VMM: {} (0, 1)", e);
         kv_vmm = std::string_view(e) == "1";
     }
     // bytes of the pool per page: the KV page, and with Key16 its copy's block (kept inside kv_gib)
@@ -1302,7 +1302,7 @@ Result<load::LoadPlan> Core::Impl::configure() {
 }
 
 // The device memory init()'s graphs take in the share, from the graphs these options build (the same loops as init()).
-// Measured 2026-12-20 with NIBBLER_GRAPH_MEM=1 (src/gpu/stream.cpp): an instantiated graph takes ~2.6 KiB per node and
+// Measured 2026-12-20 with HYPERPAN_GRAPH_MEM=1 (src/gpu/stream.cpp): an instantiated graph takes ~2.6 KiB per node and
 // ~0.4 MiB of its own (2 MiB steps); the 64 GB start (1 slot, 8,192-row chunks, 36 graphs, 40,400 nodes) 120 MiB, the
 // defaults (108 graphs, 77,430 nodes) 234 MiB, 16 slots with wide rounds and 16,384-row chunks in parts (155 graphs,
 // 125,300 nodes) 390 MiB. The node counts below are upper bounds of what those starts captured: a round 510-661 nodes,
@@ -1377,7 +1377,7 @@ Result<void> Core::Impl::init() {
     step("plan");
     const size_t weights = plan->device_bytes();
     const size_t mine = block_mine - (kv_vmm ? pool_block_bytes() : 0);   // on demand: the pool lies apart (kv_reserve)
-    if (test_open_oom("arena")) return fail("out of memory (NIBBLER_TEST_OPEN_OOM=arena, a test)");
+    if (test_open_oom("arena")) return fail("out of memory (HYPERPAN_TEST_OPEN_OOM=arena, a test)");
     // The block's first write (1.08 s for 44 GiB, lab/startup) runs on the GPU while the host pins the snapshot pool
     // and the loader's tables; the loader waits for it before its first conversion (lever 38)
     auto a = gpu::Arena::create(weights + mine + (16ull << 20), true);
@@ -1423,14 +1423,14 @@ Result<void> Core::Impl::init() {
     saved.resize(static_cast<size_t>(opt.slots));
     for (int s = 0; s < opt.slots; ++s) FP4_TRY(do_reset(s));
     FP4_TRY(hess_init());   // before the chunk graphs, which record its accumulations
-    if (const char* e = std::getenv("NIBBLER_DUMP_QSA"); e && *e && chunk_cap) {   // before the chunk graphs too
+    if (const char* e = std::getenv("HYPERPAN_DUMP_QSA"); e && *e && chunk_cap) {   // before the chunk graphs too
         qdump_dir = e;
         qdump_rows = opt.max_context / 64;
         for (float*& qd : qdump) {
             FP4_CUDA(cudaMalloc(reinterpret_cast<void**>(&qd), static_cast<size_t>(qdump_rows) * 512 * 4));
             FP4_CUDA(cudaMemsetAsync(qd, 0, static_cast<size_t>(qdump_rows) * 512 * 4, stream.get()));
         }
-        std::fprintf(stderr, "NIBBLER_DUMP_QSA: index queries of every 64th position, layers 0, 4, 8, dump to %s\n", e);
+        std::fprintf(stderr, "HYPERPAN_DUMP_QSA: index queries of every 64th position, layers 0, 4, 8, dump to %s\n", e);
     }
 
     // What the start queued on the legacy stream (kern::moe_scratch's cudaMemset of its arrival counter; layout's and
@@ -1448,7 +1448,7 @@ Result<void> Core::Impl::init() {
         FP4_CUDA(cudaEventCreateWithFlags(&ple_ev.fork, cudaEventDisableTiming));
         FP4_CUDA(cudaEventCreateWithFlags(&ple_ev.join, cudaEventDisableTiming));
     }
-    const char* moe_side_env = std::getenv("NIBBLER_MOE_SIDE");
+    const char* moe_side_env = std::getenv("HYPERPAN_MOE_SIDE");
     if (wide && chunk_cap && !(moe_side_env && moe_side_env[0] == '0' && !moe_side_env[1])) {
         auto ss = gpu::Stream::create(dev.priority_greatest);
         if (!ss) return std::unexpected(ss.error());
@@ -1458,8 +1458,8 @@ Result<void> Core::Impl::init() {
     }
 
     step("slots");
-#ifdef NIBBLER_ENABLE_PROBES
-    if (const char* path = std::getenv("NIBBLER_PROBE"); path && *path) {
+#ifdef HYPERPAN_ENABLE_PROBES
+    if (const char* path = std::getenv("HYPERPAN_PROBE"); path && *path) {
         probe = std::make_unique<Probe>();
         FP4_TRY(probe->open(path, ld_scores));
     }
@@ -1487,10 +1487,10 @@ Result<void> Core::Impl::init() {
 #ifdef _WIN32
                     "Give the GPU a larger memory share (NVIDIA app > System > Advanced > GPU memory, then restart the "
                     "computer), close other programs that use the GPU, or start with less: a smaller --kv-gib, --ctx, "
-                    "--slots or --prompt-chunk (nibbler.exe --plan shows what a start needs)"
+                    "--slots or --prompt-chunk (hyperpan.exe --plan shows what a start needs)"
 #else
                     "Close other programs that use the memory, or start with less: a smaller --kv-gib, --ctx, --slots or "
-                    "--prompt-chunk (nibbler --plan shows what a start needs)"
+                    "--prompt-chunk (hyperpan --plan shows what a start needs)"
 #endif
         );
     };
@@ -1498,7 +1498,7 @@ Result<void> Core::Impl::init() {
     // graphs (design F3): one per bucket and form, built and uploaded once
     const auto tg = Clock::now();
     if (test_open_oom("graphs"))
-        return graph_fail("capturing the 1-row round", Error{"out of memory (NIBBLER_TEST_OPEN_OOM=graphs, a test)"});
+        return graph_fail("capturing the 1-row round", Error{"out of memory (HYPERPAN_TEST_OPEN_OOM=graphs, a test)"});
     size_t nodes_body = 0, nodes_full = 0, nodes_draft = 0, nodes_chunk = 0;
     for (int b = 0; b < kBucketCount; ++b) {
         auto g = gpu::Graph::capture(stream.get(), [&] { return record(kBuckets[b], true, false, kAll); });
@@ -1648,7 +1648,7 @@ Result<void> Core::Impl::init() {
                                   : std::string());
 #endif
     report += std::format("precision: {}{}{}\n", stage_name(stage2g),
-                          null_weight ? " with one weight changed by one ulp (NIBBLER_GATE_NULL)" : "",
+                          null_weight ? " with one weight changed by one ulp (HYPERPAN_GATE_NULL)" : "",
                           stage2g ? std::format(", converted in {:.2f} s, {:.2f} GB of BF16 bytes left unused in place", convert_s,
                                               k8_freed / 1e9)
                                 : std::string());
@@ -1661,7 +1661,7 @@ Result<void> Core::Impl::init() {
     if (w4_count || w4_kept)
         report += prompt_k8 ? std::format("prompt_k8: {} with separate prompt weights ({:.1f} MB, behind the NVFP4 "
                                           "bytes in place: no extra memory); windows NVFP4, score mode {}\n",
-                                          pk8_count, pk8_bytes / 1e6, score_k8 ? "K8 (NIBBLER_SCORE_FORM=prompt)" : "NVFP4")
+                                          pk8_count, pk8_bytes / 1e6, score_k8 ? "K8 (HYPERPAN_SCORE_FORM=prompt)" : "NVFP4")
                             : std::string("prompt_k8: off (prompt chunks NVFP4 like the windows, A1 exact)\n");
     if (prompt_r16)
         report += std::format("prompt_r16: the K8 prompt chunks keep the streams in BF16 ({}; y rounded to BF16), the NVFP4 chunks and windows f32\n",
@@ -1698,7 +1698,7 @@ Result<void> Core::Impl::init() {
         report += std::format("prompt_a16: the K8 prompt chunks (reads of {} tokens and more) attend with q and P rounded "
                               "once to bf16 and ex2.approx (score mode {}); windows and shorter reads keep the exact "
                               "form, so those long reads are not the windows' bits\n",
-                              k8_min, score_k8 ? "too (NIBBLER_SCORE_FORM=prompt)" : "keeps the exact form");
+                              k8_min, score_k8 ? "too (HYPERPAN_SCORE_FORM=prompt)" : "keeps the exact form");
     if (chunk_cap && gdnc && !prompt_k8)
         report += "prompt_gdnc: off, it runs in the K8 prompt chunks only and prompt_k8 is off\n";
     else if (chunk_cap && gdnc)
@@ -1706,12 +1706,12 @@ Result<void> Core::Impl::init() {
                               "form on tensor cores (16 rows at a time, f16 operands, f32 sums and state; score mode {}); "
                               "windows and shorter reads keep the serial scan, so those long reads are not the windows' "
                               "bits\n",
-                              k8_min, score_k8 ? "too (NIBBLER_SCORE_FORM=prompt)" : "keeps the serial scan");
+                              k8_min, score_k8 ? "too (HYPERPAN_SCORE_FORM=prompt)" : "keeps the serial scan");
     if (chunk_cap && k4x2 && !fp4_moe)
         report += prompt_k8 ? std::format("prompt_k4x2: the K8 prompt chunks (reads of {} tokens and more) run the routed "
                                           "experts' x and h as two NVFP4 terms on mxf4nvf4 (score mode {}); decode, "
                                           "windows and shorter reads keep the layers' form\n",
-                                          k8_min, score_k8 ? "too (NIBBLER_SCORE_FORM=prompt)" : "keeps the layers' form")
+                                          k8_min, score_k8 ? "too (HYPERPAN_SCORE_FORM=prompt)" : "keeps the layers' form")
                             : std::string("prompt_k4x2: off, it runs in the K8 prompt chunks only and prompt_k8 is off\n");
     if (chunk_cap)
         report += std::format("phase2 prefill (effective): fp4_dense={} ({} W17 matrices), fp4_moe(k4x1)={}, "
@@ -1741,7 +1741,7 @@ Result<void> Core::Impl::init() {
                                                    kKvChunk >> 20)
                                      : std::string()),
                           kv8 ? "int8" : "BF16", page_b / 256,
-                          kvq ? std::format(", values rounded to kv8 with groups of {} (NIBBLER_KV8_EMU)", kvq)
+                          kvq ? std::format(", values rounded to kv8 with groups of {} (HYPERPAN_KV8_EMU)", kvq)
                           : key16 ? std::format(", + key16 copy {:.2f} GiB ({} B per token; decode selects from it)",
                                                 (kv_pages + 1) * double(qsa::kK16Page) / kGiB, qsa::kK16Page / 256)
                                   : std::string(),
@@ -1772,7 +1772,7 @@ Result<void> Core::Impl::init() {
     if (chunk_cap)
         report += share_bytes ? std::format("prompt scratch: one shared region of {:.1f} MiB for {} rows (projections, attention, "
                                             "MoE, PLE value, tap and image rows; {:.1f} MiB less than apart; "
-                                            "NIBBLER_SCRATCH_SHARE=0: apart)\n",
+                                            "HYPERPAN_SCRATCH_SHARE=0: apart)\n",
                                             share_bytes / 1048576.0, chunk_cap, share_saved / 1048576.0)
                               : std::format("prompt scratch: separate buffers ({})\n", share_note);
     report += "placement:\n" + pl->report;
@@ -1981,7 +1981,7 @@ Result<void> Core::Impl::layout(bool dry, size_t* total) {
     fctl_gpu = static_cast<FlushControl*>(take(sizeof(FlushControl), "engine: control copy"));
     force_dev = nullptr;
     if (opt.test_hooks)
-        if (const char* e = std::getenv("NIBBLER_CUT_TAP"); e && *e) {
+        if (const char* e = std::getenv("HYPERPAN_CUT_TAP"); e && *e) {
             cut_tap = std::clamp(std::atoi(e), 0, kLayers - 1);
             cut_taps = f(N * kH, "test: cut taps");
         }
@@ -2002,7 +2002,7 @@ Result<void> Core::Impl::layout(bool dry, size_t* total) {
     if (chunk_cap) {   // prompt chunks (A16)
         const size_t C = static_cast<size_t>(chunk_cap);
         // shared prompt scratch (share_plan): cX, cproj, cqn, ciq, csel, cple_V, emb_x and the MoE scratch in one
-        // region below; apart (as before 2026-12-16) with NIBBLER_SCRATCH_SHARE=0, NIBBLER_W4_HESS or no valid plan
+        // region below; apart (as before 2026-12-16) with HYPERPAN_SCRATCH_SHARE=0, HYPERPAN_W4_HESS or no valid plan
         const SharePlan sp = scratch_share ? share_plan(chunk_cap, moe_yfmt) : SharePlan{};
         const bool share = scratch_share && sp.error.empty();
         if (scratch_share && !share) share_note = "no valid plan: " + sp.error;
@@ -2159,7 +2159,7 @@ Result<void> Core::Impl::layout(bool dry, size_t* total) {
         if (!m11) return std::unexpected(m11.error());
         bits_host = static_cast<uint32_t*>(m11->host), bits_dev = static_cast<uint32_t*>(m11->dev);
     }
-    if (const char* e = std::getenv("NIBBLER_TRIM_STATS"); e && *e) {
+    if (const char* e = std::getenv("HYPERPAN_TRIM_STATS"); e && *e) {
         auto m8 = arena->mapped(kLayers * kMaxWindow * 8 * 4, "mapped: expert stats");
         if (!m8) return std::unexpected(m8.error());
         xstat_host = static_cast<int32_t*>(m8->host), xstat_dev = static_cast<int32_t*>(m8->dev);
@@ -2717,10 +2717,10 @@ std::string sha256_file(const std::filesystem::path& p) { return sha256_file_hex
 // NVFP4 values of the dense matrices (GPTQ; names of the BF16 tensors they replace: <name>.weight U8 [N][K/2] (low
 // nibble = even column), .weight_scale E4M3 [N][K/16], .weight_scale_2 F32), CoreOptions::w4_file (by default our
 // own file, every dense_w4 matrix: <models>\w4\ or this machine's folder; the server's --w4-file another one).
-// Checked by SHA-256 (NIBBLER_W4_SHA256, default any of kW4Known). A missing or unreadable file or a wrong checksum
+// Checked by SHA-256 (HYPERPAN_W4_SHA256, default any of kW4Known). A missing or unreadable file or a wrong checksum
 // turns dense_w4 OFF (K8 as without it, a WARNING line in the start log): never RTN for the serving set. In a checked
 // file a matrix it lacks is made by RTN (the HDCharles file has no index q/k, GDN _a / _b).
-// NIBBLER_W4_SKIP=<type>[@a[-b]],... (2026-12-09, which matrix types cost dense_w4's quality): those matrices stay K8
+// HYPERPAN_W4_SKIP=<type>[@a[-b]],... (2026-12-09, which matrix types cost dense_w4's quality): those matrices stay K8
 // under dense_w4; unset: kW4DefaultSkip (the gate's choice); `none`: nothing. Types gdn_in (the fused in_proj),
 // gdn_out, attn_q, attn_k, attn_o, shared (gate+up and down); and attn_v, attn_ik (the index q/k projection), attn_o
 // of layers 11, 15, 19: those stay BF16 (branch pr-w4dec); a..b model layers (0..39), every layer of the type without
@@ -2754,7 +2754,7 @@ bool Core::Impl::w4_skip(std::string_view type, int layer) const {
 
 std::string Core::Impl::w4_skip_note() const {
     if (!w4 || w4_skip_list.empty()) return {};
-    return std::format("; {}{}: {} matrices stay K8 (BF16 ones stay BF16)", w4_skip_env ? "NIBBLER_W4_SKIP=" : "skip ",
+    return std::format("; {}{}: {} matrices stay K8 (BF16 ones stay BF16)", w4_skip_env ? "HYPERPAN_W4_SKIP=" : "skip ",
                        w4_skip_list, w4_kept) + (w4_skip_env ? "" : " (default)");
 }
 
@@ -2769,13 +2769,13 @@ Result<void> Core::Impl::w4_open() {
         w4_note = "dense_w4: off (--no-w4): the side file is not read, the dense matrices stay K8 / BF16: writing is about 13-20 % slower and long prompts read more slowly (the prompt options need it). settings.json \"w4\": true or install.ps1 -W4 / install.sh --w4 turns it on\n";
         return {};
     }
-    const char* sk = std::getenv("NIBBLER_W4_SKIP");
+    const char* sk = std::getenv("HYPERPAN_W4_SKIP");
     w4_skip_env = sk != nullptr;
     w4_skip_list = !sk ? kW4DefaultSkip : std::string_view(sk) == "none" ? "" : sk;
     if (!w4_skip_list.empty()) {
         std::string bad;
         w4_skip_parse(w4_skip_list, "", -1, &bad);
-        if (!bad.empty()) return fail("NIBBLER_W4_SKIP: {} (none, or gdn_in, gdn_out, attn_q, attn_k, attn_o, attn_v, attn_ik, shared, each [@a[-b]])", bad);
+        if (!bad.empty()) return fail("HYPERPAN_W4_SKIP: {} (none, or gdn_in, gdn_out, attn_q, attn_k, attn_o, attn_v, attn_ik, shared, each [@a[-b]])", bad);
     }
     const std::filesystem::path p(opt.w4_file);
     auto off = [&](const std::string& why) -> Result<void> {
@@ -2785,7 +2785,7 @@ Result<void> Core::Impl::w4_open() {
         if (w4_fp) std::fclose(w4_fp), w4_fp = nullptr;
         w4_note = std::format("WARNING: dense_w4 is OFF: {}. The dense matrices stay K8 / BF16 as without dense_w4 "
                               "(no RTN fallback; the server works, but writing is about 13-20 % slower and long prompts read more slowly (the prompt options need it)). --w4-file chooses "
-                              "the file (NIBBLER_W4_SHA256 its checksum); an installed server has it in <models>\\w4\\.\n", why);
+                              "the file (HYPERPAN_W4_SHA256 its checksum); an installed server has it in <models>\\w4\\.\n", why);
         std::fputs(w4_note.c_str(), stderr);
         return {};
     };
@@ -2813,7 +2813,7 @@ Result<void> Core::Impl::w4_check() {
     w4_hash.join();
     const double waited = seconds_since(t);
     const std::filesystem::path p(opt.w4_file);
-    const char* es = std::getenv("NIBBLER_W4_SHA256");
+    const char* es = std::getenv("HYPERPAN_W4_SHA256");
     auto off = [&](std::string why) -> Result<void> {
         w4_index.reset();
         if (w4_fp) std::fclose(w4_fp), w4_fp = nullptr;
@@ -2824,7 +2824,7 @@ Result<void> Core::Impl::w4_check() {
     std::string what, want;
     if (es && *es) {
         want = es;
-        if (got == want) what = "NIBBLER_W4_SHA256";
+        if (got == want) what = "HYPERPAN_W4_SHA256";
     } else {
         for (const W4Known& known : kW4Known) {
             want += (want.empty() ? "" : " or ") + std::string(known.sha, 8) + "...";
@@ -2942,21 +2942,21 @@ Result<bool> Core::Impl::w4_side(const kern::ProdMatrix& m, const std::vector<W4
     return true;
 }
 
-// dense_w4 calibration (NIBBLER_W4_HESS=<dir>, a debug switch, default off; 2026-12-09, branch pr-w4cal): one f32
+// dense_w4 calibration (HYPERPAN_W4_HESS=<dir>, a debug switch, default off; 2026-12-09, branch pr-w4cal): one f32
 // H = X^T X per input of a dense_w4 matrix (GDN in_proj input and out_proj input, attention q/k/v/index input and
 // o_proj input, all 40 layers: 3.35 GB of device memory outside the arena; branch pr-w4def: also the shared expert's
 // input (gate+up, sh_in) and its hs (down, sh_down) in the layers whose shared expert is K8, 0..19), accumulated by
 // the prompt chunk graphs (record_chunk, prompt and score alike) from the bf16 rows the products read. Needs the bf16
 // rows, so not with dense_w4 itself (calibrate on the serving set: the upstream values are the BF16 / K8 ones).
-// NIBBLER_W4_HESS_SET=<what>,... captures only those kinds (gdn_in, gdn_out, attn_in, attn_o, sh_in, sh_down).
+// HYPERPAN_W4_HESS_SET=<what>,... captures only those kinds (gdn_in, gdn_out, attn_in, attn_o, sh_in, sh_down).
 // Core::hess_dump writes the matrices (tools/w4cal).
 Result<void> Core::Impl::hess_init() {
-    const char* e = std::getenv("NIBBLER_W4_HESS");
+    const char* e = std::getenv("HYPERPAN_W4_HESS");
     if (!e || !*e) return {};
-    if (w4) return fail("NIBBLER_W4_HESS: calibrate without dense_w4 (its rows are f16)");
-    if (!chunk_cap) return fail("NIBBLER_W4_HESS needs the prompt chunk path");
+    if (w4) return fail("HYPERPAN_W4_HESS: calibrate without dense_w4 (its rows are f16)");
+    if (!chunk_cap) return fail("HYPERPAN_W4_HESS needs the prompt chunk path");
     hess_dir = e;
-    const char* hs = std::getenv("NIBBLER_W4_HESS_SET");
+    const char* hs = std::getenv("HYPERPAN_W4_HESS_SET");
     const std::string set = hs && *hs ? std::string(",") + hs + "," : std::string();
     auto add = [&](int l, int which, int K, const char* w) {
         hess_at[l][which] = -1;
@@ -2974,7 +2974,7 @@ Result<void> Core::Impl::hess_init() {
             add(l, 3, kern::kMoeInner, "sh_down");
         }
     }
-    if (hess.empty()) return fail("NIBBLER_W4_HESS_SET={} selects nothing", hs ? hs : "");
+    if (hess.empty()) return fail("HYPERPAN_W4_HESS_SET={} selects nothing", hs ? hs : "");
     size_t total = 0;
     for (Hess& h : hess) {
         const size_t b = static_cast<size_t>(h.K) * h.K * 4;
@@ -2984,14 +2984,14 @@ Result<void> Core::Impl::hess_init() {
     }
     FP4_CUDA(cudaMalloc(reinterpret_cast<void**>(&hess_n), hess.size() * 8));
     FP4_CUDA(cudaMemsetAsync(hess_n, 0, hess.size() * 8, stream.get()));
-    std::fprintf(stderr, "NIBBLER_W4_HESS: %zu input Hessians, %.2f GB, dump to %s\n", hess.size(), total / 1e9, e);
+    std::fprintf(stderr, "HYPERPAN_W4_HESS: %zu input Hessians, %.2f GB, dump to %s\n", hess.size(), total / 1e9, e);
     return {};
 }
 
 // dense_w4: one BF16 matrix -> NVFP4 in place (codes, then the E4M3 scales, in the tensor's own bytes; K3 fragment
 // order of src/kern/prod). From the side file when one is open (w4_side, `parts`); else with draft.h nvfp4_compress:
 // scale2 = amax / (6 448), per 16 values e4m3(amax_16 / 6 / scale2), codes rounded to the nearest E2M1 value
-// (NIBBLER_W4_SEARCH=1: the drafter's +-1 scale search by squared error). No kernel depends on where they came from.
+// (HYPERPAN_W4_SEARCH=1: the drafter's +-1 scale search by squared error). No kernel depends on where they came from.
 Result<void> Core::Impl::convert_w4(const kern::ProdMatrix& m, kern::ProdMatrix* out, const std::vector<W4Part>& parts,
                                      bool gu8) {
     if (m.fmt != kern::WFmt::bf16 || m.M % 16 || m.K % 256) return fail("dense_w4: {}x{} cannot be NVFP4", m.M, m.K);
@@ -3009,7 +3009,7 @@ Result<void> Core::Impl::convert_w4(const kern::ProdMatrix& m, kern::ProdMatrix*
     const size_t need = static_cast<size_t>(m.M) * m.K / 16 * 9 + 256;
     if (!scratch_fits(static_cast<double>(need))) return fail("KV pool too small for the conversion{}", kv_why());
     static const bool search = [] {
-        const char* e = std::getenv("NIBBLER_W4_SEARCH");
+        const char* e = std::getenv("HYPERPAN_W4_SEARCH");
         return e && std::string_view(e) == "1";
     }();
     FP4_CUDA(kern::nvfp4_compress(static_cast<const uint16_t*>(m.w), m.M, m.K, kv_pool, stream.get(), out, search));
@@ -3109,7 +3109,7 @@ Result<void> Core::Impl::convert_stage2() {
         ++pk8_count, pk8_bytes += static_cast<double>(b8);
         return {};
     };
-    if (const char* nv = std::getenv("NIBBLER_GATE_NULL"); nv && !gdn.empty()) {
+    if (const char* nv = std::getenv("HYPERPAN_GATE_NULL"); nv && !gdn.empty()) {
         // the gate's null candidates (tests/gate/README.md): stage 1 with one ulp of one weight changed, to measure
         // the noise floor of the gate metrics. 1: the first GDN layer's in_proj_a row 0, column 0; n > 1: a weight
         // of a GDN in_proj (a, b, qkv, z) picked by a hash of n
@@ -3131,7 +3131,7 @@ Result<void> Core::Impl::convert_stage2() {
         stage2g = 0, w4 = false;
         null_weight = true;
     }
-    if (const char* fq = std::getenv("NIBBLER_GATE_FAKEQ"); fq && *fq) {
+    if (const char* fq = std::getenv("HYPERPAN_GATE_FAKEQ"); fq && *fq) {
         // gate audit (tests/gate/README.md): stage 1 with parts of the K8 groups replaced by their int8-row values
         // (K8's amax / 127 scale and RN codes, q * s rounded back to BF16): which part of a group costs the quality.
         // A list of gdn.ab (in_proj_a and _b), gdn.qkvz, gdn.out, attn.qkv, attn.q, attn.k, attn.v, attn.o. The attn
@@ -3220,7 +3220,7 @@ Result<void> Core::Impl::convert_stage2() {
             for (int l = 0; l < kLayers; ++l) {
                 if (kind[l] != model::LayerKind::gdn) continue;
                 GdnLayer& g = gdn[gdn_index[l]];
-                // dense_w4: NVFP4 instead of K8 (in / out become K3 matrices), each unless NIBBLER_W4_SKIP keeps it
+                // dense_w4: NVFP4 instead of K8 (in / out become K3 matrices), each unless HYPERPAN_W4_SKIP keeps it
                 // K8 (then in8 / out8 hold it and the other one is NVFP4); the side file has in_proj_qkv and _z
                 // (one scale2), not _a / _b: those rows by RTN with that scale2
                 const double in_mk = (double)kGdnProj * kH, out_mk = (double)kH * gdn::kValue;
@@ -3279,9 +3279,9 @@ Result<void> Core::Impl::convert_stage2() {
     // The model layers whose part a group converts (bit l = layer l): o_proj and the shared expert only where the gate
     // measured them harmless (tests/gate/README.md, M9: their forced delta NLL is spread over the layers, about
     // +0.001 to +0.004 per layer for o_proj in layers 11-19 and +0.0026 for the shared expert of layers 20-39).
-    // Gate audit: NIBBLER_GATE_LAYERS=a-b (or a) converts the attn parts and the shared expert in layers a..b instead.
+    // Gate audit: HYPERPAN_GATE_LAYERS=a-b (or a) converts the attn parts and the shared expert in layers a..b instead.
     uint64_t mask_qkv = ~0ull, mask_o = kAttnOLayers, mask_shared = kSharedLayers;
-    if (const char* gl = std::getenv("NIBBLER_GATE_LAYERS"); gl && *gl) {
+    if (const char* gl = std::getenv("HYPERPAN_GATE_LAYERS"); gl && *gl) {
         const int lo = std::atoi(gl);
         const char* d = std::strchr(gl, '-');
         const int hi = d ? std::atoi(d + 1) : lo;
@@ -3299,7 +3299,7 @@ Result<void> Core::Impl::convert_stage2() {
                 const kern::ProdMatrix& m = a.*bf;
                 const double mk = static_cast<double>(m.M) * m.K;
                 const char* skip_t = bit == kStageAttnQ ? "attn_q" : bit == kStageAttnK ? "attn_k" : "attn_o";
-                if (w4 && bit != kStageAttnV && w4_skip(skip_t, l)) ++w4_kept;   // NIBBLER_W4_SKIP: stays K8
+                if (w4 && bit != kStageAttnV && w4_skip(skip_t, l)) ++w4_kept;   // HYPERPAN_W4_SKIP: stays K8
                 else if (w4 && bit != kStageAttnV) {   // dense_w4: the BF16 matrix becomes an NVFP4 one (K3), no K8
                     const char* nm = bit == kStageAttnQ ? "self_attn.q_proj" : bit == kStageAttnK ? "self_attn.k_proj"
                                                                                                   : "self_attn.o_proj";
@@ -3441,7 +3441,7 @@ Result<void> Core::Impl::convert_stage2() {
     fp4_moe &= prompt_k8;
     gdn_ba_fp8 &= prompt_k8 && !gdn.empty() && gdn.front().ba_fp8.w_fp8;
     fp4_bf16 &= fp4_dense && gdn_ba_fp8 && gdn.front().in_w17.w;
-    const char* cy = std::getenv("NIBBLER_PROMPT_FP4_CY_BF16");
+    const char* cy = std::getenv("HYPERPAN_PROMPT_FP4_CY_BF16");
     fp4_cy_bf16 = prompt_r16 && (fp4_dense || fp4_moe) && !(cy && std::string_view(cy) == "0");
     score_k8 = score_k8 && prompt_k8;
     if (!prompt_k8) k8_min = 0;
@@ -3467,7 +3467,7 @@ Result<void> Core::Impl::convert_stage2() {
                                              pk8_count, pk8_bytes / 1e6, w17_count, score_k8 ? "K8" : "NVFP4").c_str()
                                : "off");
     if (prompt_k8)
-        std::fprintf(stderr, "prompt_k8: reads of fewer than %d tokens run NVFP4 chunks (NIBBLER_PROMPT_K8_MIN)\n", k8_min);
+        std::fprintf(stderr, "prompt_k8: reads of fewer than %d tokens run NVFP4 chunks (HYPERPAN_PROMPT_K8_MIN)\n", k8_min);
     convert_s = seconds_since(t);
     return {};
 }
@@ -3637,7 +3637,7 @@ Result<void> Core::Impl::record(int rows, bool full, bool debug, unsigned fam, i
             FP4_TRY(prodx(a.v, &a.v8, false, X, v));
             FP4_TRY(prodx(a.ik, nullptr, false, X, ik));
             FP4_CUDA(qsa::forward(a.L, rows, s));
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
             if (probe && full && !debug) FP4_TRY(probe->decode(a.L, rows, s));
 #endif
             if (!a.L.out16) FP4_TRY(round_z(u, qsa::kOut, a.o8, a.o));   // out16: the merge wrote Z16
@@ -3666,7 +3666,7 @@ Result<void> Core::Impl::record(int rows, bool full, bool debug, unsigned fam, i
                 FP4_CUDA(kern::moe(M, X, kH, Y, kH, rows, nlive, moe_s, s));
                 count(3, 4);   // start (router + top-k + shared gate+up), routed gate+up, down, shared down
             }
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
             if (probe && full && !debug) {
                 const bool grouped = many && !(moe_mid && rows <= kern::kMoeMidRows);
                 FP4_TRY(probe->route(l, rows, grouped ? moe_ps.idx : moe_s.idx, s));
@@ -3828,7 +3828,7 @@ Result<void> Core::Impl::record(int rows, bool full, bool debug, unsigned fam, i
 // the rows from one part to the next, and the TAIL commit runs with the last part.
 Result<void> Core::Impl::record_chunk(int rows, int l0, int l1, bool score, bool nv4, bool joint) {
     // prompt_k8: a matrix with both forms runs its K8 form here (score mode: NVFP4, the windows' form, unless
-    // NIBBLER_SCORE_FORM=prompt; nv4: the NVFP4 chunks of short reads, prompt_k8_min); nvfp4(m, m8): this chunk runs m
+    // HYPERPAN_SCORE_FORM=prompt; nv4: the NVFP4 chunks of short reads, prompt_k8_min); nvfp4(m, m8): this chunk runs m
     // as NVFP4
     const bool pk8 = prompt_k8 && !nv4 && (!score || score_k8);
     // prompt_r16 (README "BF16 streams in K8 prompt chunks"): the K8 chunks keep the streams in BF16 (cR16). Every
@@ -3884,7 +3884,7 @@ Result<void> Core::Impl::record_chunk(int rows, int l0, int l1, bool score, bool
         cxh = xh;
         return gpu::check(hc::read_chunk(rd, rows, s), "hc::read_chunk");
     };
-    // gate emulation of D3 (NIBBLER_GATE_DFAKE, score mode, K8 chunks): the D3 candidates' input rows (cx16) in the
+    // gate emulation of D3 (HYPERPAN_GATE_DFAKE, score mode, K8 chunks): the D3 candidates' input rows (cx16) in the
     // emulated form into dq16 (dfa), and their products on those rows: K8 weights with bf16 activations, or (dfw) the
     // BF16 matrices holding MXFP8 values on the K0 tiles. No row gate behind the scan (the rows are rounded first).
     const bool dfake = score && pk8 && (dfa || dfw);
@@ -3947,7 +3947,7 @@ Result<void> Core::Impl::record_chunk(int rows, int l0, int l1, bool score, bool
                                             kern::Prod8RowsLaunch{opt.k8_loop_rows}, nullptr),
                           "prod8g_rows (out)");
     };
-    // NIBBLER_W4_HESS (hess_init): H += X^T X of the bf16 rows in cx16 (the layer's input, which = 0, or the input of
+    // HYPERPAN_W4_HESS (hess_init): H += X^T X of the bf16 rows in cx16 (the layer's input, which = 0, or the input of
     // its out_proj / o_proj, which = 1) or in the MoE scratch (the shared expert's xb, which = 2, and hs, which = 3)
     auto hacc = [&](int l, int which, int K, const uint16_t* x = nullptr) -> Result<void> {
         if (hess.empty()) return {};
@@ -3998,7 +3998,7 @@ Result<void> Core::Impl::record_chunk(int rows, int l0, int l1, bool score, bool
     // from the embedding, the taps are layers 20..36, PLE folds after layer 0). So the last attention layer only
     // writes its K, V cells, raw index keys and group keys (qsa::prep's KV-only form, the same kernel and bits as
     // qsa::prompt's prep) and skips q, the attention output, o_proj, the MLP read and the MoE block. Kept whole while
-    // NIBBLER_W4_HESS collects (hacc reads u, xb and hs).
+    // HYPERPAN_W4_HESS collects (hacc reads u, xb and hs).
     const bool tail_dead = !score && l1 == kLayers && hess.empty();
     for (int l = l0; l < l1; ++l) {
         const bool tap = drafter && tap_k < 5 && l == kern::kDraftTapLayers[tap_k];
@@ -4159,7 +4159,7 @@ Result<void> Core::Impl::record_chunk(int rows, int l0, int l1, bool score, bool
                 Lc.w17_s4 = Lc.w17_q4 + kern::w17_act_q_bytes(rows, a.o_w17.K);
                 Lc.w17_mpad = (rows + 127) & ~127;
             } else if (aq8) Lc.q8 = cq8, Lc.ld_q8 = a.o8.K, Lc.qs8 = cqs;
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
             if (probe && !score && !joint && !nv4 && l0 == 0 && l1 == kLayers) {
                 FP4_CUDA(qsa::prompt(Lc, rows, std::min(ctile, rows), s, true, probe->sample(Lc, rows)));
                 FP4_TRY(probe->prompt(Lc, rows, s));
@@ -4325,11 +4325,11 @@ Result<void> Core::Impl::launch(const gpu::Graph& g, double timeout_ms) {
     done.reset(0);
     std::atomic_thread_fence(std::memory_order_seq_cst);   // the control block is written before the launch
     const auto t0 = Clock::now();
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
     if (probe) FP4_TRY(probe->start(stream.get()));
 #endif
     FP4_TRY(g.launch(stream.get()));
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
     if (probe) FP4_TRY(probe->stop(stream.get()));
 #endif
     const auto t1 = Clock::now();
@@ -4625,7 +4625,7 @@ Result<void> Core::Impl::run_window(std::span<const WindowIn> in, Mode mode, std
 
 // A free page of the pool with one reference, or -1. The on-demand pool maps memory under more pages when
 // none is left (the batch and the cache have asked kv_room for what a read or a round needs before, so this one only
-// serves direct callers: tests, nibbler-run).
+// serves direct callers: tests, hyperpan-run).
 int Core::Impl::alloc_page() {
     if (free_pages.size() == 0 && kv_room(1) == 0) return -1;
     const int p = free_pages.pop();
@@ -4997,7 +4997,7 @@ Result<void> Core::Impl::job_run(int parts, int* read, bool* finished) {
             if (job.part != 0) return fail("a prompt chunk is half read");
             if (job.w4 && job.b >= chunk4_graphs) return fail("an NVFP4 prompt chunk of {} rows (prompt_k8_min {})", job.c, k8_min);
             FP4_TRY(launch(job.w4 ? g_chunk4[job.b] : g_chunk[job.b], kChunkTimeoutMs));
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
             if (probe && !job.w4) {
                 const SlotState& state = slot[job.slot];
                 FP4_TRY(probe->chunk(state.pos + job.c, job.c, kv_pool, kv8, state.pages));
@@ -5090,7 +5090,7 @@ Result<void> Core::Impl::do_prompt_joint(std::span<const JointSeq> seqs) {
     while (kChunkBuckets[b] < total) ++b;
     FP4_TRY(launch(g_joint[b], kChunkTimeoutMs));
     last_bucket = kChunkBuckets[b];
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
     if (probe) probe->joint(ns, total);
 #endif
     RingControl& rc = *rctl;
@@ -5149,7 +5149,7 @@ Result<void> Core::Impl::do_score(int s, std::span<const int32_t> tokens, std::s
             job.slot = -1;
             return e;
         }
-        if (const char* dh = std::getenv("NIBBLER_DUMP_H"); dh && *dh && (stage2g & kStageHead)) {
+        if (const char* dh = std::getenv("HYPERPAN_DUMP_H"); dh && *dh && (stage2g & kStageHead)) {
             // studies (head2_study approx): append the chunk's final f32 rows h (the head's input) to the file
             std::vector<float> hb(static_cast<size_t>(c) * kH);
             FP4_CUDA(cudaMemcpy(hb.data(), cX, hb.size() * 4, cudaMemcpyDeviceToHost));
@@ -5720,7 +5720,7 @@ bool Core::hess_dump(std::string* error) {
         if (error) *error = std::move(w);
         return false;
     };
-    if (m.hess.empty()) return bad("NIBBLER_W4_HESS was not set at open");
+    if (m.hess.empty()) return bad("HYPERPAN_W4_HESS was not set at open");
     if (cudaStreamSynchronize(m.stream.get()) != cudaSuccess) return bad("stream");
     std::vector<unsigned long long> n(m.hess.size());
     if (cudaMemcpy(n.data(), m.hess_n, n.size() * 8, cudaMemcpyDeviceToHost) != cudaSuccess) return bad("copy of the counts");
@@ -5750,7 +5750,7 @@ bool Core::hess_dump(std::string* error) {
     return true;
 }
 
-// NIBBLER_DUMP_QSA: per dumped layer a (attention index) <dir>/iq_a<a>.f32 = int32 {64, rows, 4, 128} then
+// HYPERPAN_DUMP_QSA: per dumped layer a (attention index) <dir>/iq_a<a>.f32 = int32 {64, rows, 4, 128} then
 // [rows][4][128] f32, row i the index queries of position 64 i (zeros where no chunk row sat there; rows below
 // position 2,052 hold stale values: they do not select), and <dir>/kg_a<a>.f32 = int32 {groups, 128, pos, 0} then
 // [groups][128] f32, the slot's group keys of its complete groups.
@@ -5760,7 +5760,7 @@ bool Core::qsa_dump(int slot, std::string* error) {
         if (error) *error = std::move(w);
         return false;
     };
-    if (m.qdump_dir.empty()) return bad("NIBBLER_DUMP_QSA was not set at open");
+    if (m.qdump_dir.empty()) return bad("HYPERPAN_DUMP_QSA was not set at open");
     if (slot < 0 || slot >= m.opt.slots) return bad("slot");
     if (cudaStreamSynchronize(m.stream.get()) != cudaSuccess) return bad("stream");
     std::error_code ec;
@@ -5850,7 +5850,7 @@ bool Core::score(int slot, std::span<const int32_t> tokens, std::span<const int3
 }
 
 unsigned stage2_from_env() {
-    if (const char* e = std::getenv("NIBBLER_STAGE2")) {
+    if (const char* e = std::getenv("HYPERPAN_STAGE2")) {
         unsigned m = 0;
         std::string_view v(e);
         for (size_t a = 0; a < v.size();) {
@@ -5875,13 +5875,13 @@ unsigned stage2_from_env() {
         }
         return m;
     }
-    if (const char* e = std::getenv("NIBBLER_STAGE")) return std::atoi(e) == 2 ? kStageAvailable : 0u;
+    if (const char* e = std::getenv("HYPERPAN_STAGE")) return std::atoi(e) == 2 ? kStageAvailable : 0u;
     return kStageDefault;
 }
 
 unsigned serve_stage2() {
     unsigned m = kStageServe;
-    if (const char* e = std::getenv("NIBBLER_KV8"); e && *e) m = e[0] == '0' ? m & ~kStageKv8 : m | kStageKv8;
+    if (const char* e = std::getenv("HYPERPAN_KV8"); e && *e) m = e[0] == '0' ? m & ~kStageKv8 : m | kStageKv8;
     return m;
 }
 
@@ -6124,7 +6124,7 @@ bool Core::resume(int slot, int entry, std::span<const int32_t> history, std::sp
 
 bool Core::window(std::span<const WindowIn> in, Mode mode, std::span<WindowOut> out, std::string* error) {
     if (auto r = impl_->run_window(in, mode, out, nullptr); !r) return fail_out(r.error(), error);
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
     if (impl_->probe && mode == Mode::decode) {
         const int pos = impl_->ctl->qslot[0].pos0;
         if (auto r = impl_->probe->round(impl_->last_bucket, pos, in, out); !r) return fail_out(r.error(), error);
@@ -6253,7 +6253,7 @@ bool Core::draft_q(int slot, DraftQView* out, std::string* error) {
 
 bool Core::cut_taps(int rows, float* out, std::string* error) {
     Impl& m = *impl_;
-    if (!m.cut_taps) return fail_out(Error{"no cut taps (test_hooks and NIBBLER_CUT_TAP)"}, error);
+    if (!m.cut_taps) return fail_out(Error{"no cut taps (test_hooks and HYPERPAN_CUT_TAP)"}, error);
     auto r = gpu::check(cudaMemcpy(out, m.cut_taps, static_cast<size_t>(rows) * kH * 4, cudaMemcpyDeviceToHost), "cut_taps");
     if (!r) return fail_out(r.error(), error);
     return true;

@@ -1,10 +1,10 @@
-# uninstall.ps1 - removes Nibbler: stops its server, removes the shortcuts and the program files, and the model
+# uninstall.ps1 - removes Hyperpan: stops its server, removes the shortcuts and the program files, and the model
 # files too if asked (they are kept by default, so a new install needs no download). It removes only what the
 # installer put there, and only in the install folder: a model folder outside it (settings.json "modelDir") is never
-# touched. "Uninstall Nibbler.cmd" runs a copy of it from %TEMP%, so it can remove its own folder.
+# touched. "Uninstall Hyperpan.cmd" runs a copy of it from %TEMP%, so it can remove its own folder.
 # Plain ASCII source; runs in Windows PowerShell 5.1 and pwsh 7.
-#   uninstall.ps1                        the installation this script is in, else %LOCALAPPDATA%\Nibbler; asks
-#   uninstall.ps1 -Target D:\Nibbler     another installation
+#   uninstall.ps1                        the installation this script is in, else %LOCALAPPDATA%\Hyperpan; asks
+#   uninstall.ps1 -Target D:\Hyperpan     another installation
 #   uninstall.ps1 -KeepModels            keep the model files without asking; -RemoveModels: remove them too
 #   uninstall.ps1 -Unattended            ask nothing (keeps the models, leaves a busy server running)
 #   uninstall.ps1 -Force                 stop the server even when it is working on requests
@@ -18,9 +18,9 @@ param(
 
 $ErrorActionPreference = 'Continue'
 # What install.ps1 copies to the install folder, besides bin\ and logs\
-$ProgramFiles = @('start-nibbler.ps1', 'stop-nibbler.ps1', 'banner.ps1', 'Start Nibbler.cmd', 'Stop Nibbler.cmd',
-                  'uninstall.ps1', 'Uninstall Nibbler.cmd', 'models.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
-                  'package.json', 'INSTALL.txt', 'nibbler.ico', 'settings.json', 'settings.json.bad')
+$ProgramFiles = @('start-hyperpan.ps1', 'stop-hyperpan.ps1', 'banner.ps1', 'Start Hyperpan.cmd', 'Stop Hyperpan.cmd',
+                  'uninstall.ps1', 'Uninstall Hyperpan.cmd', 'models.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
+                  'package.json', 'INSTALL.txt', 'hyperpan.ico', 'settings.json', 'settings.json.bad')
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 $CanAsk = -not $Unattended
@@ -32,28 +32,28 @@ function Ask([string]$Question, [bool]$Default) {
     if ([string]::IsNullOrWhiteSpace($a)) { return $Default }
     return $a.Trim().ToLowerInvariant().StartsWith('y')
 }
-# The address a server listens on as the host of a URL on this machine, as start-nibbler.ps1's $pollHost: the loopback
+# The address a server listens on as the host of a URL on this machine, as start-hyperpan.ps1's $pollHost: the loopback
 # for the addresses that take every interface (0.0.0.0, "::") and for localhost; any other address is the only one the
 # server answers on, so it is asked itself
 function Get-UrlHost([string]$Listen) {
     if ($Listen -in '', '0.0.0.0', '::', 'localhost') { '127.0.0.1' } elseif ($Listen -like '*:*') { "[$Listen]" } else { $Listen }
 }
 function Test-Install([string]$Dir) {
-    (Test-Path -LiteralPath (Join-Path $Dir 'settings.json')) -or (Test-Path -LiteralPath (Join-Path $Dir 'bin\nibbler.exe'))
+    (Test-Path -LiteralPath (Join-Path $Dir 'settings.json')) -or (Test-Path -LiteralPath (Join-Path $Dir 'bin\hyperpan.exe'))
 }
 
 if (-not $Target) {
-    $Target = if ($PSScriptRoot -and (Test-Install $PSScriptRoot)) { $PSScriptRoot } else { Join-Path $env:LOCALAPPDATA 'Nibbler' }
+    $Target = if ($PSScriptRoot -and (Test-Install $PSScriptRoot)) { $PSScriptRoot } else { Join-Path $env:LOCALAPPDATA 'Hyperpan' }
 }
 $TargetFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target).TrimEnd('\', '.')
-if (-not (Test-Install $TargetFull)) { Say "No Nibbler installation in $TargetFull (no settings.json, no bin\nibbler.exe)." Red; exit 1 }
+if (-not (Test-Install $TargetFull)) { Say "No Hyperpan installation in $TargetFull (no settings.json, no bin\hyperpan.exe)." Red; exit 1 }
 Set-Location -LiteralPath $env:TEMP   # a shell sitting in the folder would keep it from being removed
 Say ''
-Say "Removing Nibbler from $TargetFull" White
+Say "Removing Hyperpan from $TargetFull" White
 
-# ---- Stop the server (every nibbler.exe of this installation) ----------------------------------------------------
-$exe = Join-Path $TargetFull 'bin\nibbler.exe'
-$procs = @(Get-Process nibbler -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -eq $exe })
+# ---- Stop the server (every hyperpan.exe of this installation) ----------------------------------------------------
+$exe = Join-Path $TargetFull 'bin\hyperpan.exe'
+$procs = @(Get-Process hyperpan -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -eq $exe })
 # /slots wants the API key when settings.json has one
 $headers = @{}
 try {
@@ -72,21 +72,21 @@ foreach ($p in $procs) {
         try { $slots = Invoke-RestMethod -TimeoutSec 3 -Headers $headers $url; $busy += @($slots | Where-Object { $_.is_processing }).Count } catch { }
     }
     if ($busy -and -not $Force) {
-        if (-not (Ask ("Nibbler (PID {0}) is working on {1} request(s). Stop it anyway?" -f $p.Id, $busy) $false)) {
-            Say 'Nothing was removed. Stop Nibbler when it is idle (or use -Force), then uninstall again.' Yellow
+        if (-not (Ask ("Hyperpan (PID {0}) is working on {1} request(s). Stop it anyway?" -f $p.Id, $busy) $false)) {
+            Say 'Nothing was removed. Stop Hyperpan when it is idle (or use -Force), then uninstall again.' Yellow
             exit 1
         }
     }
-    Say ("  stopping Nibbler (PID {0}, port {1})" -f $p.Id, ($ports -join ', '))
+    Say ("  stopping Hyperpan (PID {0}, port {1})" -f $p.Id, ($ports -join ', '))
     Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
     [void]$p.WaitForExit(15000)
     foreach ($port in $ports) {
-        Get-Process pwsh, powershell, cmd -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*Nibbler server :$port*" } |
+        Get-Process pwsh, powershell, cmd -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*Hyperpan server :$port*" } |
             Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
-if (@(Get-Process nibbler -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count) {
-    Say 'Nibbler is still running; nothing was removed.' Red
+if (@(Get-Process hyperpan -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count) {
+    Say 'Hyperpan is still running; nothing was removed.' Red
     exit 1
 }
 
@@ -137,26 +137,26 @@ function Remove-Shortcut([string]$Path) {
         Say "  removed  $Path"
     }
 }
-$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Nibbler'
-foreach ($n in 'Start Nibbler.lnk', 'Stop Nibbler.lnk', 'Uninstall Nibbler.lnk') { Remove-Shortcut (Join-Path $menu $n) }
-$url = Join-Path $menu 'Nibbler Dashboard.url'
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Hyperpan'
+foreach ($n in 'Start Hyperpan.lnk', 'Stop Hyperpan.lnk', 'Uninstall Hyperpan.lnk') { Remove-Shortcut (Join-Path $menu $n) }
+$url = Join-Path $menu 'Hyperpan Dashboard.url'
 if ((Test-Path -LiteralPath $url) -and -not @(Get-ChildItem -LiteralPath $menu -Filter *.lnk).Count) {
     Remove-Item -LiteralPath $url -Force
     Say "  removed  $url"
 }
 if ((Test-Path -LiteralPath $menu) -and -not @(Get-ChildItem -LiteralPath $menu -Force).Count) { Remove-Item -LiteralPath $menu -Force }
 $desk = [Environment]::GetFolderPath('Desktop')
-foreach ($n in 'Start Nibbler.lnk', 'Stop Nibbler.lnk') { Remove-Shortcut (Join-Path $desk $n) }
+foreach ($n in 'Start Hyperpan.lnk', 'Stop Hyperpan.lnk') { Remove-Shortcut (Join-Path $desk $n) }
 # The sign-in entry runs powershell.exe, so it is matched by the start script it names
-$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Start Nibbler.lnk'
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Start Hyperpan.lnk'
 if ((Test-Path -LiteralPath $startup) -and
-    $sh.CreateShortcut($startup).Arguments.IndexOf(('"{0}"' -f (Join-Path $TargetFull 'start-nibbler.ps1')), [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+    $sh.CreateShortcut($startup).Arguments.IndexOf(('"{0}"' -f (Join-Path $TargetFull 'start-hyperpan.ps1')), [StringComparison]::OrdinalIgnoreCase) -ge 0) {
     Remove-Item -LiteralPath $startup -Force
     Say "  removed  $startup"
 }
 
 # ---- Program files -----------------------------------------------------------------------------------------------
-# bin\ whole: nibbler.exe and any DLL that ships with it
+# bin\ whole: hyperpan.exe and any DLL that ships with it
 foreach ($d in 'bin', 'logs') {
     $p = Join-Path $TargetFull $d
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
@@ -171,7 +171,7 @@ Say '  removed  the program files'
 # ---- Model files -------------------------------------------------------------------------------------------------
 # transfers of an interrupted install into this folder
 Get-BitsTransfer -ErrorAction SilentlyContinue | Where-Object {
-    $_.DisplayName -like 'Nibbler *' -and @($_.FileList | Where-Object { $_.LocalName.StartsWith($modelsDir + '\', [StringComparison]::OrdinalIgnoreCase) }).Count
+    $_.DisplayName -like 'Hyperpan *' -and @($_.FileList | Where-Object { $_.LocalName.StartsWith($modelsDir + '\', [StringComparison]::OrdinalIgnoreCase) }).Count
 } | Remove-BitsTransfer -ErrorAction SilentlyContinue
 if ($remove) {
     foreach ($f in $Files) {
@@ -199,8 +199,8 @@ if ((Test-Path -LiteralPath $TargetFull) -and -not @(Get-ChildItem -LiteralPath 
 Say ''
 if (Test-Path -LiteralPath $TargetFull) {
     $left = @(Get-ChildItem -LiteralPath $TargetFull -Force | ForEach-Object { $_.Name })
-    Say ("Nibbler is removed; {0} keeps: {1}" -f $TargetFull, ($left -join ', ')) Green
+    Say ("Hyperpan is removed; {0} keeps: {1}" -f $TargetFull, ($left -join ', ')) Green
 } else {
-    Say 'Nibbler is removed.' Green
+    Say 'Hyperpan is removed.' Green
 }
 exit 0

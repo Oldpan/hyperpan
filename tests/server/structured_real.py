@@ -3,12 +3,12 @@
 # formats), strict tools (required, named, auto, parallel_tool_calls false), a format with tools, thinking off and on,
 # plain and streamed, Responses text.format and Messages output_config.format / output_format, a raw completion, the
 # cap cutting JSON, sampling at T = 1 and T = 3; every reply checked by the small JSON-schema checker below (no
-# jsonschema package here). It starts nibbler (port 8093, never 8085), refuses a port that already answers, waits for
+# jsonschema package here). It starts hyperpan (port 8093, never 8085), refuses a port that already answers, waits for
 # /health, runs, and stops only that process. GPU: through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 400 python.exe -Is tests\server\structured_real.py
-#        build\<name>\bin\nibbler.exe default|bv [model dir]
+#        build\<name>\bin\hyperpan.exe default|bv [model dir]
 # default: the server's defaults (the engine's ThinkControl). bv: --ultra (block verification is always on) and
-#   NIBBLER_THINK_CONTROL=0 (the server ends the thinking with a second pass, whose grammar starts at once).
+#   HYPERPAN_THINK_CONTROL=0 (the server ends the thinking with a second pass, whose grammar starts at once).
 import json
 import os
 import re
@@ -225,7 +225,7 @@ def start(env_extra, args, model_dir):
     t0 = time.perf_counter()
     while True:
         if server.poll() is not None:
-            raise SystemExit(f"nibbler exited (its log: {LOG})")
+            raise SystemExit(f"hyperpan exited (its log: {LOG})")
         try:
             if http("GET", "/health", timeout=1)[0] == 200:
                 break
@@ -233,9 +233,9 @@ def start(env_extra, args, model_dir):
             pass
         if time.perf_counter() - t0 > 180:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 180 s")
+            raise SystemExit("hyperpan did not answer /health in 180 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(args) or 'defaults'})", flush=True)
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(args) or 'defaults'})", flush=True)
     return server
 
 
@@ -359,7 +359,7 @@ def chat(user, schema=None, name="answer", strict=True, effort="off", extra=None
 
 
 def run(mode, model_dir):
-    args, env = (["--ultra"], {"NIBBLER_THINK_CONTROL": "0"}) if mode == "bv" else ([], {})
+    args, env = (["--ultra"], {"HYPERPAN_THINK_CONTROL": "0"}) if mode == "bv" else ([], {})
     server = start(env, args, model_dir)
     t_start = time.perf_counter()
     try:
@@ -474,7 +474,7 @@ def run(mode, model_dir):
     finally:
         server.kill()
         server.wait()
-    lines = [l.rstrip() for l in open(LOG, encoding="utf-8", errors="replace") if "nibbler: grammar" in l]
+    lines = [l.rstrip() for l in open(LOG, encoding="utf-8", errors="replace") if "hyperpan: grammar" in l]
     for l in lines[:12]:
         print(f"  log {l}")
     print(f"{mode}: {len(lines)} grammars compiled; {time.perf_counter() - t_start:.1f} s of requests", flush=True)
@@ -484,7 +484,7 @@ def main():
     global EXE
     args = sys.argv[1:]
     if not args:
-        print("usage: structured_real.py nibbler.exe default|bv [model dir]")
+        print("usage: structured_real.py hyperpan.exe default|bv [model dir]")
         return 2
     EXE = args[0]
     mode = args[1] if len(args) > 1 else "default"

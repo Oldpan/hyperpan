@@ -122,9 +122,9 @@ unsigned long listener_pid(int port) {
     return 0;
 }
 
-// Whether the process's program is nibbler.exe (any folder: an installed server, a development build), and if so its
+// Whether the process's program is hyperpan.exe (any folder: an installed server, a development build), and if so its
 // working set in bytes (0 when it cannot be read).
-bool is_nibbler(unsigned long pid, uint64_t& working_set) {
+bool is_hyperpan(unsigned long pid, uint64_t& working_set) {
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!h) return false;
     wchar_t path[MAX_PATH * 2];
@@ -134,7 +134,7 @@ bool is_nibbler(unsigned long pid, uint64_t& working_set) {
         std::wstring_view name(path, n);
         if (const size_t slash = name.find_last_of(L"\\/"); slash != std::wstring_view::npos)
             name.remove_prefix(slash + 1);
-        ok = CompareStringOrdinal(name.data(), static_cast<int>(name.size()), L"nibbler.exe", -1, TRUE) == CSTR_EQUAL;
+        ok = CompareStringOrdinal(name.data(), static_cast<int>(name.size()), L"hyperpan.exe", -1, TRUE) == CSTR_EQUAL;
     }
     PROCESS_MEMORY_COUNTERS pmc{};
     working_set = ok && GetProcessMemoryInfo(h, &pmc, sizeof pmc) ? pmc.WorkingSetSize : 0;
@@ -153,7 +153,7 @@ std::optional<ServerProcess> server_on_port(int port) {
     if (port <= 0 || port > 65535) return std::nullopt;
     const unsigned long pid = listener_pid(port);
     uint64_t working_set = 0;
-    if (pid == 0 || pid == GetCurrentProcessId() || !is_nibbler(pid, working_set)) return std::nullopt;
+    if (pid == 0 || pid == GetCurrentProcessId() || !is_hyperpan(pid, working_set)) return std::nullopt;
     ServerProcess sp;
     sp.pid = static_cast<uint32_t>(pid);
     DXGI_ADAPTER_DESC1 desc{};
@@ -170,7 +170,7 @@ Result<uint64_t> adapter_dedicated_used() {
     const DeviceInfo& dev = device();
     auto used = sum_counter(L"\\GPU Adapter Memory(*)\\Dedicated Usage", L"luid_", dev.luid_low, dev.luid_high);
     if (!used) return used;
-    return *used > ballast_bytes() ? *used - ballast_bytes() : 0;   // NIBBLER_DEV_SHARE_FREE_GIB: not counted
+    return *used > ballast_bytes() ? *used - ballast_bytes() : 0;   // HYPERPAN_DEV_SHARE_FREE_GIB: not counted
 }
 
 Result<SystemMemory> system_memory() {
@@ -186,7 +186,7 @@ Result<SystemMemory> system_memory() {
     auto sh = sum_counter(L"\\GPU Adapter Memory(*)\\Shared Usage", L"luid_", luid_low, luid_high);
     if (!sh) return std::unexpected(sh.error());
     m.share_used = *ded, m.shared_used = *sh;
-    // NIBBLER_DEV_SHARE_FREE_GIB (gpu.h): the share less the ballast this process holds; without one (--plan) the share
+    // HYPERPAN_DEV_SHARE_FREE_GIB (gpu.h): the share less the ballast this process holds; without one (--plan) the share
     // as start() would make it, its use now plus the asked free bytes
     if (const uint64_t b = ballast_bytes(); b > 0) {
         m.share = m.share > b ? m.share - b : 0;

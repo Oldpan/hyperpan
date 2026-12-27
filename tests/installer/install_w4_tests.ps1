@@ -1,7 +1,7 @@
 # install_w4_tests.ps1 - the dense W4 side file on or off (install.ps1 -W4 / -NoW4, settings.json "w4",
-# start-nibbler.ps1 -NoW4), end to end as install_modeldir_tests.ps1 does it: the real scripts install a stand-in
-# package (whoami.exe as nibbler.exe, model files of a few bytes) into folders under %TEMP%. No GPU and no network: the
-# downloads come from a file server on 127.0.0.1 (NIBBLER_HF_BASE). No shortcuts are made, nothing outside %TEMP% is touched.
+# start-hyperpan.ps1 -NoW4), end to end as install_modeldir_tests.ps1 does it: the real scripts install a stand-in
+# package (whoami.exe as hyperpan.exe, model files of a few bytes) into folders under %TEMP%. No GPU and no network: the
+# downloads come from a file server on 127.0.0.1 (HYPERPAN_HF_BASE). No shortcuts are made, nothing outside %TEMP% is touched.
 #   pwsh -File tests\installer\install_w4_tests.ps1        (and powershell.exe -File ..., as the installer runs in both)
 param([switch]$Keep)   # -Keep: leave the work folder for a look
 
@@ -21,7 +21,7 @@ function Has([string]$Text, [string]$Part) { return $Text.IndexOf($Part, [String
 $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $Shell = (Get-Process -Id $PID).Path
 Write-Host ("the dense W4 side file on or off, PowerShell {0} {1}" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion)
-$Work = Join-Path ([IO.Path]::GetTempPath()) ('nibbler-w4-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('hyperpan-w4-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 
 # ---- Model files of a few bytes, served by a file server on 127.0.0.1 -----------------------------------------------
@@ -63,12 +63,12 @@ Put (Join-Path $Src 'dflash2\config.json') $data.drafterConfig
 # ---- The package: the repository's scripts, a stand-in program, the manifest above -----------------------------------
 $Pkg = Join-Path $Work 'package'
 New-Item -ItemType Directory -Force -Path (Join-Path $Pkg 'bin') | Out-Null
-foreach ($f in 'installer\install.ps1', 'installer\uninstall.ps1', 'installer\Install Nibbler.cmd', 'installer\Uninstall Nibbler.cmd',
-               'installer\THIRD-PARTY-NOTICES.md', 'tools\start-nibbler.ps1', 'tools\stop-nibbler.ps1', 'tools\banner.ps1',
-               'tools\Start Nibbler.cmd', 'tools\Stop Nibbler.cmd', 'LICENSE') {
+foreach ($f in 'installer\install.ps1', 'installer\uninstall.ps1', 'installer\Install Hyperpan.cmd', 'installer\Uninstall Hyperpan.cmd',
+               'installer\THIRD-PARTY-NOTICES.md', 'tools\start-hyperpan.ps1', 'tools\stop-hyperpan.ps1', 'tools\banner.ps1',
+               'tools\Start Hyperpan.cmd', 'tools\Stop Hyperpan.cmd', 'LICENSE') {
     Copy-Item -LiteralPath (Join-Path $Repo $f) -Destination (Join-Path $Pkg (Split-Path -Leaf $f))
 }
-Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $Pkg 'bin\nibbler.exe')
+Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $Pkg 'bin\hyperpan.exe')
 [IO.File]::WriteAllText((Join-Path $Pkg 'models.json'), ($manifest | ConvertTo-Json -Depth 8))
 [IO.File]::WriteAllText((Join-Path $Pkg 'package.json'), '{"version": "0.0.0", "commit": "test"}')
 
@@ -117,12 +117,12 @@ function Invoke-Script([string]$Script, [string[]]$Arguments) {
     return $script:last
 }
 function Install([string]$Target, [string]$From, [string[]]$More = @()) {
-    $env:NIBBLER_HF_BASE = $From
+    $env:HYPERPAN_HF_BASE = $From
     # every download goes through curl.exe (BITS wants a server that answers ranges): an empty .part per missing file
     try {
         Invoke-Script (Join-Path $Pkg 'install.ps1') (@('-Target', $Target, '-Unattended', '-NoShortcuts', '-Force', '-Source', $Src,
             '-MinDiskGB', '0.001', '-MinRamGB', '1', '-MinShareGB', '1') + $More)
-    } finally { $env:NIBBLER_HF_BASE = $null }
+    } finally { $env:HYPERPAN_HF_BASE = $null }
 }
 function Settings([string]$Target) { Get-Content -Raw -LiteralPath (Join-Path $Target 'settings.json') | ConvertFrom-Json }
 function Same([string]$Path, [byte[]]$Bytes) { (Test-Path -LiteralPath $Path) -and ((Sha ([IO.File]::ReadAllBytes($Path))) -eq (Sha $Bytes)) }
@@ -149,14 +149,14 @@ try {
     Expect ((Has $r.Text 'Model files (5 files') -and (Has $r.Text '0 model files kept, 5 fetched')) 'the totals leave it out (5 files of 6)'
     Expect (Has $r.Text 'without the dense W4 side file') 'the model files section says so'
     Unprime $A
-    # start-nibbler.ps1: --no-w4, and no --w4-file even when settings.json names an existing side file
+    # start-hyperpan.ps1: --no-w4, and no --w4-file even when settings.json names an existing side file
     $j = Settings $A
     $other = Join-Path $Work 'other-side.safetensors'
     Put $other $data.side
     $j | Add-Member -NotePropertyName w4File -NotePropertyValue $other -Force
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
-    Expect ($s.Code -eq 0 -and (Has $s.Text ' --no-w4') -and -not (Has $s.Text '--w4-file')) "start-nibbler.ps1 passes --no-w4 and no --w4-file: $($s.Text)"
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
+    Expect ($s.Code -eq 0 -and (Has $s.Text ' --no-w4') -and -not (Has $s.Text '--w4-file')) "start-hyperpan.ps1 passes --no-w4 and no --w4-file: $($s.Text)"
     $j.PSObject.Properties.Remove('w4File')
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
 
@@ -173,9 +173,9 @@ try {
     Expect ($r.Code -eq 0 -and (Has $r.Text 'fetched  w4/dense-nvfp4.safetensors') -and (Same (Side $A) $data.side)) 'the side file is downloaded and right'
     Expect ((Settings $A).w4 -eq $true) 'settings.json says "w4": true'
     Expect ((Has $r.Text 'Model files (6 files') -and (Has $r.Text '5 model files kept, 1 fetched')) 'the totals count it again'
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
-    Expect ($s.Code -eq 0 -and -not (Has $s.Text '--no-w4')) "start-nibbler.ps1 leaves it to the server: $($s.Text)"
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-NoW4')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
+    Expect ($s.Code -eq 0 -and -not (Has $s.Text '--no-w4')) "start-hyperpan.ps1 leaves it to the server: $($s.Text)"
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-NoW4')
     Expect ($s.Code -eq 0 -and (Has $s.Text ' --no-w4')) '-NoW4 on the command line wins over settings.json'
 
     # ---- D: off again: the file stays; on again: no download ------------------------------------------------------
@@ -192,8 +192,8 @@ try {
     $j = Settings $A
     $j.PSObject.Properties.Remove('w4')
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
-    Expect ($s.Code -eq 0 -and -not (Has $s.Text '--no-w4')) 'absent: start-nibbler.ps1 uses the side file'
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
+    Expect ($s.Code -eq 0 -and -not (Has $s.Text '--no-w4')) 'absent: start-hyperpan.ps1 uses the side file'
     $r = Install $A $NoHub
     Expect ($r.Code -eq 0 -and (Settings $A).w4 -eq $true -and (Has $r.Text '6 model files kept')) 'a rerun keeps it on and writes "w4": true'
     $r = Install $A $NoHub @('-W4', '-NoW4')
@@ -217,36 +217,36 @@ try {
         $j | Add-Member -NotePropertyName $kv[0] -NotePropertyValue $kv[1] -Force
     }
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
     Expect ($s.Code -eq 0 -and -not ($s.Text -match $gone)) "k8Tma, qfuse, pickParts, sc5 false, hc2Level and sel8 pass nothing: $($s.Text)"
     foreach ($kv in @(@('k8Tma', $true), @('qfuse', $true), @('pickParts', $true), @('sc5', $true))) {
         $j | Add-Member -NotePropertyName $kv[0] -NotePropertyValue $kv[1] -Force
     }
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
     Expect ($s.Code -eq 0 -and -not ($s.Text -match $gone)) "k8Tma, qfuse, pickParts and sc5 true pass nothing: $($s.Text)"
     # Ultra mode (src/engine/README.md "Ultra mode"): off unless settings.json "ultra" is true or -Ultra is given
     Expect ($s.Code -eq 0 -and -not ($s.Text -match '--ultra')) "ultra absent: no --ultra: $($s.Text)"
     $j | Add-Member -NotePropertyName 'ultra' -NotePropertyValue $true -Force
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
     Expect ($s.Code -eq 0 -and (Has $s.Text ' --ultra --models ')) "ultra true: --ultra: $($s.Text)"
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-NoUltra')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-NoUltra')
     Expect ($s.Code -eq 0 -and -not ($s.Text -match '--ultra')) "-NoUltra wins over ultra true: $($s.Text)"
-    # The copy corpus (off by default): copyCorpusMib above 0 gives --copy-corpus N and 0 nothing, as start-nibbler.sh
+    # The copy corpus (off by default): copyCorpusMib above 0 gives --copy-corpus N and 0 nothing, as start-hyperpan.sh
     # and the app
     Expect ($s.Code -eq 0 -and -not ($s.Text -match '--copy-corpus')) "copyCorpusMib absent: nothing: $($s.Text)"
     $j | Add-Member -NotePropertyName 'copyCorpusMib' -NotePropertyValue 64 -Force
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
     Expect ($s.Code -eq 0 -and (Has $s.Text ' --ultra --copy-corpus 64 --models ')) "copyCorpusMib 64: after Ultra mode: $($s.Text)"
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-CopyCorpusMib', '0')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-CopyCorpusMib', '0')
     Expect ($s.Code -eq 0 -and -not ($s.Text -match '--copy-corpus')) "-CopyCorpusMib 0 wins over settings.json and passes nothing: $($s.Text)"
     $j | Add-Member -NotePropertyName 'copyCorpusMib' -NotePropertyValue 0 -Force
     [IO.File]::WriteAllText((Join-Path $A 'settings.json'), ($j | ConvertTo-Json))
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly')
     Expect ($s.Code -eq 0 -and (Has $s.Text ' --ultra --models ') -and -not (Has $s.Text '--copy-corpus')) "copyCorpusMib 0: nothing: $($s.Text)"
-    $s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-CopyCorpusMib', '128')
+    $s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-CopyCorpusMib', '128')
     Expect ($s.Code -eq 0 -and (Has $s.Text ' --copy-corpus 128 --models ')) "-CopyCorpusMib 128 wins over 0: $($s.Text)"
 } finally {
     $listener.Stop(); $server.Dispose()

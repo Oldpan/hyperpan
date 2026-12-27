@@ -60,7 +60,7 @@ struct GenConfig {
                                         // (tests); -1: 1
     int spec = -1;                      // acceptance of sampled requests' DFlash drafts (design A14): 0 sample-and-match
                                         // (output independent of drafting), 1 speculative sampling ("rs": drafts drawn
-                                        // from the drafter's q); -1: from NIBBLER_SPEC (match, rs), else 0. The server (engine.cpp) sets 1.
+                                        // from the drafter's q); -1: from HYPERPAN_SPEC (match, rs), else 0. The server (engine.cpp) sets 1.
                                         // Greedy requests are the same in both
     std::vector<int32_t> prediction;    // RequestSpec::prediction: a side text for the lookup drafts (lookup.h
                                         // set_side), right after the prompt; empty: none
@@ -70,7 +70,7 @@ struct GenConfig {
                                         // pieces as the copies'; empty: none
     int edit_copy = -1;                 // edit copy (edit_copy.h, docs/LEVERS.md 44): replacements the model made while
                                         // copying are carried into later lookup drafts. 1 on, 0 off, -1: off when
-                                        // NIBBLER_EDIT_COPY=0, else on (drafts only: the same tokens either way)
+                                        // HYPERPAN_EDIT_COPY=0, else on (drafts only: the same tokens either way)
     const CopyCorpus* corpus = nullptr; // the cross-request copy corpus (corpus.h, docs/LEVERS.md 12): lookup drafts may
                                         // also copy from earlier requests; set by the Batch (--copy-corpus, no salt)
     // A forced call's name (README "Call names"; needs Core::masks()): after the opening "<tool_call>\n<function" the
@@ -192,7 +192,7 @@ private:
     bool have_drafts_ = false;          // drafts_ belong to the current anchor and position
     int32_t drafts_[kDraftCount]{};
     float drafts_q_[kDraftCount]{};
-    int stat_dstar_ = -1;               // NIBBLER_TRIM_STATS: the rule's own draft count (all drafts are offered)
+    int stat_dstar_ = -1;               // HYPERPAN_TRIM_STATS: the rule's own draft count (all drafts are offered)
     int wide_ = 0;                      // Core::wide_rows(): rows a wide copy round may have (0: off)
     bool confirmed_ = false;            // the last round was a lookup round that kept all of >= kConfirmDrafts drafts
     bool plan_confirmed_ = false;       // the round in flight judged its lookup drafts by the confirmed class
@@ -219,7 +219,7 @@ private:
     bool plan_alt_ = false;             // the round's anchor had alternatives (alt calibration after the round)
     PromptLookup::Match match_{};
     DecodeParams dp_{};
-    // NIBBLER_SOURCE_TRACE (measurement, README "Both draft sources in one round"): both sources' offers of the
+    // HYPERPAN_SOURCE_TRACE (measurement, README "Both draft sources in one round"): both sources' offers of the
     // round in flight, written with the round's outcome by finish()
     struct SourceTrace {
         int pos0 = 0;                   // the anchor's position

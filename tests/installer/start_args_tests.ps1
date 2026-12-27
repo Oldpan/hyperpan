@@ -1,7 +1,7 @@
 # start_args_tests.ps1 - the two start scripts give the server the same arguments for the same settings.json:
-# tools\start-nibbler.ps1 -PrintOnly against installer/linux/start-nibbler.sh --print-only (in WSL), the same words in
+# tools\start-hyperpan.ps1 -PrintOnly against installer/linux/start-hyperpan.sh --print-only (in WSL), the same words in
 # the same order apart from quoting and the models folder's path. Both scripts sit in one stand-in installation under
-# %TEMP% (empty bin\nibbler.exe and bin/nibbler); nothing is started, no GPU, no network.
+# %TEMP% (empty bin\hyperpan.exe and bin/hyperpan); nothing is started, no GPU, no network.
 #   pwsh -File tests\installer\start_args_tests.ps1        (and powershell.exe -File ..., as the start script runs in both)
 param([string]$Distro = 'Ubuntu-24.04', [switch]$Keep)   # -Keep: leave the work folder for a look
 
@@ -17,17 +17,17 @@ function Expect([bool]$Ok, [string]$What, [string[]]$Detail = @()) {
 $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $Shell = (Get-Process -Id $PID).Path
 Write-Host ("the start scripts' arguments, PowerShell {0} {1} against bash in WSL ({2})" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion, $Distro)
-if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { Write-Host '  FAIL  no wsl.exe: start-nibbler.sh cannot run here' -ForegroundColor Red; exit 1 }
-$Work = Join-Path ([IO.Path]::GetTempPath()) ('nibbler-args-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { Write-Host '  FAIL  no wsl.exe: start-hyperpan.sh cannot run here' -ForegroundColor Red; exit 1 }
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('hyperpan-args-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path (Join-Path $Work 'bin') | Out-Null
-Copy-Item -LiteralPath (Join-Path $Repo 'tools\start-nibbler.ps1') -Destination $Work
-Copy-Item -LiteralPath (Join-Path $Repo 'installer\linux\start-nibbler.sh') -Destination $Work
-[IO.File]::WriteAllBytes((Join-Path $Work 'bin\nibbler.exe'), (New-Object byte[] 0))
-[IO.File]::WriteAllBytes((Join-Path $Work 'bin\nibbler'), (New-Object byte[] 0))
+Copy-Item -LiteralPath (Join-Path $Repo 'tools\start-hyperpan.ps1') -Destination $Work
+Copy-Item -LiteralPath (Join-Path $Repo 'installer\linux\start-hyperpan.sh') -Destination $Work
+[IO.File]::WriteAllBytes((Join-Path $Work 'bin\hyperpan.exe'), (New-Object byte[] 0))
+[IO.File]::WriteAllBytes((Join-Path $Work 'bin\hyperpan'), (New-Object byte[] 0))
 $Full = [IO.Path]::GetFullPath($Work)
 $LinuxWork = '/mnt/' + $Full.Substring(0, 1).ToLowerInvariant() + $Full.Substring(2).Replace('\', '/')
 
-# The words of a command line: start-nibbler.ps1 quotes as PowerShell does ('a b', '' for a quote), start-nibbler.sh
+# The words of a command line: start-hyperpan.ps1 quotes as PowerShell does ('a b', '' for a quote), start-hyperpan.sh
 # as a POSIX shell does ('a b', '\'' for a quote). The first word (the program) is left out, --models' path is MODELS.
 function Split-PowerShell([string]$Line) {
     $words = @(foreach ($m in [regex]::Matches($Line, "'((?:[^']|'')*)'|(\S+)")) {
@@ -58,18 +58,18 @@ function Normalize([string[]]$Words) {
 function Get-Arguments([string]$Json) {
     [IO.File]::WriteAllText((Join-Path $Work 'settings.json'), $Json)
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $ps = @(& $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Work 'start-nibbler.ps1') -PrintOnly 2>&1 | ForEach-Object { "$_" })
+    $ps = @(& $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Work 'start-hyperpan.ps1') -PrintOnly 2>&1 | ForEach-Object { "$_" })
     $psCode = $LASTEXITCODE
-    $sh = @(& wsl.exe -d $Distro -- bash "$LinuxWork/start-nibbler.sh" --print-only 2>&1 | ForEach-Object { "$_" })
+    $sh = @(& wsl.exe -d $Distro -- bash "$LinuxWork/start-hyperpan.sh" --print-only 2>&1 | ForEach-Object { "$_" })
     $shCode = $LASTEXITCODE
     $ErrorActionPreference = $old
-    $psLine = $ps | Where-Object { $_.StartsWith('nibbler.exe ') } | Select-Object -Last 1
-    $shLine = $sh | Where-Object { $_.StartsWith('nibbler ') } | Select-Object -Last 1
+    $psLine = $ps | Where-Object { $_.StartsWith('hyperpan.exe ') } | Select-Object -Last 1
+    $shLine = $sh | Where-Object { $_.StartsWith('hyperpan ') } | Select-Object -Last 1
     [pscustomobject]@{
         Ok = $psCode -eq 0 -and $shCode -eq 0 -and $psLine -and $shLine
         Ps = if ($psLine) { Normalize (Split-PowerShell $psLine) } else { @() }
         Sh = if ($shLine) { Normalize (Split-Posix $shLine) } else { @() }
-        Raw = @("start-nibbler.ps1 (exit $psCode):") + $ps + @("start-nibbler.sh (exit $shCode):") + $sh
+        Raw = @("start-hyperpan.ps1 (exit $psCode):") + $ps + @("start-hyperpan.sh (exit $shCode):") + $sh
     }
 }
 # The options of keys the server no longer has (2026-12-22): a settings.json that still holds them must start the server,
@@ -84,7 +84,7 @@ function Test-Same([string]$Name, [string]$Json, [string[]]$Has = @(), [string[]
     $same = $r.Ok -and (($r.Ps -join "`n") -ceq ($r.Sh -join "`n"))
     $detail = $r.Raw
     if ($r.Ok -and -not $same) {
-        $detail = @(('start-nibbler.ps1: ' + ($r.Ps -join ' ')), ('start-nibbler.sh:  ' + ($r.Sh -join ' ')))
+        $detail = @(('start-hyperpan.ps1: ' + ($r.Ps -join ' ')), ('start-hyperpan.sh:  ' + ($r.Sh -join ' ')))
         for ($i = 0; $i -lt [Math]::Max($r.Ps.Count, $r.Sh.Count); $i++) {
             if ($r.Ps[$i] -cne $r.Sh[$i]) { $detail += "first difference at word ${i}: '$($r.Ps[$i])' against '$($r.Sh[$i])'"; break }
         }

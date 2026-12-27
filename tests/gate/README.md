@@ -82,7 +82,7 @@ H(C) - H(F) in brackets (no bound). Stage groups `attn_q`, `attn_k`, `attn_v`, `
 | shared, layers 0-19 (the default now) | 0.0014 (0.0031) | +0.0003 (+0.0018) | +.0015 -.0017 +.0027 +.0047 -.0026 | -0.0013 (+0.0034), 0.19 % | pass |
 | gdn+hc+head+attn_q+attn_k+attn_o+shared, cumulative | 0.0074 (0.0099) | -0.0097 (-0.0068) | -.0166 -.0075 -.0040 -.0136 -.0125 | -0.0070 (-0.0004), 0.38 % | pass |
 
-(Rows in brackets: forced run only, NIBBLER_GATE_LAYERS. p99 KLD <= 0.021 and top-1 decided >= 0.9997 in every
+(Rows in brackets: forced run only, HYPERPAN_GATE_LAYERS. p99 KLD <= 0.021 and top-1 decided >= 0.9997 in every
 single-change row; cumulative p99 0.060, top-1 decided 0.99884.)
 
 What fails in attn, and why. Not q and k: they feed only the attention scores, whose errors the per-head norms and
@@ -118,8 +118,8 @@ cumulative p99 0.061, top-1 decided 0.99884. `gate_probe identity` with all eigh
 
 ## M-A (2026-12-09): the routed experts' activation form (design A8)
 
-The measurement code (`NIBBLER_GATE_AFAKE`, the forms below, the k4x2 prototype kernel) is not on master: it lives
-on branch pr-moe8 (commit 12aaa64). Emulated there in score mode with `NIBBLER_GATE_AFAKE=<form>[.x|.h]` (engine, prompt path only: `MoeLayer::afake`,
+The measurement code (`HYPERPAN_GATE_AFAKE`, the forms below, the k4x2 prototype kernel) is not on master: it lives
+on branch pr-moe8 (commit 12aaa64). Emulated there in score mode with `HYPERPAN_GATE_AFAKE=<form>[.x|.h]` (engine, prompt path only: `MoeLayer::afake`,
 src/kern/moe): before the routed products, x (per row, 2,048 values) and h (per row and rank, 512 values) are
 quantised and dequantised to f16 (the f16 rounding of the dequantised value is 2^-11 relative, far below the forms'
 own error); `.x` / `.h` round only one of them. Forms: `a4c` the checkpoint's W4A4 quantiser (spec 04 4.4: unit s =
@@ -162,7 +162,7 @@ the prototype kernel makes the routed stage only 1.17-1.22x faster (src/kern/moe
 
 Stage group `kv8` (src/kern/qsa README "kv8"): the K and V cells of the 10 attention layers stored as int8 codes
 times a power-of-two scale per 64 values (11,680 instead of 21,760 B per token); the decode to bf16 is exact, so the
-real pages give the same bits as the emulation `NIBBLER_KV8_EMU=<group>` (prep rounds K and V to the int8 grid but
+real pages give the same bits as the emulation `HYPERPAN_KV8_EMU=<group>` (prep rounds K and V to the int8 grid but
 stores bf16; used for the group-size rows, forced only). Against S as in M-A (S with `--ref tests\gate\ref`, the
 candidate with `--ref <S dir>`); the cumulative row against F.
 
@@ -182,14 +182,14 @@ identity --stage S,kv8`: PASS. kv8 is NOT in `kStageServe` (decision pending).
 
 Budgeted loss for prompt-reading speed (the DGX Spark engines pay +0.004 .. +0.012 nats of prompt NLL against
 lossless). Emulated in score mode, prompt path only (commit e1e965a; gate_run.cpp header). The emulation switches
-NIBBLER_GATE_DFAKE / NIBBLER_GATE_EFAKE live on branch pr-q8emu (e1e965a .. ed30a80), not on master: master has the
+HYPERPAN_GATE_DFAKE / HYPERPAN_GATE_EFAKE live on branch pr-q8emu (e1e965a .. ed30a80), not on master: master has the
 results below and compare.py's --docs filter only.
-- `NIBBLER_GATE_DFAKE` rounds the input rows of every K8 product (GDN in_proj and out_proj, attention q, k, o in the
+- `HYPERPAN_GATE_DFAKE` rounds the input rows of every K8 product (GDN in_proj and out_proj, attention q, k, o in the
   K8 layers, the K8 shared expert's x and h). D1 `i8row`: int8, one scale amax / 127 per row, RN; exact (the codes go
   into the product, its outputs are multiplied by the row scale). D2 `i8g32` / `i8g64`: int8 with a power-of-two
   scale per 32 / 64 values (the smallest 2^e >= amax / 127, so the values stay exact in bf16; an f32 scale per group
   can only be a little better). D3 `mx8`: MXFP8 (E4M3 with a power-of-two scale per 32, M-A's a8 rule).
-- `NIBBLER_GATE_EFAKE` for the routed experts, parts `wgu`, `wdn`: the NVFP4 weights as their MXFP8 transcode (UE8M0
+- `HYPERPAN_GATE_EFAKE` for the routed experts, parts `wgu`, `wdn`: the NVFP4 weights as their MXFP8 transcode (UE8M0
   per 32 = the exponent of the larger of the two E4M3 block scales, r = E4M3(s16 / 2^e), weight = 2^e E4M3(c r); in
   tile_core's weight decode, `wfake_mx`), `x`, `h`: the inputs as MXFP8. E1 = all four, E2 = `wgu+x` (down keeps
   NVFP4 x f16 h). `x+h` alone reproduces M-A's a8 row (0.0079, -0.0046, free -0.0047 (+0.0006)), which checks the port.
@@ -250,7 +250,7 @@ single-change KLD bound). Not E1 (h as MXFP8) and not D3 (MXFP8 dense).
 ### h forms for the down product (2026-12-09, follow-up)
 
 E2 keeps only +2-3 % end to end, E1 +8-10 %: the speed is in the down product. Cheaper-in-quality forms of its input
-h, with x and gate+up as in E2 (`NIBBLER_GATE_EFAKE=wgu+x+...`, new parts `he4`, `hi8`, `wdn8`):
+h, with x and gate+up as in E2 (`HYPERPAN_GATE_EFAKE=wgu+x+...`, new parts `he4`, `hi8`, `wdn8`):
 H1 h as E4M3 with an f32 scale amax / 448 per 32 values, down weights MXFP8-transcoded (`wgu+x+wdn+he4`); H2 h as
 int8 with a power-of-two scale per 32 (as D2), down weights exact NVFP4 (`wgu+x+hi8`); H3 h as MXFP8 (E1's h), down
 weights exact (`wgu+x+h`); H4 h as in H2 and the down weights as int8 with a power-of-two scale per 32 values
@@ -301,7 +301,7 @@ E4M3 activations and E4M3 weights, each with a power-of-two scale per 32 values 
 2026-12-09 emulation above (activations only, decode form, against S) said no (KLD 7x D2's); this one measures the
 whole form in the K8 prompt form, against F, next to S, as docs/research/basalt-0.8-plan.md judges step-2 changes.
 
-Emulation (engine `NIBBLER_GATE_DFAKE`, score mode with `NIBBLER_SCORE_FORM=prompt` only; src/kern/prod mx8.h):
+Emulation (engine `HYPERPAN_GATE_DFAKE`, score mode with `HYPERPAN_SCORE_FORM=prompt` only; src/kern/prod mx8.h):
 `[mx8|i8g32|cp][w|bf]`. The first part rounds the input rows of the products into a scratch (mx8: E4M3 RN of v / p,
 p the smallest 2^e >= amax / 448 per 32 values, so nothing saturates; i8g32: D2's values; cp: a plain copy, a check),
 which then run on bf16 tensor cores. Without a second part every K8 chunk product does so on its K8 weights (GDN
@@ -344,7 +344,7 @@ no option).
    experts forced, gives the same bits (fresh state per document; forcing is exact). Fixed: with the stage-2 head
    score mode fed bf16 rows to head2 (decode feeds f32), so every row differed (|delta lse| <= 0.011). The KLD
    formula in compare.py is right; the old bootstrap over documents counted shared agent prompts three times.
-2. The null candidate (`NIBBLER_GATE_NULL=1`) flips the last bit of layer 0's GDN in_proj_a [0][0] (head 0's decay
+2. The null candidate (`HYPERPAN_GATE_NULL=1`) flips the last bit of layer 0's GDN in_proj_a [0][0] (head 0's decay
    input) before capture and turns stage 2 off; nothing else changes. It is an unusually sensitive weight: two
    random GDN in_proj weights (`--null 2/3`) give free mean KLD 0.0035 / 0.00035 against its 0.104.
 3. The old gate's numbers were routing chaos. Free routing: null 1 changes 5-32 of 320 routed experts at 85-98 %

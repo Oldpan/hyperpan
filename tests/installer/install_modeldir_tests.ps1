@@ -1,7 +1,7 @@
 # install_modeldir_tests.ps1 - the model folder (install.ps1 -ModelDir / -NoModelDir, settings.json "modelDir",
-# start-nibbler.ps1, uninstall.ps1), end to end: the real scripts install a stand-in package (whoami.exe as
-# nibbler.exe, model files of a few bytes) into folders under %TEMP%. No GPU and no network: the one download comes
-# from a file server on 127.0.0.1 (NIBBLER_HF_BASE). No shortcuts are made, nothing outside %TEMP% is touched.
+# start-hyperpan.ps1, uninstall.ps1), end to end: the real scripts install a stand-in package (whoami.exe as
+# hyperpan.exe, model files of a few bytes) into folders under %TEMP%. No GPU and no network: the one download comes
+# from a file server on 127.0.0.1 (HYPERPAN_HF_BASE). No shortcuts are made, nothing outside %TEMP% is touched.
 #   pwsh -File tests\installer\install_modeldir_tests.ps1        (and powershell.exe -File ..., as the installer runs in both)
 param([switch]$Keep)   # -Keep: leave the work folder for a look
 
@@ -21,7 +21,7 @@ function Has([string]$Text, [string]$Part) { return $Text.IndexOf($Part, [String
 $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $Shell = (Get-Process -Id $PID).Path
 Write-Host ("the model folder, PowerShell {0} {1}" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion)
-$Work = Join-Path ([IO.Path]::GetTempPath()) ('nibbler-modeldir-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('hyperpan-modeldir-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 
 # ---- Model files of a few bytes -------------------------------------------------------------------------------------
@@ -70,16 +70,16 @@ function Put-Radix([string]$Folder) {
 # ---- The package: the repository's scripts, a stand-in program, the manifest above -----------------------------------
 $Pkg = Join-Path $Work 'package'
 New-Item -ItemType Directory -Force -Path (Join-Path $Pkg 'bin') | Out-Null
-foreach ($f in 'installer\install.ps1', 'installer\uninstall.ps1', 'installer\Install Nibbler.cmd', 'installer\Uninstall Nibbler.cmd',
-               'installer\THIRD-PARTY-NOTICES.md', 'tools\start-nibbler.ps1', 'tools\stop-nibbler.ps1', 'tools\banner.ps1',
-               'tools\Start Nibbler.cmd', 'tools\Stop Nibbler.cmd', 'LICENSE') {
+foreach ($f in 'installer\install.ps1', 'installer\uninstall.ps1', 'installer\Install Hyperpan.cmd', 'installer\Uninstall Hyperpan.cmd',
+               'installer\THIRD-PARTY-NOTICES.md', 'tools\start-hyperpan.ps1', 'tools\stop-hyperpan.ps1', 'tools\banner.ps1',
+               'tools\Start Hyperpan.cmd', 'tools\Stop Hyperpan.cmd', 'LICENSE') {
     Copy-Item -LiteralPath (Join-Path $Repo $f) -Destination (Join-Path $Pkg (Split-Path -Leaf $f))
 }
-Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $Pkg 'bin\nibbler.exe')
+Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $Pkg 'bin\hyperpan.exe')
 [IO.File]::WriteAllText((Join-Path $Pkg 'models.json'), ($manifest | ConvertTo-Json -Depth 8))
 [IO.File]::WriteAllText((Join-Path $Pkg 'package.json'), '{"version": "0.0.0", "commit": "test"}')
 
-# The user's own folder with NVIDIA's files, as Hugging Face has them (and a file that is not Nibbler's business);
+# The user's own folder with NVIDIA's files, as Hugging Face has them (and a file that is not Hyperpan's business);
 # an earlier installation's files: the drafter, the side file, RadixArk's checkpoint (its tokenizer is NVIDIA's)
 $Mine = Join-Path $Work 'My models\nvidia'
 Put-Nvidia $Mine
@@ -107,7 +107,7 @@ function Settings([string]$Target) { Get-Content -Raw -LiteralPath (Join-Path $T
 function Same([string]$Path, [byte[]]$Bytes) { (Test-Path -LiteralPath $Path) -and ((Sha ([IO.File]::ReadAllBytes($Path))) -eq (Sha $Bytes)) }
 function Own([string]$Target) { Join-Path $Target "models\$Cp" }
 function OwnFiles([string]$Target) { @(Get-ChildItem -LiteralPath (Own $Target) -File -Force -ErrorAction SilentlyContinue) }
-function Start-Arguments([string]$Target) { Invoke-Script (Join-Path $Target 'start-nibbler.ps1') @('-PrintOnly') }
+function Start-Arguments([string]$Target) { Invoke-Script (Join-Path $Target 'start-hyperpan.ps1') @('-PrintOnly') }
 $stamp = (Get-Item -LiteralPath (Join-Path $Mine 'model-00001-of-00001.safetensors')).LastWriteTimeUtc.Ticks
 
 # ---- A: a first install with the checkpoint in a folder of the user's own --------------------------------------------
@@ -127,8 +127,8 @@ $entry = $cache."$Cp/model-00001-of-00001.safetensors"
 Expect ([bool]$entry -and [string]$entry.mtime -eq [string]$stamp) 'the checked-files cache holds the folder''s shard under its usual key'
 Expect (Has $r.Text ("The checkpoint is read from {0}" -f $Mine)) 'the last lines say where the checkpoint is read from'
 $s = Start-Arguments $A
-Expect ($s.Code -eq 0 -and (Has $s.Text ("--model-dir '{0}'" -f $Mine)) -and (Has $s.Text ("--models '{0}'" -f (Join-Path $A 'models')))) 'start-nibbler.ps1 starts the server with --model-dir and --models'
-$s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-Fake')
+Expect ($s.Code -eq 0 -and (Has $s.Text ("--model-dir '{0}'" -f $Mine)) -and (Has $s.Text ("--models '{0}'" -f (Join-Path $A 'models')))) 'start-hyperpan.ps1 starts the server with --model-dir and --models'
+$s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-Fake')
 Expect ($s.Code -eq 0 -and (Has $s.Text '--fake') -and (Has $s.Text ("--model-dir '{0}'" -f $Mine))) 'the fake engine (tests) reads its tokenizer from the model folder too'
 # the many-agents keys (docs/linux.md "Many agents, long contexts") become their options; then settings.json as it was
 $sf = Join-Path $A 'settings.json'
@@ -140,7 +140,7 @@ $j | Add-Member -NotePropertyName promptSliceMs -NotePropertyValue 600 -Force
 [IO.File]::WriteAllText($sf, ($j | ConvertTo-Json -Depth 5))
 $s = Start-Arguments $A
 Expect ($s.Code -eq 0 -and (Has $s.Text '--snap-stride 32768 --prompt-slice-ms 600') -and (Has $s.Text '--snapshots 96')) "snapStride, promptSliceMs and snapshots from settings.json: $($s.Text)"
-$s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-PromptSliceMs', '150')
+$s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-PromptSliceMs', '150')
 Expect ($s.Code -eq 0 -and (Has $s.Text '--prompt-slice-ms 150') -and -not (Has $s.Text '--prompt-slice-ms 600')) '-PromptSliceMs wins over settings.json'
 # the options on by default since 2026-12-20: absent says nothing (the server's default), false / 0 turn them off
 [IO.File]::WriteAllText($sf, $before)
@@ -157,7 +157,7 @@ foreach ($k in 'promptR16', 'promptHc2', 'promptGdnc', 'promptK4x2', 'promptA16'
 $s = Start-Arguments $A
 Expect ($s.Code -eq 0 -and (Has $s.Text '--copy-wide 0 --snap-stride 0 --no-qsa-key16')) "false and 0 in settings.json turn them off: $($s.Text)"
 Expect ($s.Code -eq 0 -and -not ($s.Text -match '--(no-)?prompt-(r16|hc2|gdnc|k4x2|a16)')) "promptR16 .. promptA16 false pass nothing: $($s.Text)"
-$s = Invoke-Script (Join-Path $A 'start-nibbler.ps1') @('-PrintOnly', '-QsaKey16', '-CopyWide', '128')
+$s = Invoke-Script (Join-Path $A 'start-hyperpan.ps1') @('-PrintOnly', '-QsaKey16', '-CopyWide', '128')
 Expect ($s.Code -eq 0 -and (Has $s.Text '--qsa-key16') -and (Has $s.Text '--copy-wide 128') -and -not (Has $s.Text '--no-qsa-key16')) "the command line wins over settings.json: $($s.Text)"
 [IO.File]::WriteAllText($sf, $before)
 
@@ -242,9 +242,9 @@ $Down = Join-Path $Work 'downloads\qwen'
 # an empty .part per file, as a download that had only begun leaves one: the installer then goes on with curl.exe
 # (its other way, BITS, wants a server that answers ranges); they also show that a .part is no foreign file
 foreach ($n in 'config.json', 'tiktoken.model', 'model-00001-of-00001.safetensors') { Put (Join-Path $Down "$n.part") (New-Object byte[] 0) }
-$env:NIBBLER_HF_BASE = "http://127.0.0.1:$port"
+$env:HYPERPAN_HF_BASE = "http://127.0.0.1:$port"
 try { $r = Install $F @('-ModelDir', $Down, '-Source', $Earlier) }
-finally { $env:NIBBLER_HF_BASE = $null; $listener.Stop(); $server.Dispose() }
+finally { $env:HYPERPAN_HF_BASE = $null; $listener.Stop(); $server.Dispose() }
 Expect ($r.Code -eq 0) 'the installer ends with 0'
 Expect ((Same (Join-Path $Down 'model-00001-of-00001.safetensors') $data.nvShard) -and (Same (Join-Path $Down 'config.json') $data.nvConfig) -and
         (Same (Join-Path $Down 'tiktoken.model') $data.tokenizer)) 'the checkpoint''s files were fetched into the model folder'
@@ -283,7 +283,7 @@ Rename-Item -LiteralPath $Gone -NewName 'gone-away'
 $r = Install $G
 Expect ($r.Code -eq 1 -and (Has $r.Text 'was not found; nothing was changed') -and (Has $r.Text '-NoModelDir')) 'the installer stops and says how to go on'
 $s = Start-Arguments $G
-Expect ($s.Code -eq 1 -and (Has $s.Text "The model folder $Gone was not found")) 'start-nibbler.ps1 says so instead of starting a server without a model'
+Expect ($s.Code -eq 1 -and (Has $s.Text "The model folder $Gone was not found")) 'start-hyperpan.ps1 says so instead of starting a server without a model'
 Rename-Item -LiteralPath (Join-Path $Work 'gone-away') -NewName 'gone'
 
 # ---- I: back to the install folder -----------------------------------------------------------------------------------
@@ -294,7 +294,7 @@ Expect ((OwnFiles $A).Count -eq 3 -and (Same (Join-Path (Own $A) 'model-00001-of
 Expect (-not (Has $r.Text 'download')) 'nothing is downloaded'
 Expect ((Same (Join-Path $Mine 'model-00001-of-00001.safetensors') $data.nvShard) -and (Test-Path -LiteralPath (Join-Path $Mine 'README.md'))) 'the folder keeps its files'
 $s = Start-Arguments $A
-Expect ($s.Code -eq 0 -and -not (Has $s.Text '--model-dir')) 'start-nibbler.ps1 starts the server without --model-dir'
+Expect ($s.Code -eq 0 -and -not (Has $s.Text '--model-dir')) 'start-hyperpan.ps1 starts the server without --model-dir'
 
 # ---- I2: RadixArk's checkpoint in the install folder, from an earlier version ---------------------------------------
 Write-Host 'I2: an installation with RadixArk''s checkpoint'
@@ -320,10 +320,10 @@ Put (Join-Path (Own $A) 'model-00002-of-00011.safetensors.part') $data.rxShard2
 $r = Invoke-Script (Join-Path $A 'uninstall.ps1') @('-Target', $A, '-Unattended', '-RemoveModels')
 Expect ($r.Code -eq 0 -and (OwnFiles $A).Count -eq 0) 'with the checkpoint in the install folder, every checkpoint file goes (RadixArk''s leftovers too)'
 
-# ---- K: where start-nibbler.ps1 waits for the server, and the address it names for other machines ------------------
+# ---- K: where start-hyperpan.ps1 waits for the server, and the address it names for other machines ------------------
 # Its two pieces taken from the script itself (starting a server window is more than this test does)
-Write-Host 'K: start-nibbler.ps1, the listen address'
-$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'tools\start-nibbler.ps1'), [ref]$null, [ref]$null)
+Write-Host 'K: start-hyperpan.ps1, the listen address'
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'tools\start-hyperpan.ps1'), [ref]$null, [ref]$null)
 $pollAst = $ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$pollHost' }, $true)
 $lanAst = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-LanAddress' }, $true)
 Expect ($null -ne $pollAst -and $null -ne $lanAst) 'the script has both ($pollHost, Get-LanAddress)'
@@ -336,11 +336,11 @@ $parsed = $null
 Expect ($lan -eq '' -or ([Net.IPAddress]::TryParse($lan, [ref]$parsed) -and $parsed.AddressFamily -eq 'InterNetwork' -and -not $lan.StartsWith('127.'))) "the address for other machines is an IPv4 address and not the loopback ('$lan')"
 
 # ---- L: the listen address in the other scripts --------------------------------------------------------------------
-# install.ps1 (its last lines and the Dashboard shortcut), stop-nibbler.ps1 and uninstall.ps1 (the busy check) name the
-# server as start-nibbler.ps1 waits for it: the listen address when it is a specific one, else 127.0.0.1
-Write-Host 'L: the listen address in install.ps1, stop-nibbler.ps1 and uninstall.ps1'
+# install.ps1 (its last lines and the Dashboard shortcut), stop-hyperpan.ps1 and uninstall.ps1 (the busy check) name the
+# server as start-hyperpan.ps1 waits for it: the listen address when it is a specific one, else 127.0.0.1
+Write-Host 'L: the listen address in install.ps1, stop-hyperpan.ps1 and uninstall.ps1'
 $cases = @('', '0.0.0.0', '::', 'localhost', '127.0.0.1', '127.0.0.2', '192.0.2.7', '2001:db8::7', '::1')
-foreach ($f in 'installer\install.ps1', 'tools\stop-nibbler.ps1', 'installer\uninstall.ps1') {
+foreach ($f in 'installer\install.ps1', 'tools\stop-hyperpan.ps1', 'installer\uninstall.ps1') {
     $fAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo $f), [ref]$null, [ref]$null)
     $urlAst = $fAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-UrlHost' }, $true)
     $same = $null -ne $urlAst
@@ -348,7 +348,7 @@ foreach ($f in 'installer\install.ps1', 'tools\stop-nibbler.ps1', 'installer\uni
         . ([scriptblock]::Create($urlAst.Extent.Text))
         foreach ($c in $cases) { if ((Get-UrlHost $c) -ne (Get-PollHost $c)) { $same = $false } }
     }
-    Expect $same "$f has Get-UrlHost, with start-nibbler.ps1's rule for every case"
+    Expect $same "$f has Get-UrlHost, with start-hyperpan.ps1's rule for every case"
 }
 function Set-Setting([string]$Target, [hashtable]$Values) {
     $j = Settings $Target
@@ -362,7 +362,7 @@ Set-Setting $G @{ listen = '0.0.0.0'; apiKey = 'k' }
 $r = Install $G
 Expect ($r.Code -eq 0 -and (Has $r.Text 'Dashboard: http://127.0.0.1:8085/') -and -not (Has $r.Text 'No API key is set')) '0.0.0.0 with a key: 127.0.0.1, no reminder'
 
-# A server on 127.0.0.2 (for a LAN address) with an API key: Windows PowerShell as bin\nibbler.exe runs a stand-in that
+# A server on 127.0.0.2 (for a LAN address) with an API key: Windows PowerShell as bin\hyperpan.exe runs a stand-in that
 # answers /health, and /slots only with the key; busy while the file "busy" is there
 $srv = Join-Path $Work 'stand-in.ps1'
 [IO.File]::WriteAllText($srv, @'
@@ -389,23 +389,23 @@ while ($true) {
 $probe = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
 $probe.Start(); $sport = $probe.LocalEndpoint.Port; $probe.Stop()
 Set-Setting $G @{ listen = '127.0.0.2'; apiKey = 'k'; port = $sport }
-Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Destination (Join-Path $G 'bin\nibbler.exe') -Force
+Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Destination (Join-Path $G 'bin\hyperpan.exe') -Force
 $busyFile = Join-Path $Work 'busy'
 New-Item -ItemType File -Force -Path $busyFile | Out-Null
-$fake = Start-Process (Join-Path $G 'bin\nibbler.exe') -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$srv`"", '127.0.0.2', $sport, "`"$busyFile`"", 'k' -WindowStyle Hidden -PassThru
+$fake = Start-Process (Join-Path $G 'bin\hyperpan.exe') -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$srv`"", '127.0.0.2', $sport, "`"$busyFile`"", 'k' -WindowStyle Hidden -PassThru
 try {
     $up = $false
     for ($i = 0; $i -lt 50 -and -not $up; $i++) {
         try { $up = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.2:$sport/health").StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 200 }
     }
     Expect $up 'the stand-in server answers on 127.0.0.2'
-    $r = Invoke-Script (Join-Path $G 'stop-nibbler.ps1') @()
-    Expect ($r.Code -eq 1 -and (Has $r.Text 'working on 1 request(s)') -and (Has $r.Text 'slot 0: decode, 12 tokens written') -and -not $fake.HasExited) 'stop-nibbler.ps1 asks /slots on 127.0.0.2 with the key and leaves the busy server'
+    $r = Invoke-Script (Join-Path $G 'stop-hyperpan.ps1') @()
+    Expect ($r.Code -eq 1 -and (Has $r.Text 'working on 1 request(s)') -and (Has $r.Text 'slot 0: decode, 12 tokens written') -and -not $fake.HasExited) 'stop-hyperpan.ps1 asks /slots on 127.0.0.2 with the key and leaves the busy server'
     $r = Invoke-Script (Join-Path $G 'uninstall.ps1') @('-Target', $G, '-Unattended')
-    Expect ($r.Code -eq 1 -and (Has $r.Text 'Nothing was removed') -and -not $fake.HasExited -and (Test-Path -LiteralPath (Join-Path $G 'bin\nibbler.exe'))) 'so does uninstall.ps1: nothing is removed'
+    Expect ($r.Code -eq 1 -and (Has $r.Text 'Nothing was removed') -and -not $fake.HasExited -and (Test-Path -LiteralPath (Join-Path $G 'bin\hyperpan.exe'))) 'so does uninstall.ps1: nothing is removed'
     Remove-Item -LiteralPath $busyFile
-    $r = Invoke-Script (Join-Path $G 'stop-nibbler.ps1') @()
-    Expect ($r.Code -eq 0 -and (Has $r.Text 'Nibbler stopped') -and $fake.WaitForExit(5000)) 'idle, stop-nibbler.ps1 stops it'
+    $r = Invoke-Script (Join-Path $G 'stop-hyperpan.ps1') @()
+    Expect ($r.Code -eq 0 -and (Has $r.Text 'Hyperpan stopped') -and $fake.WaitForExit(5000)) 'idle, stop-hyperpan.ps1 stops it'
 } finally {
     if (-not $fake.HasExited) { Stop-Process -Id $fake.Id -Force -ErrorAction SilentlyContinue; [void]$fake.WaitForExit(5000) }
 }

@@ -146,7 +146,7 @@ ReadQueue::Done ReadQueue::State::read(uint32_t tag, Bounce& staging) {
 }
 
 void ReadQueue::State::run() {
-    sys::name_thread("nibbler-read");
+    sys::name_thread("hyperpan-read");
     gpu::unpin_helper_thread();   // started by the launch thread: not on its one core (gpu.h)
     Bounce staging;
     std::unique_lock lock(mutex);

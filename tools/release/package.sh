@@ -1,6 +1,6 @@
 #!/bin/bash
-# package.sh - makes the Linux release for the DGX Spark: a staging folder and Nibbler-<version>-linux-arm64.tar.gz
-# with bin/nibbler from a build, the installer (install.sh, uninstall.sh, models.json), the start and stop scripts,
+# package.sh - makes the Linux release for the DGX Spark: a staging folder and Hyperpan-<version>-linux-arm64.tar.gz
+# with bin/hyperpan from a build, the installer (install.sh, uninstall.sh, models.json), the start and stop scripts,
 # spark-check.py (the first-run check, docs/linux-spark-tests.md),
 # the licenses, INSTALL.txt, package.json and SHA256SUMS. It refuses a program that needs a shared library which is
 # neither the base system's nor the GPU driver's (readelf, ldd), runs it once with --fake (no GPU) and stops it with
@@ -10,7 +10,7 @@
 #                                                <build root>/release
 #   tools/release/package.sh --build srve --version 0.4.15 --out ~/release
 #   --tokenizer-dir <folder>   the checkpoint folder for the smoke test (the fake engine reads tiktoken.model);
-#                              default: NIBBLER_MODEL_DIR, else NIBBLER_MODELS/qwen4-nvfp4
+#                              default: HYPERPAN_MODEL_DIR, else HYPERPAN_MODELS/qwen4-nvfp4
 #   --smoke-port 8089          the smoke test's port;  --no-smoke: no smoke test;  --no-tar: stage only
 #   --allow-private-exe        package a development build anyway (only for tests: it names this machine's folders)
 set -euo pipefail
@@ -37,23 +37,23 @@ say() { printf '%s\n' "$*"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 # Where build.sh puts its builds (its own rule)
-if [ -n "${NIBBLER_BUILD_ROOT:-}" ]; then
-    build_root=$NIBBLER_BUILD_ROOT
+if [ -n "${HYPERPAN_BUILD_ROOT:-}" ]; then
+    build_root=$HYPERPAN_BUILD_ROOT
 elif [[ $root == /mnt/[a-z]/* ]]; then
-    build_root=$HOME/nibbler-build/$(basename "$root")
+    build_root=$HOME/hyperpan-build/$(basename "$root")
 else
     build_root=$root/build
 fi
 if [ -d "$build" ]; then bd=$(cd "$build" && pwd); else bd=$build_root/$build; fi
-exe=$bd/bin/nibbler
-[ -f "$exe" ] || fail "No nibbler in $bd/bin. Build it first: tools/release/build-release.sh"
+exe=$bd/bin/hyperpan
+[ -f "$exe" ] || fail "No hyperpan in $bd/bin. Build it first: tools/release/build-release.sh"
 # The version is the server's kVersion (src/server/server.h), so the two cannot differ
 if [ -z "$version" ]; then
     version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/src/server/server.h" | head -n 1)
 fi
 [ -n "$version" ] || fail 'No version: src/server/server.h has no kVersion (--version).'
 out=${out:-$build_root/release}
-name=Nibbler-$version-linux-arm64
+name=Hyperpan-$version-linux-arm64
 stage=$out/$name
 archive=$stage.tar.gz
 say "Packaging $exe as $name"
@@ -129,11 +129,11 @@ scan() { python3 -I -c "$SCAN" "$1" "$2" "$allowed" "${words[@]}"; }
 # ---- The staging folder ---------------------------------------------------------------------------------------------
 rm -rf -- "$stage" "$archive"
 mkdir -p -- "$stage/bin"
-cp -- "$exe" "$stage/bin/nibbler"
-chmod 755 "$stage/bin/nibbler"
+cp -- "$exe" "$stage/bin/hyperpan"
+chmod 755 "$stage/bin/hyperpan"
 # repository path -> mode; every one goes to the top of the package under its own name. Plain ASCII with LF line ends.
-payload=(installer/linux/install.sh:755 installer/linux/uninstall.sh:755 installer/linux/start-nibbler.sh:755
-         installer/linux/stop-nibbler.sh:755 installer/linux/spark-check.py:755 installer/linux/INSTALL.txt:644
+payload=(installer/linux/install.sh:755 installer/linux/uninstall.sh:755 installer/linux/start-hyperpan.sh:755
+         installer/linux/stop-hyperpan.sh:755 installer/linux/spark-check.py:755 installer/linux/INSTALL.txt:644
          installer/models.json:644
          installer/THIRD-PARTY-NOTICES.md:644 LICENSE:644)
 for entry in "${payload[@]}"; do
@@ -154,28 +154,28 @@ if grep -q '"source"[[:space:]]*:[[:space:]]*"bundled"' "$root/installer/models.
 fi
 
 # ---- The program's shared libraries ---------------------------------------------------------------------------------
-# What nibbler names itself (readelf -d, NEEDED) must be one of:
+# What hyperpan names itself (readelf -d, NEEDED) must be one of:
 # - glibc's own libraries and the loader: the base system;
 # - libcurl.so.4: the system's (install.sh checks that it and what it pulls in are there);
 # - libcuda.so.1: the NVIDIA driver's (install.sh checks for the driver).
-# Anything else stops the package: nibbler would not start on another machine. The C++ runtime and CUDA's own runtime
+# Anything else stops the package: hyperpan would not start on another machine. The C++ runtime and CUDA's own runtime
 # are linked in (the root CMakeLists.txt), so libstdc++ or a libcudart here means a build that is not a release's.
 allowed_libs='^(libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libresolv\.so\.2|libutil\.so\.1|ld-linux-aarch64\.so\.1|libcurl\.so\.4|libcuda\.so\.1)$'
-command -v readelf > /dev/null 2>&1 || fail 'readelf not found (binutils): the libraries nibbler needs cannot be checked.'
+command -v readelf > /dev/null 2>&1 || fail 'readelf not found (binutils): the libraries hyperpan needs cannot be checked.'
 readelf -h "$exe" 2> /dev/null | grep -q 'Machine:.*AArch64' || fail "$exe is not a program for aarch64."
 needed=$(readelf -d "$exe" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
-say "  nibbler needs: $(echo $needed | sed 's/ /, /g')"
+say "  hyperpan needs: $(echo $needed | sed 's/ /, /g')"
 lacking=$(printf '%s\n' "$needed" | grep -Ev "$allowed_libs" || true)
 if [ -n "$lacking" ]; then
-    fail "  nibbler needs shared libraries that are neither the base system's nor the GPU driver's: $(echo $lacking | sed 's/ /, /g'). Build it with tools/release/build-release.sh."
+    fail "  hyperpan needs shared libraries that are neither the base system's nor the GPU driver's: $(echo $lacking | sed 's/ /, /g'). Build it with tools/release/build-release.sh."
 fi
 if readelf -d "$exe" | grep -Eq '\((RPATH|RUNPATH)\)'; then
-    fail '  nibbler has a library search path of its own (RPATH/RUNPATH): it names a folder of the build machine.'
+    fail '  hyperpan has a library search path of its own (RPATH/RUNPATH): it names a folder of the build machine.'
 fi
 if ldd "$exe" 2>&1 | grep -q 'not found'; then
-    fail "  a library nibbler needs is not on this machine: $(ldd "$exe" 2>&1 | grep 'not found' | tr -s ' \t\n' ' ')"
+    fail "  a library hyperpan needs is not on this machine: $(ldd "$exe" 2>&1 | grep 'not found' | tr -s ' \t\n' ' ')"
 fi
-# The newest glibc a symbol of nibbler asks for: install.sh checks the machine has it (package.json's glibc)
+# The newest glibc a symbol of hyperpan asks for: install.sh checks the machine has it (package.json's glibc)
 glibc=$(readelf -V "$exe" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n 1)
 say "  needs glibc $glibc or newer"
 # The CUDA version it was built with, from the toolkit the build used: install.sh checks the driver knows it
@@ -190,12 +190,12 @@ found=$(scan bin "$exe")
 count=${found%%$'\n'*}
 if [ "$count" != 0 ]; then
     # A development build has this machine's folders and the source paths of -lineinfo in it; a release build
-    # (tools/release/build-release.sh, NIBBLER_RELEASE) has neither.
-    message="nibbler holds $count private strings (development folders, source paths), e.g. $(printf '%s\n' "$found" | sed -n 2p). Build it with tools/release/build-release.sh."
+    # (tools/release/build-release.sh, HYPERPAN_RELEASE) has neither.
+    message="hyperpan holds $count private strings (development folders, source paths), e.g. $(printf '%s\n' "$found" | sed -n 2p). Build it with tools/release/build-release.sh."
     if [ "$allow_private" = 0 ]; then fail "  $message"; fi
     say "  WARNING: $message"
 else
-    say '  no private strings in nibbler'
+    say '  no private strings in hyperpan'
 fi
 
 # ---- package.json: what install.sh reads ----------------------------------------------------------------------------
@@ -213,13 +213,13 @@ fi
 [ -n "$commit" ] || say '  note: git gives no commit for this tree; package.json says none'
 cat > "$stage/package.json" <<EOF
 {
-  "name": "Nibbler",
+  "name": "Hyperpan",
   "version": "$version",
   "commit": "$commit",
   "build": "$(basename "$bd")",
   "glibc": "$glibc",
   "cuda": "$cuda",
-  "bin": ["nibbler"]
+  "bin": ["hyperpan"]
 }
 EOF
 chmod 644 "$stage/package.json"
@@ -227,15 +227,15 @@ chmod 644 "$stage/package.json"
 # ---- Smoke test: the packaged program with the fake engine (no GPU), /health, then its own way to stop ---------------
 if [ "$smoke" = 1 ]; then
     if [ -z "$tokenizer_dir" ]; then
-        if [ -n "${NIBBLER_MODEL_DIR:-}" ]; then tokenizer_dir=$NIBBLER_MODEL_DIR
-        elif [ -n "${NIBBLER_MODELS:-}" ]; then tokenizer_dir=$NIBBLER_MODELS/qwen4-nvfp4; fi
+        if [ -n "${HYPERPAN_MODEL_DIR:-}" ]; then tokenizer_dir=$HYPERPAN_MODEL_DIR
+        elif [ -n "${HYPERPAN_MODELS:-}" ]; then tokenizer_dir=$HYPERPAN_MODELS/qwen4-nvfp4; fi
     fi
     if [ -z "$tokenizer_dir" ] || [ ! -f "$tokenizer_dir/tiktoken.model" ]; then
-        fail "Smoke test: no tiktoken.model in '${tokenizer_dir}' (--tokenizer-dir, NIBBLER_MODEL_DIR, or --no-smoke)."
+        fail "Smoke test: no tiktoken.model in '${tokenizer_dir}' (--tokenizer-dir, HYPERPAN_MODEL_DIR, or --no-smoke)."
     fi
     if curl -s -m 2 -o /dev/null "http://127.0.0.1:$smoke_port/health"; then fail "Smoke test: port $smoke_port is in use (--smoke-port)."; fi
     log=$(mktemp)
-    "$stage/bin/nibbler" --fake --port "$smoke_port" --model-dir "$tokenizer_dir" > "$log" 2>&1 &
+    "$stage/bin/hyperpan" --fake --port "$smoke_port" --model-dir "$tokenizer_dir" > "$log" 2>&1 &
     pid=$!
     ok=0 t0=$SECONDS
     while [ $((SECONDS - t0)) -lt 10 ] && kill -0 "$pid" 2> /dev/null; do
@@ -246,9 +246,9 @@ if [ "$smoke" = 1 ]; then
         kill -KILL "$pid" 2> /dev/null || true
         tail -n 10 "$log" | sed 's/^/    /'
         rm -f -- "$log"
-        fail 'Smoke test: nibbler --fake did not answer /health within 10 s.'
+        fail 'Smoke test: hyperpan --fake did not answer /health within 10 s.'
     fi
-    # SIGTERM is how stop-nibbler.sh and the service stop it: it must end by itself, with exit code 0
+    # SIGTERM is how stop-hyperpan.sh and the service stop it: it must end by itself, with exit code 0
     kill -TERM "$pid"
     code=0
     ( sleep 10; kill -KILL "$pid" 2> /dev/null ) &
@@ -256,8 +256,8 @@ if [ "$smoke" = 1 ]; then
     wait "$pid" || code=$?
     kill "$killer" 2> /dev/null || true
     rm -f -- "$log"
-    if [ "$code" != 0 ]; then fail "Smoke test: nibbler did not stop cleanly on SIGTERM (exit code $code)."; fi
-    say "  smoke test: nibbler --fake answered /health after $((SECONDS - t0)) s and stopped on SIGTERM with exit code 0"
+    if [ "$code" != 0 ]; then fail "Smoke test: hyperpan did not stop cleanly on SIGTERM (exit code $code)."; fi
+    say "  smoke test: hyperpan --fake answered /health after $((SECONDS - t0)) s and stopped on SIGTERM with exit code 0"
 fi
 
 # ---- No private strings in the text files ---------------------------------------------------------------------------

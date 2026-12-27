@@ -17,7 +17,7 @@ add_executable(schema_tests
 target_link_libraries(schema_tests PRIVATE fp4_grammar)
 target_compile_definitions(schema_tests PRIVATE FP4_REPO_DIR="${CMAKE_SOURCE_DIR}")
 # toolgrammar_tests: the tool-call grammar against the reply parser (src/chat): random and hostile calls read back
-# exactly, whole answers of min..max calls. Needs the tokenizer: the model folder as argument or NIBBLER_MODEL_DIR.
+# exactly, whole answers of min..max calls. Needs the tokenizer: the model folder as argument or HYPERPAN_MODEL_DIR.
 add_executable(toolgrammar_tests
     toolgrammar_tests.cpp
     tool_set.h

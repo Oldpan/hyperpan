@@ -1,6 +1,6 @@
-# Prose writing speed: six non-code tasks sent to an OpenAI-compatible server the way the Nibbler App's benchmark
+# Prose writing speed: six non-code tasks sent to an OpenAI-compatible server the way the Hyperpan App's benchmark
 # sends its coding tasks (same body, thinking off, one at a time); speeds from the server's own timings. Used for the
-# 2026-12-17 prose comparison with Basalt and llama.cpp (BENCHMARKS.md). Takes about 25 s on Nibbler.
+# 2026-12-17 prose comparison with Basalt and llama.cpp (BENCHMARKS.md). Takes about 25 s on Hyperpan.
 #   python -I tools\prosebench.py [port, default 8085] [out.json: every answer in full, its speed and drafts taken]
 import json, sys, time, urllib.request
 

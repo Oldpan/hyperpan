@@ -55,7 +55,7 @@ __device__ __forceinline__ uint32_t pack_bf16(float lo, float hi) {
 
 // Weight stream: 16 bytes read once, kept out of L1 so the activations stay there (lab/stream "Loads").
 __device__ __forceinline__ uint4 ldw(const void* p) {
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
     if (FP4_PROBE(::fp4::gpu::probe::kNoLoad)) {   // no memory access; values vary with the address (no ties)
         const uint32_t h = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p) >> 4) * 0x9E3779B1u;
         return make_uint4(h & 0x3F3F3F3Fu, (h ^ 0x2a13350bu) & 0x3F3F3F3Fu, (h * 3u) & 0x3F3F3F3Fu, (h ^ 0x21093a15u) & 0x3F3F3F3Fu);

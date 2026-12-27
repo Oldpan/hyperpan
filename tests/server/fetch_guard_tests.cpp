@@ -1,4 +1,4 @@
-// fetch_guard_tests.cpp - the addresses picture URLs may lead to (src/server/fetch_guard.h); the same file in Nibbler
+// fetch_guard_tests.cpp - the addresses picture URLs may lead to (src/server/fetch_guard.h); the same file in Hyperpan
 // and its Mistral 5 Nano fork. Units: the classifier on IPv4 and IPv6 in their written forms (mapped, translated,
 // compatible, NAT64, 6to4, Teredo and the registries' other ranges), this machine's networks (interface addresses,
 // on-link prefixes and routes, the /64 of an IPv6 address; the system's list, one given in its place, and none at
@@ -14,7 +14,7 @@
 // proxy: unresolved and slow names refused, plain http held to the checked address (request line) with the name in
 // the Host line, https held by its CONNECT target on Linux (by name on Windows, as WinHTTP sends it) with the name as
 // SNI; https direct held to its checked address with the name as SNI; a certificate whose issuer, OCSP and CRL URLs
-// lead to 127.0.0.1 (aia_tls_server.py, run with python, or NIBBLER_PYTHON) fetches nothing from there; refusals of a
+// lead to 127.0.0.1 (aia_tls_server.py, run with python, or HYPERPAN_PYTHON) fetches nothing from there; refusals of a
 // lookup that did not answer, or found too many waiting, are not kept as the URL's answer; without a network list
 // nothing counts as public. Linux also: the proxy from the environment, a direct hop that redirects to a proxied
 // one, and SOCKS 4, 5 and 5h targets. Nothing reaches the internet: every name is the test's own and every connection
@@ -774,7 +774,7 @@ struct TlsHelper {
         return t;
     }
     explicit TlsHelper(uint16_t logger_port) {
-        const char* py = std::getenv("NIBBLER_PYTHON");
+        const char* py = std::getenv("HYPERPAN_PYTHON");
         const std::string cmd = "\"" + std::string(py && *py ? py : kWindows ? "python" : "python3") + "\" -I \"" FP4_REPO_DIR
                                 "/tests/server/aia_tls_server.py\" 127.0.0.2 " + std::to_string(logger_port) + " aia.test 2>&1";
 #ifdef _WIN32

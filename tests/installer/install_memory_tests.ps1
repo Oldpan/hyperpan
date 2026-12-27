@@ -26,7 +26,7 @@ Expect (@($bytes | Where-Object { $_ -gt 127 }).Count -eq 0) 'plain ASCII (Windo
 
 # The functions and values the memory check uses, defined here from their source text
 $names = 'GB', 'Initialize-Native', 'Get-SystemMemory', 'Get-ShareAdvice', 'Get-ShareAdviceText', 'Get-MemoryVerdict',
-         'Get-PlanArguments', 'Invoke-NibblerPlan', 'ConvertFrom-Plan', 'Get-PlanVerdict'
+         'Get-PlanArguments', 'Invoke-HyperpanPlan', 'ConvertFrom-Plan', 'Get-PlanVerdict'
 $defs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($name in $names) {
     $d = @($defs | Where-Object { $_.Name -eq $name }) | Select-Object -First 1
@@ -92,7 +92,7 @@ $r = Test-Machine (Machine 24 102 90 76)
 Expect (-not $r.Verdict.Warn -and (Has $r.Text 'larger memory share')) '24 GB share: no warning here, the advice says larger'
 
 # ---- The server's own answer: --plan's JSON -------------------------------------------------------------------------
-# nibbler.exe --plan on this machine (2026-12-18, 64 GB share, the server's defaults: 512K context, 64 snapshots)
+# hyperpan.exe --plan on this machine (2026-12-18, 64 GB share, the server's defaults: 512K context, 64 snapshots)
 $plan64 = '{"format":1,"ok":true,"error":"","system":{"gpuShare":68704796672,"gpuShareUsed":1674891264,"sharedGpuMemory":49905668096,' +
           '"sharedGpuMemoryUsed":112623616,"ramTotal":67085537280,"ramFree":52134588416,"ramInstalled":137438953472},"need":{"device":45043726950.4,' +
           '"deviceWeights":23289275392.0,"deviceEngine":20036464640.0,"deviceVision":1717986918.4,"pinned":26930774016.0,"pinnedTables":21751857152.0,' +
@@ -107,7 +107,7 @@ $adv = Get-ShareAdvice $c.Mem ([double]$p.need.device - ([double]$p.plan.kvGib -
 Expect ($adv.MaxGB -eq [int]$p.advice.maxShareGb -and $adv.MinGB -eq [int]$p.advice.minShareGb) ("same range as the server: {0}-{1} GB (server {2}-{3})" -f $adv.MinGB, $adv.MaxGB, $p.advice.minShareGb, $p.advice.maxShareGb)
 Expect ((Get-ShareAdviceText $c.Mem $adv) -eq '') 'no advice, as the server'
 $v = Get-PlanVerdict $p
-Write-Host "        [ok]   nibbler.exe --plan: $($v.Value)" -ForegroundColor Green
+Write-Host "        [ok]   hyperpan.exe --plan: $($v.Value)" -ForegroundColor Green
 Expect (-not $v.Warn -and (Has $v.Value 'a GPU share of 32-86 GB fits') -and (Has $v.Value 'conversation cache')) 'verdict: fits, with the range and what the server takes'
 
 Write-Host '--plan of the 96 GB machine (as the server refuses it)'
@@ -160,20 +160,20 @@ $s['w4'] = $true
 $a = Get-PlanArguments $s 'C:\m'
 Expect ($a -eq '--plan --models "C:\m" --ctx 196608 --slots 8') "w4 true leaves it to the server: $a"
 
-# ---- Running --plan: cmd.exe stands in for nibbler.exe --------------------------------------------------------------
+# ---- Running --plan: cmd.exe stands in for hyperpan.exe --------------------------------------------------------------
 Write-Host 'the --plan runner'
 $cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("nibbler-plan-test-{0}.txt" -f [guid]::NewGuid().ToString('N'))
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("hyperpan-plan-test-{0}.txt" -f [guid]::NewGuid().ToString('N'))
 try {
-    [IO.File]::WriteAllText($tmp, "nibbler: a line before the JSON`r`n$plan64`r`n")
-    $r = Invoke-NibblerPlan $cmd ('/c type "{0}"' -f $tmp) 10
+    [IO.File]::WriteAllText($tmp, "hyperpan: a line before the JSON`r`n$plan64`r`n")
+    $r = Invoke-HyperpanPlan $cmd ('/c type "{0}"' -f $tmp) 10
     Expect ($r.Plan -and $r.Plan.advice.maxShareGb -eq 86 -and $r.Why -eq '') 'its JSON line is read past other output'
-    $r = Invoke-NibblerPlan $cmd '/c echo nibbler 0.4.2 - the Nibbler server& exit /b 2' 10
-    Expect (-not $r.Plan -and (Has $r.Why 'exit code 2') -and (Has $r.Why 'nibbler 0.4.2')) "an older nibbler.exe (usage, exit 2): no plan, why: $($r.Why)"
+    $r = Invoke-HyperpanPlan $cmd '/c echo hyperpan 0.4.2 - the Hyperpan server& exit /b 2' 10
+    Expect (-not $r.Plan -and (Has $r.Why 'exit code 2') -and (Has $r.Why 'hyperpan 0.4.2')) "an older hyperpan.exe (usage, exit 2): no plan, why: $($r.Why)"
     $t = [Diagnostics.Stopwatch]::StartNew()
-    $r = Invoke-NibblerPlan $cmd '/c ping -n 6 127.0.0.1 >nul' 1
+    $r = Invoke-HyperpanPlan $cmd '/c ping -n 6 127.0.0.1 >nul' 1
     Expect (-not $r.Plan -and (Has $r.Why 'no answer in 1 s') -and $t.Elapsed.TotalSeconds -lt 4) ("no answer: given up after {0:N1} s" -f $t.Elapsed.TotalSeconds)
-    $r = Invoke-NibblerPlan (Join-Path ([IO.Path]::GetTempPath()) 'no-such-nibbler.exe') '--plan' 10
+    $r = Invoke-HyperpanPlan (Join-Path ([IO.Path]::GetTempPath()) 'no-such-hyperpan.exe') '--plan' 10
     Expect (-not $r.Plan -and $r.Why) "no such program: no plan, why: $($r.Why)"
 } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 
@@ -182,7 +182,7 @@ Write-Host 'this machine''s numbers (DXGI, GlobalMemoryStatusEx, the GPU adapter
 if (-not (Initialize-Native)) { Expect $false 'the native helper compiles (Add-Type)' }
 else {
     Expect $true 'the native helper compiles (Add-Type)'
-    $adapter = [NibblerSetup.Native]::AdapterMemory(0x10de)
+    $adapter = [HyperpanSetup.Native]::AdapterMemory(0x10de)
     if ([double]$adapter[0] -le 0) { Write-Host '        skipped: no NVIDIA adapter' }
     else {
         $installed = [double](Get-CimInstance Win32_PhysicalMemory | Measure-Object -Property Capacity -Sum).Sum
@@ -196,8 +196,8 @@ else {
         Expect ([Math]::Abs($m.RamTotal - [double]$os.TotalVisibleMemorySize * 1KB) -lt 1MB) 'GlobalMemoryStatusEx agrees with the fallback (Win32_OperatingSystem)'
         $adv = Get-ShareAdvice $m ($DeviceNeedGiB * 1GB) ($PinnedNeedGiB * 1GB)
         $v = Get-MemoryVerdict $m $adv (Get-ShareAdviceText $m $adv)
-        $running = @(Get-Process nibbler -ErrorAction SilentlyContinue).Count
-        Write-Host ("        {0} {1}{2}" -f $(if ($v.Warn) { '[warn]' } else { '[ok]  ' }), $v.Value, $(if ($running) { ' (a Nibbler runs: its memory counts as in use)' } else { '' }))
+        $running = @(Get-Process hyperpan -ErrorAction SilentlyContinue).Count
+        Write-Host ("        {0} {1}{2}" -f $(if ($v.Warn) { '[warn]' } else { '[ok]  ' }), $v.Value, $(if ($running) { ' (a Hyperpan runs: its memory counts as in use)' } else { '' }))
     }
 }
 

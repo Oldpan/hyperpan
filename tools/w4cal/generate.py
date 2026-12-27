@@ -2,13 +2,13 @@
 
 About 600 prompts made here from templates (seeded, deterministic): new code in 11 languages (C++, C#, JavaScript,
 TypeScript, Python, Rust, Go, Java, SQL, PowerShell, shell), code taken from the allowed sources (Python stdlib,
-Nibbler) to explain / port / test / review, think-then-code, explanations and other prose, German and Chinese, and
+Hyperpan) to explain / port / test / review, think-then-code, explanations and other prose, German and Chinese, and
 agent tasks: a system prompt, tool schemas defined here (three naming styles) and a workspace the tools act on (a
-Python stdlib package or Nibbler's repo, both read as text, or an empty folder); file tools are computed here on an
+Python stdlib package or Hyperpan's repo, both read as text, or an empty folder); file tools are computed here on an
 in-memory copy, commands are simulated. Agents run for up to --steps requests; one still calling tools then gets a
 user message asking for the answer (as a user who interrupts) and one more request.
 
-Sent to a Nibbler server that runs WITHOUT dense_w4 (so the old side file does not shape the text): OpenAI-style
+Sent to a Hyperpan server that runs WITHOUT dense_w4 (so the old side file does not shape the text): OpenAI-style
 /v1/chat/completions, --jobs conversations at once, thinking per prompt off / low / high (reasoning_effort), sampling
 the server's default or temperature 0.7, a seed per request. Each finished conversation is rendered by the server's
 /apply-template (the Qwen4 chat format the model reads: tool schemas in the system turn, <think>, tool calls, tool
@@ -840,7 +840,7 @@ class Sources:
     def __init__(self):
         self.lib = C.base_lib()
         self.py = C.stdlib_files(self.lib)
-        self.nib_code, self.nib_docs = C.nibbler_files()
+        self.nib_code, self.nib_docs = C.hyperpan_files()
         self._text = {}
 
     def stdlib(self, rel):
@@ -848,9 +848,9 @@ class Sources:
             self._text[('s', rel)] = C.read_stdlib(rel, self.lib).replace('\r\n', '\n')
         return self._text[('s', rel)]
 
-    def nibbler(self, rel):
+    def hyperpan(self, rel):
         if ('n', rel) not in self._text:
-            self._text[('n', rel)] = C.read_nibbler(rel)
+            self._text[('n', rel)] = C.read_hyperpan(rel)
         return self._text[('n', rel)]
 
 
@@ -897,7 +897,7 @@ def snippet(src_kind, srcs, rng):
             lang, label = 'Python', 'Lib/' + rel
         else:
             rel = rng.choice([r for r in srcs.nib_code if r.endswith(('.cpp', '.cu', '.h', '.cuh', '.py'))])
-            t = srcs.nibbler(rel)
+            t = srcs.hyperpan(rel)
             if rel.endswith('.py'):
                 defs = [d for d in py_defs(t) if 12 <= d[2] - d[1] + 1 <= 150]
                 lang = 'Python'
@@ -1001,7 +1001,7 @@ NIB_TASKS_ZH = [
     '总结 {md} 中 "{heading}" 这一节的内容。',
 ]
 NIB_TOOLS = [('loc_per_component', 'counts the lines of code per component folder under src/ and prints a sorted table'),
-             ('env_vars', 'lists every NIBBLER_ environment variable with the files that read it'),
+             ('env_vars', 'lists every HYPERPAN_ environment variable with the files that read it'),
              ('big_functions', 'prints the 20 longest functions in src/ by line count'),
              ('header_check', 'checks that every source file under src/ starts with a comment and lists those that do not'),
              ('todo_list', 'collects TODO and FIXME comments from the code with file and line'),
@@ -1080,27 +1080,27 @@ def make_agent_job(kind, srcs, rng, lang_ui):
         task = t.format(func=func, cls=cls, file=rel, file2=rel2, stem=rel.rsplit('/', 1)[-1][:-3].lstrip('_'),
                         lang=plang, ext=ext)
         ws_name = 'python-stdlib:' + name
-    elif kind == 'nibbler':
+    elif kind == 'hyperpan':
         fmap = None
-        root = 'C:\\src\\nibbler' if windows else '/work/nibbler'
+        root = 'C:\\src\\hyperpan' if windows else '/work/hyperpan'
         code = [r for r in srcs.nib_code if r.endswith(('.cpp', '.cu', '.h', '.cuh', '.py'))]
         for _ in range(20):
             rel = rng.choice(code)
-            defs = cpp_defs(srcs.nibbler(rel)) if not rel.endswith('.py') else [(d[0], d[1], d[2]) for d in py_defs(srcs.nibbler(rel))]
+            defs = cpp_defs(srcs.hyperpan(rel)) if not rel.endswith('.py') else [(d[0], d[1], d[2]) for d in py_defs(srcs.hyperpan(rel))]
             if defs:
                 break
         func = rng.choice(defs)[0] if defs else 'main'
-        envs = sorted({m for r in srcs.nib_code for m in re.findall(r'NIBBLER_[A-Z0-9_]+', srcs.nibbler(r))})
+        envs = sorted({m for r in srcs.nib_code for m in re.findall(r'HYPERPAN_[A-Z0-9_]+', srcs.hyperpan(r))})
         md = rng.choice(srcs.nib_docs)
-        heads = re.findall(r'^#{2,3} (.+)$', srcs.nibbler(md), re.M) or ['Overview']
+        heads = re.findall(r'^#{2,3} (.+)$', srcs.hyperpan(md), re.M) or ['Overview']
         tool, tooltask = rng.choice(NIB_TOOLS)
         tl = {'en': NIB_TASKS_EN, 'de': NIB_TASKS_DE, 'zh': NIB_TASKS_ZH}[lang_ui]
         t = rng.choice(tl)
         if 'CUDA kernels' in t:
             rel = rng.choice([r for r in code if r.endswith('.cu')])
-        task = t.format(func=func, file=rel, env=rng.choice(envs) if envs else 'NIBBLER_TRACE', md=md,
+        task = t.format(func=func, file=rel, env=rng.choice(envs) if envs else 'HYPERPAN_TRACE', md=md,
                         heading=rng.choice(heads).strip(), tool=tool, tooltask=tooltask, topic=rng.choice(NIB_TOPICS))
-        ws_name = 'nibbler'
+        ws_name = 'hyperpan'
     else:   # an empty project
         plang = rng.choice(list(NEW_LANGS))
         if lang_ui in ('de', 'zh'):
@@ -1172,7 +1172,7 @@ def build_jobs(srcs, counts, seed=SEED):
         add('code', msgs, tools_style=st)
         jobs[-1]['code_lang'] = L
     for _ in range(counts['snippet']):
-        lang_, label, code = snippet('stdlib' if rng.random() < 0.55 else 'nibbler', srcs, rng)
+        lang_, label, code = snippet('stdlib' if rng.random() < 0.55 else 'hyperpan', srcs, rng)
         t, kind = rng.choice(SNIPPET_TASKS)
         if kind == 'py' and lang_ != 'Python':
             t = 'Add doc comments to this code. Return the complete code.'
@@ -1203,7 +1203,7 @@ def build_jobs(srcs, counts, seed=SEED):
             add(cat, msgs, lang={'prose': 'en'}.get(cat, cat), tools_style=st)
     for _ in range(counts['agent']):
         x = rng.random()
-        kind = 'pylib' if x < 0.4 else 'nibbler' if x < 0.75 else 'empty'
+        kind = 'pylib' if x < 0.4 else 'hyperpan' if x < 0.75 else 'empty'
         y = rng.random()
         ui = 'de' if y < 0.1 else 'zh' if y < 0.2 else 'en'
         ag = make_agent_job(kind, srcs, rng, ui)
@@ -1236,8 +1236,8 @@ def workspace_for(job, srcs):
     ag = job.get('agent')
     if not ag:
         return Workspace('/work/scratch', {}, False)
-    if ag['files_kind'] == 'nibbler':
-        files = {r: (lambda r=r: srcs.nibbler(r)) for r in srcs.nib_code + srcs.nib_docs}
+    if ag['files_kind'] == 'hyperpan':
+        files = {r: (lambda r=r: srcs.hyperpan(r)) for r in srcs.nib_code + srcs.nib_docs}
     else:
         files = {k: (lambda r=r: srcs.stdlib(r)) for k, r in ag['map'].items()}
     return Workspace(ag['root'], files, ag['windows'])
@@ -1334,8 +1334,8 @@ def main():
     lock = threading.Lock()
     t0 = time.time()
     stats = {'n': 0, 'tok': 0, 'err': 0}
-    meta = {'server': 'Nibbler (dense_w4 off)', 'model': 'Qwen4-35B-A3B NVFP4', 'date': '2026-12-10',
-            'tool': 'Nibbler tools/w4cal/generate.py', 'seed': a.seed, 'counts': counts, 'agent_steps': a.steps}
+    meta = {'server': 'Hyperpan (dense_w4 off)', 'model': 'Qwen4-35B-A3B NVFP4', 'date': '2026-12-10',
+            'tool': 'Hyperpan tools/w4cal/generate.py', 'seed': a.seed, 'counts': counts, 'agent_steps': a.steps}
 
     def work(j):
         try:

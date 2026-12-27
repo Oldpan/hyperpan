@@ -11,7 +11,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 TESTS=$REPO/tests/installer/linux
 KEEP=0
 if [ "${1:-}" = --keep ]; then KEEP=1; fi
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/nibbler-wrongfile-XXXXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/hyperpan-wrongfile-XXXXXXXX")
 CHECKS=0 FAILS=0 OUT='' CODE=0 HUB_PID='' HUB_LOG='' HUB_N=0
 CP=qwen4-nvfp4
 SHARD=model-00001-of-00001.safetensors
@@ -44,7 +44,7 @@ sha() { sha256sum < "$1" | cut -d ' ' -f 1; }
 cached() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("sha256", ""))' "$1/models/.verified.json" "$CP/$SHARD"; }
 stop_hub() {
     if [ -n "$HUB_PID" ]; then kill "$HUB_PID" 2> /dev/null || true; wait "$HUB_PID" 2> /dev/null || true; HUB_PID=''; fi
-    export NIBBLER_HF_BASE=http://127.0.0.1:9   # nothing listens there: a download that is tried fails at once
+    export HYPERPAN_HF_BASE=http://127.0.0.1:9   # nothing listens there: a download that is tried fails at once
 }
 start_hub() {   # root, then fake_hub.py's options
     local root=$1 port_file
@@ -58,8 +58,8 @@ start_hub() {   # root, then fake_hub.py's options
         if [ -f "$port_file" ]; then break; fi
         sleep 0.05
     done
-    NIBBLER_HF_BASE=http://127.0.0.1:$(cat "$port_file")
-    export NIBBLER_HF_BASE
+    HYPERPAN_HF_BASE=http://127.0.0.1:$(cat "$port_file")
+    export HYPERPAN_HF_BASE
 }
 
 echo "model files that are not the pinned ones, bash $BASH_VERSION, $(uname -m)"
@@ -97,9 +97,9 @@ WRONG=$WORK/wrong-shard
 # ---- Two packages: the repository's scripts with a models.json with "sha256Also", and with one without it ----------
 make_package() {   # folder, with-also (1/0)
     mkdir -p "$1/bin"
-    cp "$REPO"/installer/linux/{install.sh,uninstall.sh,start-nibbler.sh,stop-nibbler.sh} "$1/"
+    cp "$REPO"/installer/linux/{install.sh,uninstall.sh,start-hyperpan.sh,stop-hyperpan.sh} "$1/"
     cp "$REPO/installer/THIRD-PARTY-NOTICES.md" "$REPO/LICENSE" "$1/"
-    echo '{"name": "Nibbler", "version": "0.0.0", "commit": "test", "glibc": "2.17", "cuda": "13.0", "bin": ["nibbler"]}' > "$1/package.json"
+    echo '{"name": "Hyperpan", "version": "0.0.0", "commit": "test", "glibc": "2.17", "cuda": "13.0", "bin": ["hyperpan"]}' > "$1/package.json"
     python3 -I - "$HUB" "$NEWER" "$2" > "$1/models.json" <<'EOF'
 import hashlib, json, os, sys
 hub, newer, with_also = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
@@ -118,8 +118,8 @@ others = [entry('dflash2', 'drafter', 'config.json'), entry('dflash2', 'drafter'
 json.dump({'format': 1, 'files': nvidia + others, 'checkpoints': {'dir': cp, 'default': 'nvidia', 'choices': [
     {'id': 'nvidia', 'name': 'NVIDIA', 'repo': 'example/nvidia', 'detail': '', 'files': nvidia}]}}, sys.stdout, indent=1)
 EOF
-    printf '#!/usr/bin/python3\nimport json\nprint(json.dumps({"format": 1, "ok": True}))\n' > "$1/bin/nibbler"
-    chmod +x "$1/bin/nibbler"
+    printf '#!/usr/bin/python3\nimport json\nprint(json.dumps({"format": 1, "ok": True}))\n' > "$1/bin/hyperpan"
+    chmod +x "$1/bin/hyperpan"
 }
 PKG=$WORK/package
 PKG_OLD=$WORK/package-old
@@ -161,7 +161,7 @@ echo 'B: a models.json without "sha256Also"'
 start_hub "$HUB"
 install "$PKG_OLD" "$A"
 expect 'the install reads it; the file is wrong to it, named, and the install ends with 1' '[ "$CODE" = 1 ] && has "$OUT" "WRONG    $CP/$SHARD (sha256 differs from this version${Q}s file): it is in your model folder, so it was left as it is"'
-expect 'the lines below give its path and where the right file is' 'has "$OUT" "           $MINE/$SHARD" && has "$OUT" "the right file: $NIBBLER_HF_BASE/example/nvidia/resolve/0000000/$SHARD"'
+expect 'the lines below give its path and where the right file is' 'has "$OUT" "           $MINE/$SHARD" && has "$OUT" "the right file: $HYPERPAN_HF_BASE/example/nvidia/resolve/0000000/$SHARD"'
 expect 'the last lines say what to do (no download to retry)' 'has "$OUT" "Left as they are in your model folder $MINE (the installer never deletes or overwrites a file there on its own): $SHARD." && has "$OUT" "run the installer again with --replace-model-files" && ! has "$OUT" "Run the installer again to retry"'
 expect 'the file is as it was, and nothing was downloaded or written beside it, though the hub has the pinned one' 'same "$MINE/$SHARD" "$NEWER" && [ "$(stat -c %.9Y "$MINE/$SHARD")" = "$STAMP" ] && [ ! -e "$MINE/$SHARD.part" ] && ! grep -q "$SHARD" "$HUB_LOG"'
 expect 'the other files are kept as before' 'has "$OUT" "ok       $CP/config.json" && has "$OUT" "ok       dflash2/model.safetensors"'

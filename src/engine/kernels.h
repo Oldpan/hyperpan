@@ -191,13 +191,13 @@ struct ScoreArgs {
 };
 cudaError_t score_select(const ScoreArgs& a, cudaStream_t s);
 
-// dense_w4 calibration (NIBBLER_W4_HESS, debug): H += X^T X over the rows r < min(ncap, *nrows) of the bf16 rows X
+// dense_w4 calibration (HYPERPAN_W4_HESS, debug): H += X^T X over the rows r < min(ncap, *nrows) of the bf16 rows X
 // ([ncap][ld], K columns, K % 128 == 0), f32 accumulation on the tensor cores (wmma bf16 16x16x16), only the 128 x 128
 // tiles on and above the diagonal (H's lower tiles are left alone). *count += the rows read (u64). PDL.
 cudaError_t hess_accum(const uint16_t* x, int ld, int K, const int32_t* nrows, int ncap, float* H,
                        unsigned long long* count, cudaStream_t s);
 
-// QSA pruning study (NIBBLER_DUMP_QSA, debug): the index queries ([ncap][4][128] f32, chunk row r at position *pos0
+// QSA pruning study (HYPERPAN_DUMP_QSA, debug): the index queries ([ncap][4][128] f32, chunk row r at position *pos0
 // + r) of every row r < min(ncap, *nrows) whose position is a multiple of 64 -> dst + (position / 64) * 512, rows
 // beyond dst_rows skipped. PDL.
 cudaError_t dump_iq(const float* iq, const int32_t* nrows, int ncap, const int32_t* pos0, float* dst, int dst_rows,

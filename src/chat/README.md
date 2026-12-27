@@ -303,7 +303,7 @@ busy on the machine (2026-12-08):
 ## Tests
 
 `build\chat\bin\chat_tests.exe [model dir] [goldens] [cases] [parser] [speed] [media] [names]`, about 2.7 s (the model
-dir is `D:\Nibbler\RadixArk-Qwen4-35B-A3B-NVFP4` since 2026-12-11):
+dir is `D:\Hyperpan\RadixArk-Qwen4-35B-A3B-NVFP4` since 2026-12-11):
 
 - **goldens** (`tests/golden/basalt`): all 35 chat-format requests (chat 14, score 4, copy 4, agent 13) encode to
   Basalt's `prompt.token_ids` and text, segment by segment (546 segments, 30,026 tokens). All 31 captured replies

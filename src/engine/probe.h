@@ -1,4 +1,4 @@
-// Opt-in graph diagnostics. See probe.md. Only compiled with NIBBLER_ENABLE_PROBES.
+// Opt-in graph diagnostics. See probe.md. Only compiled with HYPERPAN_ENABLE_PROBES.
 #pragma once
 
 #include "src/engine/core.h"

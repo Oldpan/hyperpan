@@ -6,21 +6,21 @@
 //                    rows, last ids, DFlash 2 ring cells) bit-identical, and the 6 decode steps that follow give the same
 //                    logits bits and states. Prompts of 1, 100, 2,051, 4,096 tokens (short) and 11,738 (long: raw/14),
 //                    each read in one call and split at an odd position (chunk boundaries inside a 4-token group).
-//                    With prompt_k8 (default with dense_w4; NIBBLER_PROMPT_K8=0: off) the K8 chunk reads are compared
+//                    With prompt_k8 (default with dense_w4; HYPERPAN_PROMPT_K8=0: off) the K8 chunk reads are compared
 //                    with the chunk path in 64-token K8 calls (chunks K8, windows NVFP4 are not the same bits by
 //                    design), and the NVFP4 chunk reads of prompt_k8_min (reads shorter than it; every split whose
 //                    calls fit its graphs) with the windows, bit for bit; a read shorter than prompt_k8_min by default
 //                    (no form given) must be one of them.
 //   forward_tests prompt qfuse [n ...]   prompt_qfuse (the GDN scan and the attention writing out_proj's / o_proj's
 //                    int8 group rows themselves, docs/LEVERS.md 26; always on in the engine) against the quantization
-//                    passes (NIBBLER_QFUSE=0, which this test sets): K8 reads of 4,096, 8,192 and 11,738 tokens
+//                    passes (HYPERPAN_QFUSE=0, which this test sets): K8 reads of 4,096, 8,192 and 11,738 tokens
 //                    (default), each in one call and split (37 + rest: a 64-row chunk with the ungated out_proj;
 //                    rest + 37), in two engines with the passes and one with prompt_qfuse, one after the other in one
 //                    process: the states, the 6 decode steps' logits and the states after them must be the same in all
 //                    three (the second and third engine also check that a start leaves nothing unfinished behind it:
-//                    src/engine README "Weights written behind the engine's back"). NIBBLER_QFUSE=gdn / attn given to
+//                    src/engine README "Weights written behind the engine's back"). HYPERPAN_QFUSE=gdn / attn given to
 //                    the test: the prompt_qfuse engine with only that producer. Needs the K8 prompt chunks with
-//                    dense_a8 groups: NIBBLER_STAGE2 with the serving set (src/kern/prod README "W8A8 groups on TMA
+//                    dense_a8 groups: HYPERPAN_STAGE2 with the serving set (src/kern/prod README "W8A8 groups on TMA
 //                    tiles" names it), else the engine has no prompt_qfuse to compare.
 //   forward_tests prompt speed [n ...]   prompt tok/s of the chunk path at 2K, 4K, 8K and 11.7K tokens (raw/14), median of 3;
 //                    longer n repeat raw/14 (prompt + output) and size the context for them (32K, 128K reads);
@@ -154,20 +154,20 @@ bool check_chunked(engine::Core& core, Checks& ck, const std::vector<int32_t>& s
     return true;
 }
 
-// NIBBLER_QFUSE for the engines opened after it; "" removes it (prompt_qfuse, the engine's form)
+// HYPERPAN_QFUSE for the engines opened after it; "" removes it (prompt_qfuse, the engine's form)
 void set_qfuse_env(const char* v) {
 #ifdef _WIN32
-    _putenv_s("NIBBLER_QFUSE", v);
+    _putenv_s("HYPERPAN_QFUSE", v);
 #else
-    if (*v) setenv("NIBBLER_QFUSE", v, 1);
-    else unsetenv("NIBBLER_QFUSE");
+    if (*v) setenv("HYPERPAN_QFUSE", v, 1);
+    else unsetenv("HYPERPAN_QFUSE");
 #endif
 }
 
 std::unique_ptr<engine::Core> open_prompt_core(bool hooks, int max_context = 12288, int chunk = 0, int hc2 = -1) {
     engine::CoreOptions o;
     if (chunk > 0) o.prompt_chunk = chunk;
-    o.prompt_hc2 = hc2;   // -1: NIBBLER_PROMPT_HC2 decides
+    o.prompt_hc2 = hc2;   // -1: HYPERPAN_PROMPT_HC2 decides
     o.slots = 2;
     o.max_context = max_context;
     // 21,760 B per token; the speed test reads one slot at a time (reset before each read)
@@ -283,8 +283,8 @@ int run_prompt(std::vector<std::string> args) {
         for (int n : ns)
             for (const std::vector<int>& sp : {std::vector<int>{n}, {37, n - 37}, {n - 37, 37}}) calls.push_back(sp);
         std::string err;
-        // the prompt_qfuse engine: NIBBLER_QFUSE=gdn / attn as given to the test (one producer only), else unset
-        const char* ge = std::getenv("NIBBLER_QFUSE");
+        // the prompt_qfuse engine: HYPERPAN_QFUSE=gdn / attn as given to the test (one producer only), else unset
+        const char* ge = std::getenv("HYPERPAN_QFUSE");
         const std::string given = ge ? ge : "";   // a copy: setting the variable may move the environment's strings
         const std::string fused = given == "gdn" || given == "attn" ? given : "";
         // One engine's results: every split read in K8 calls, its fingerprint, the 6 decode steps and the state after.

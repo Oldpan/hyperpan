@@ -147,7 +147,7 @@ private:
 
 TokWorkerPool& tok_pool() {
     static TokWorkerPool pool([]() -> std::size_t {
-        if (const char* e = std::getenv("NIBBLER_TOK_THREADS"); e && *e) {
+        if (const char* e = std::getenv("HYPERPAN_TOK_THREADS"); e && *e) {
             const int v = std::atoi(e);
             if (v <= 1) return 0;
             return static_cast<std::size_t>(std::min(v - 1, 16));
@@ -161,7 +161,7 @@ TokWorkerPool& tok_pool() {
 
 bool prefix_cache_enabled() {
     static const bool on = []() {
-        const char* e = std::getenv("NIBBLER_TOK_PREFIX_CACHE");
+        const char* e = std::getenv("HYPERPAN_TOK_PREFIX_CACHE");
         return !(e && std::string_view(e) == "0");
     }();
     return on;

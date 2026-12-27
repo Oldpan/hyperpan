@@ -1,6 +1,6 @@
 # qsa_deep_select.py - offline study of two ways to make the QSA prompt selection cheaper at deep positions (1M):
 # A, an exact fused bound+select (bound keeps only groups that can still be candidates, no lb array), and B, a rough
-# preselection from compressed group keys. Reads the dump of NIBBLER_DUMP_QSA (Core::qsa_dump; tools/qsa_prune.py).
+# preselection from compressed group keys. Reads the dump of HYPERPAN_DUMP_QSA (Core::qsa_dump; tools/qsa_prune.py).
 #
 #   python -I tools/qsa_deep_select.py <dump dir> [--part A|B|AB] [--rows 16] [--depths 250000,500000,1000000]
 #

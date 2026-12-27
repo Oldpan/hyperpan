@@ -24,7 +24,7 @@
 //                    token from a cold read (= a re-read) and from the host tier alone; beside a writer from the GPU
 //                    pool, from the host tier and read again; the writer's speed and longest gap meanwhile. H > 0:
 //                    H turns from the host tier beside the writer and no re-read.
-// The model runs with the environment's settings (NIBBLER_STAGE2, NIBBLER_PROMPT_*): run through tools\gpu.ps1.
+// The model runs with the environment's settings (HYPERPAN_STAGE2, HYPERPAN_PROMPT_*): run through tools\gpu.ps1.
 #include <cuda_runtime.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -638,7 +638,7 @@ int run_identity() {
         cache.make_room(1 << 30);
     }
     // more conversations than the tier holds: the oldest are dropped from it (LRU), the newest come back. The first
-    // 16 overflow the 1.5 GiB tier with the 32-bit GDN state; with the 16-bit one (NIBBLER_GDN16, Ultra mode) the
+    // 16 overflow the 1.5 GiB tier with the 32-bit GDN state; with the 16-bit one (HYPERPAN_GDN16, Ultra mode) the
     // entries are smaller and 16 fit, so conversations are added until the tier has dropped one.
     {
         engine::ConvCache cache(*core);

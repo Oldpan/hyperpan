@@ -1,13 +1,13 @@
 # stream_speed.py - a measurement, not a test: the writing speed as a streaming client sees it (a timestamp per SSE
 # event) next to the server's own `timings` (the engine's clock, which is what speed-test.ps1 reports), for the
 # requests of the user's speed test (Video/LlamaServer/speed-test.ps1, New-Body: stream, timings_per_token,
-# return_progress, seed 42, cache_prompt false, thinking off unless a think test). It starts nibbler, waits for
+# return_progress, seed 42, cache_prompt false, thinking off unless a think test). It starts hyperpan, waits for
 # /health, runs the cases one after the other, and stops it. GPU: run it through tools\gpu.ps1, e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 90 <basalt>\.venv\Scripts\python.exe -I tests\server\stream_speed.py
-#        build\<name>\bin\nibbler.exe new par:1 par:4
+#        build\<name>\bin\hyperpan.exe new par:1 par:4
 # Cases: new (C++ new code, 1536 tokens), think (C++ think, then code, 6144), par:N (N at once, C# new code, 1536
 # each; "together" = all tokens / wall time, as the speed test's parallel group). Port 8097 (--port P).
-# With NIBBLER_TRACE=<file> in the environment the engine writes its per-round host times (src/engine/README.md).
+# With HYPERPAN_TRACE=<file> in the environment the engine writes its per-round host times (src/engine/README.md).
 import json
 import socket
 import subprocess
@@ -94,7 +94,7 @@ def run_case(port, case):
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: stream_speed.py nibbler.exe [--port P] [new|think|par:N ...]")
+        print("usage: stream_speed.py hyperpan.exe [--port P] [new|think|par:N ...]")
         return 2
     exe, port, cases = args[0], 8097, []
     i = 1
@@ -112,7 +112,7 @@ def main():
         t0 = time.perf_counter()
         while True:
             if server.poll() is not None:
-                print("nibbler exited")
+                print("hyperpan exited")
                 return 1
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=1) as s:
@@ -122,10 +122,10 @@ def main():
             except OSError:
                 pass
             if time.perf_counter() - t0 > 40:
-                print("nibbler did not answer /health in 40 s")
+                print("hyperpan did not answer /health in 40 s")
                 return 1
             time.sleep(0.2)
-        print(f"nibbler ready in {time.perf_counter() - t0:.1f} s", flush=True)
+        print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s", flush=True)
         for case in cases:
             run_case(port, case)
     finally:

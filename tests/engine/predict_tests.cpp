@@ -2,7 +2,7 @@
 // lookup: PromptLookup's side text on the host (no model): where its places sit among the prompt's and the written
 // tokens', that a match never crosses its ends, that tokens() stays prompt + written. engine (loads the model; run
 // through tools\gpu.ps1): an edit whose prompt shows the file with line numbers, through fp4::Engine with and without the
-// prediction: the same tokens greedy and sampled with a fixed seed (NIBBLER_SPEC=match, the seed-exact acceptance),
+// prediction: the same tokens greedy and sampled with a fixed seed (HYPERPAN_SPEC=match, the seed-exact acceptance),
 // kept drafts from the prediction counted (Finish::prediction_accepted), and the conversation cache keeps the request's
 // real tokens (a follow-up resumes as far as without the prediction).
 // Lever 10 ("Line-numbered views"): unnumbered - the copies (RequestSpec::unnumbered) in the lookup on the host and
@@ -884,7 +884,7 @@ void set_env(const char* name, const char* v) {
     else unsetenv(name);
 #endif
 }
-void set_spec(const char* v) { set_env("NIBBLER_SPEC", v); }
+void set_spec(const char* v) { set_env("HYPERPAN_SPEC", v); }
 
 int test_engine(int wide) {
     fp4::text::Tokenizer tok;
@@ -943,11 +943,11 @@ int test_engine(int wide) {
                        g2.ids.size(), g2.fin.prediction_accepted));
     std::printf("  greedy with the unnumbered view: %.1f tok/s, kept drafts %d of %d (without %d of %d)\n", g2.tok_s(),
                 g2.fin.draft_accepted, g2.fin.draft_n, g0.fin.draft_accepted, g0.fin.draft_n);
-    // lever 44: edit copy off (NIBBLER_EDIT_COPY=0) gives the same tokens; on, the rename's later places come from its
+    // lever 44: edit copy off (HYPERPAN_EDIT_COPY=0) gives the same tokens; on, the rename's later places come from its
     // proposals (the copies as the source, as the server sends them)
-    set_env("NIBBLER_EDIT_COPY", "0");
+    set_env("HYPERPAN_EDIT_COPY", "0");
     const Got e0 = run(en, prompt, {}, 0.0f, "e0", max_tokens, unnumbered);
-    set_env("NIBBLER_EDIT_COPY", nullptr);
+    set_env("HYPERPAN_EDIT_COPY", nullptr);
     expect(e0.ok && e0.ids == g0.ids && e0.fin.edit_accepted == 0 && g2.fin.edit_accepted > 0,
            std::format("greedy, edit copy off: the same {} tokens ({} off); drafts kept from its proposals {} on, {} off",
                        g0.ids.size(), e0.ids.size(), g2.fin.edit_accepted, e0.fin.edit_accepted));
@@ -958,16 +958,16 @@ int test_engine(int wide) {
     const Got s0 = run(en, prompt, {}, 0.7f, "s0", max_tokens);
     const Got s1 = run(en, prompt, prediction, 0.7f, "s1", max_tokens);
     const Got s2 = run(en, prompt, {}, 0.7f, "s2", max_tokens, unnumbered);
-    set_env("NIBBLER_EDIT_COPY", "0");
+    set_env("HYPERPAN_EDIT_COPY", "0");
     const Got s3 = run(en, prompt, {}, 0.7f, "s3", max_tokens, unnumbered);
-    set_env("NIBBLER_EDIT_COPY", nullptr);
+    set_env("HYPERPAN_EDIT_COPY", nullptr);
     set_spec(nullptr);
-    expect(s3.ok && s3.ids == s2.ids, std::format("sampled (T 0.7, seed 42, NIBBLER_SPEC=match): the same {} tokens with edit "
+    expect(s3.ok && s3.ids == s2.ids, std::format("sampled (T 0.7, seed 42, HYPERPAN_SPEC=match): the same {} tokens with edit "
                                                   "copy off ({} off)", s2.ids.size(), s3.ids.size()));
-    expect(s2.ok && s2.ids == s0.ids, std::format("sampled (T 0.7, seed 42, NIBBLER_SPEC=match): the same {} tokens with the "
+    expect(s2.ok && s2.ids == s0.ids, std::format("sampled (T 0.7, seed 42, HYPERPAN_SPEC=match): the same {} tokens with the "
                                                   "unnumbered view ({} with it)", s0.ids.size(), s2.ids.size()));
     expect(s0.ok && s1.ok && s0.ids == s1.ids && !s0.ids.empty(),
-           std::format("sampled (T 0.7, seed 42, NIBBLER_SPEC=match): the same {} tokens with and without ({} with it)",
+           std::format("sampled (T 0.7, seed 42, HYPERPAN_SPEC=match): the same {} tokens with and without ({} with it)",
                        s0.ids.size(), s1.ids.size()));
     std::printf("  sampled: %.1f tok/s without, %.1f with; drafts from the prediction kept %d\n", s0.tok_s(), s1.tok_s(),
                 s1.fin.prediction_accepted);

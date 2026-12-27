@@ -66,7 +66,7 @@ inline constexpr int kChunkBuckets[kChunkBucketCount] = {64, 256, 1024, 4096, 81
 // parts the host may run a decode round of the other slots, so a part's time is the other slots' wait. Since
 // 2026-12-16 (src/engine README "Bigger chunks in thinner parts") a chunk read in parts takes the largest bucket
 // whose rows x layers per part stay within kPartRowLayers (today's 4,096 x 4), cut into parts of n layers
-// (CoreOptions::part_layers, NIBBLER_PART_LAYERS): 8,192 rows x 2 layers, 16,384 x 1 when that bucket exists. A
+// (CoreOptions::part_layers, HYPERPAN_PART_LAYERS): 8,192 rows x 2 layers, 16,384 x 1 when that bucket exists. A
 // smaller bucket (a read's last chunk) gets parts of up to kPartLayersMax layers in the same row-layer budget. The
 // layers of a part are [p n, min(kLayers, (p + 1) n)): any n works, the last part may be shorter.
 // n = 0 keeps the layout before: kChunkParts parts of 4 layers, chunks of at most kPartChunk rows.
@@ -76,7 +76,7 @@ inline constexpr int kPartLayersMax = 10;
 // Single-layer parts whose chunk ends beyond this position fall back to the next smaller bucket (its parts have 2+
 // layers): an attention layer's part grows with the context (its scores and selection work per row and key), and at
 // ~64K positions one layer of 16,384 rows is estimated to take as long as today's 4-layer part of 4,096 rows.
-// NIBBLER_PART_FAR overrides it (0: never fall back).
+// HYPERPAN_PART_FAR overrides it (0: never fall back).
 inline constexpr int kPartFarPos = 65536;
 // prompt_k8: reads (a request's uncached rest) shorter than this run NVFP4 chunks (CoreOptions::prompt_k8_min). 4,096:
 // the 4K reading test (4,2xx tokens) and longer stay on K8, where it saves 5-8 %; a shorter read loses at most ~10 ms.
@@ -104,7 +104,7 @@ enum : unsigned {
                             // scale per 32 values (one int8 mma per group, f32 sums in k order: src/kern/prod k8.h
                             // prod8g), in prompt chunks and windows alike (the row form, one f32 scale per row, and
                             // its shared-expert path were removed 2026-12-22).
-                            // Lossy beyond K8; not in kStageAvailable (NIBBLER_STAGE=2); in kStageServe since
+                            // Lossy beyond K8; not in kStageAvailable (HYPERPAN_STAGE=2); in kStageServe since
                             // 2026-12-09 (int27: S + D2 + E2 + H4 together pass the gate, tests/gate README).
     kStageDenseW4 = 4096,   // W4 (2026-12-09, a modifier of the K8 groups gdn, attn_q, attn_k, attn_o, shared, and of
                             // the BF16 attn_v, index q/k, o_proj 11/15/19): those matrices stored as NVFP4 instead
@@ -129,19 +129,19 @@ inline constexpr unsigned kStageDefault = kStageHead;
 // and stays BF16. Since 2026-12-09 also the 8-bit package dense_a8 (D2) and moe_a8 (H4): +12-14 % prompt speed,
 // inside the agreed quality budget (the user's decision). kv8 stays opt-in. Since branch pr-w4def also dense_w4 (the
 // calibrated NVFP4 dense matrices, with the default skip list; off when its side file is missing or wrong).
-// Desktop app idea (not implemented): toggle these groups and the NIBBLER_* forms from a small UI.
+// Desktop app idea (not implemented): toggle these groups and the HYPERPAN_* forms from a small UI.
 // kv8 in that set: the one line to flip to make kv8 the core's own default too. The server has added it since
-// 2026-12-20 (engine.cpp core_options, Settings::kv8, docs/LEVERS.md 40); this stays false so nibbler-run and the
-// tests keep their stored forms. NIBBLER_KV8=1 / 0 adds or drops it for one start (serve_stage2).
+// 2026-12-20 (engine.cpp core_options, Settings::kv8, docs/LEVERS.md 40); this stays false so hyperpan-run and the
+// tests keep their stored forms. HYPERPAN_KV8=1 / 0 adds or drops it for one start (serve_stage2).
 inline constexpr bool kServeKv8 = false;
 inline constexpr unsigned kStageServe = kStageGdn | kStageHc | kStageHead | kStageAttnQ | kStageAttnK | kStageAttnO |
                                         kStageShared | kStageMoeY | kStageDenseA8 | kStageMoeA8 | kStageDenseW4 |
                                         (kServeKv8 ? kStageKv8 : 0u);
-// The groups the server and nibbler-run use when NIBBLER_STAGE2 / NIBBLER_STAGE choose none: kStageServe, with kv8
-// added by NIBBLER_KV8=1 (any value but 0) or removed by NIBBLER_KV8=0.
+// The groups the server and hyperpan-run use when HYPERPAN_STAGE2 / HYPERPAN_STAGE choose none: kStageServe, with kv8
+// added by HYPERPAN_KV8=1 (any value but 0) or removed by HYPERPAN_KV8=0.
 unsigned serve_stage2();
-// The groups from the environment: NIBBLER_STAGE2=gdn,attn,shared,hc,head,moe_y,kv8,moe_a8,dense_a8,dense_w4 (a list; attn_q, attn_k, attn_v, attn_o
-// for the parts of attn) -> those; NIBBLER_STAGE=2 -> kStageAvailable; NIBBLER_STAGE=1 -> none (stage 1); nothing
+// The groups from the environment: HYPERPAN_STAGE2=gdn,attn,shared,hc,head,moe_y,kv8,moe_a8,dense_a8,dense_w4 (a list; attn_q, attn_k, attn_v, attn_o
+// for the parts of attn) -> those; HYPERPAN_STAGE=2 -> kStageAvailable; HYPERPAN_STAGE=1 -> none (stage 1); nothing
 // set -> kStageDefault.
 unsigned stage2_from_env();
 // "stage 1" or "stage 2 (gdn, attn)": what tests print as the form they ran.
@@ -191,7 +191,7 @@ struct CoreOptions {
                                     // fewer (down to 8) when it is short (memplan.h)
     bool chunk_parts = false;       // also build the chunk-part graphs (prompt reads interleaved with decode rounds)
     int part_layers = -1;           // with chunk_parts: layers per part of a chunk read in parts (see kPartRowLayers);
-                                    // 0: 4-layer parts of 4,096-row chunks (before 2026-12-16); -1: NIBBLER_PART_LAYERS,
+                                    // 0: 4-layer parts of 4,096-row chunks (before 2026-12-16); -1: HYPERPAN_PART_LAYERS,
                                     // else kPartRowLayers / prompt_chunk in 1..kPartLayersMax (8,192: 2, 16,384: 1)
     bool multi_draft = false;       // also build the round graphs whose drafter block serves 2..16 slots (the tiers
                                     // up to min(slots, 16); the drafter scratch is sized for that tier)
@@ -203,10 +203,10 @@ struct CoreOptions {
                                     // rows go to a per-slot log of this many rows, replayed by its next windows, and S
                                     // is stored only when the log is full (~1 round in 4 instead of every round; 1-row
                                     // decode rounds no longer run in place). 0 off, 2..kGdnLogMax the rows, -1:
-                                    // NIBBLER_GDN_LOG, else kGdnLogDefault. Same bits; 30 x rows x 24,832 B per slot
+                                    // HYPERPAN_GDN_LOG, else kGdnLogDefault. Same bits; 30 x rows x 24,832 B per slot
     int prompt_k8 = -1;             // with dense_w4: the dense_w4 matrices that were K8 keep their K8 form too, and
                                     // prompt chunks run it (dense_a8, the int8 rate) while windows run NVFP4. 1 on,
-                                    // 0 off (A1 exact), -1: on unless NIBBLER_PROMPT_K8=0. NOT bit-identical between
+                                    // 0 off (A1 exact), -1: on unless HYPERPAN_PROMPT_K8=0. NOT bit-identical between
                                     // prompt chunks and windows (a deliberate exception to A1; src/engine README)
     // Lossy prompt paths, off by default. -1 inherits the environment. Only single-sequence K8 chunks qualify.
     int prompt_fp4 = -1;
@@ -216,35 +216,35 @@ struct CoreOptions {
     int prompt_fp4_bf16 = -1;
     int prompt_k8_min = -1;         // with prompt_k8: a read of fewer tokens than this runs its chunks NVFP4 (the
                                     // windows' bits, as without prompt_k8); K8 pays only on long reads. -1:
-                                    // NIBBLER_PROMPT_K8_MIN, else kPromptK8MinDefault; 0: K8 for every read
+                                    // HYPERPAN_PROMPT_K8_MIN, else kPromptK8MinDefault; 0: K8 for every read
     int prompt_r16 = -1;            // with prompt_k8: the K8 prompt chunks keep the hyper-connection streams R in
                                     // BF16 (the PyTorch model's dtype) instead of f32 and round the block outputs y to
                                     // BF16 where they are read (2026-12-16, basalt-0.8-hc-dense H1): fewer bytes per
                                     // hc read, slightly other numbers in long prompt reads; windows, the NVFP4 chunks
                                     // and score mode's decode form unchanged. 1 on, 0 off, -1: on only with
-                                    // NIBBLER_PROMPT_R16=1 (default off)
+                                    // HYPERPAN_PROMPT_R16=1 (default off)
     int prompt_hc2 = -1;            // with prompt_r16: the K8 prompt chunks' hyper-connection reads run the faster
                                     // chunk kernels (hc.h Read::hc2 = kHc2Level; src/kern/hc README "hc2",
                                     // 2026-12-18): the fold once, cheaper gates, a row-wise prep. The streams keep
                                     // prompt_r16's bits; block inputs differ in the last bits. 1 on, 0 off, -1: on
-                                    // only with NIBBLER_PROMPT_HC2=1 (default off)
+                                    // only with HYPERPAN_PROMPT_HC2=1 (default off)
     int prompt_a16 = -1;            // with prompt_k8 and kv8: the K8 prompt chunks' selecting rows attend with q and P
                                     // rounded once to bf16 (one mma per k-step) and ex2.approx (qsa::Layer::a16;
                                     // docs/research/basalt-0.8-attention.md R2). 1 on, 0 off, -1: on with
-                                    // NIBBLER_PROMPT_A16=1, else off. NOT bit-identical between prompt chunks and windows
+                                    // HYPERPAN_PROMPT_A16=1, else off. NOT bit-identical between prompt chunks and windows
     int prompt_gdnc = -1;           // prompt chunks: the GDN scan in chunked (WY) form on tensor cores, 16 rows at a
                                     // time, f16 operands, f32 sums and state (gdn::chunk_wy; docs/research/
-                                    // basalt-0.8-gdn.md R1). 1 on, 0 off, -1: on with NIBBLER_PROMPT_GDNC=1, else off.
+                                    // basalt-0.8-gdn.md R1). 1 on, 0 off, -1: on with HYPERPAN_PROMPT_GDNC=1, else off.
                                     // NOT bit-identical between prompt chunks and windows (decode keeps the serial
-                                    // scan); score mode follows it only with NIBBLER_SCORE_FORM=prompt (gate)
+                                    // scan); score mode follows it only with HYPERPAN_SCORE_FORM=prompt (gate)
     int prompt_k4x2 = -1;           // with prompt_k8: the K8 prompt chunks run the routed experts' activations x and h
                                     // as two NVFP4 terms each on mxf4nvf4 (src/kern/moe README "k4x2"; MoeLayer::a4)
-                                    // instead of moe_a8's W4A8 H4. 1 on, 0 off, -1: off with NIBBLER_PROMPT_K4X2=0, else
+                                    // instead of moe_a8's W4A8 H4. 1 on, 0 off, -1: off with HYPERPAN_PROMPT_K4X2=0, else
                                     // on (the default since 2026-12-17). Decode, windows and the NVFP4 chunks unchanged; score mode follows it only
-                                    // with NIBBLER_SCORE_FORM=prompt (gate)
+                                    // with HYPERPAN_SCORE_FORM=prompt (gate)
     // Always on since 2026-12-23 (their switches are gone; the same bits as the forms before them): the K8 prompt tiles
     // on TMA (docs/LEVERS.md 23), the GDN scan and the attention writing out_proj's / o_proj's int8 rows in dense_a8
-    // prompt chunks (prompt_qfuse, 26; NIBBLER_QFUSE=0 / gdn / attn only for forward_tests prompt qfuse), pick's
+    // prompt chunks (prompt_qfuse, 26; HYPERPAN_QFUSE=0 / gdn / attn only for forward_tests prompt qfuse), pick's
     // partitioned pass in deep decode windows (32) and the routed experts' scales as sc5 codes (66).
     // Lossy decode-only expert budget. Always retain each slot's anchor experts.
     int batch_ecap = 0, batch_ecap_outer = 4;
@@ -260,7 +260,7 @@ struct CoreOptions {
     int multi_wide = -1;            // with wide and slots > 1: decode windows of several slots may hold up to `wide`
                                     // rows too (README "Many-row windows of several slots", docs/LEVERS.md 20; the
                                     // same forms and bits as a wide copy round, rows of several slots), so 16..32 slots
-                                    // get 2..8 rows each. 1 on, 0 off, -1: on unless NIBBLER_MULTI_WIDE=0
+                                    // get 2..8 rows each. 1 on, 0 off, -1: on unless HYPERPAN_MULTI_WIDE=0
     double host_cache_gib = 0;      // the conversation cache's host tier (README "Host tier"): GiB of pinned Windows
                                     // RAM where evicted conversations keep their KV pages and snapshots (one KV page
                                     // per block; kv8 91,929 tokens per GiB, BF16 49,345, plus ~77 MB per snapshot).
@@ -269,12 +269,12 @@ struct CoreOptions {
                                     // their norms (660 B per token of the KV pool, inside kv_gib: the pool holds 5.3 %
                                     // fewer kv8 tokens), from which decode windows select (a lower bound per group, exact
                                     // scores only where it cannot decide): the same selection and output bits, fewer
-                                    // bytes per round at long context. 1 on, 0 off, -1: NIBBLER_QSA_KEY16=1, else off
+                                    // bytes per round at long context. 1 on, 0 off, -1: HYPERPAN_QSA_KEY16=1, else off
     // On-demand KV memory (src/engine/README "On-demand KV memory", docs/LEVERS.md 50): the pool's addresses reserved
     // at start, GPU memory mapped under its pages only as conversations need them (and given back when idle), not
     // its whole size from the start. The same bits. A program that fills the GPU after the start can leave the pool
     // smaller than planned (idle conversations then make room; a request that finds none ends as with a full pool),
-    // so off by default. NIBBLER_KV_VMM (1 on, 0 off) wins over it (the tests)
+    // so off by default. HYPERPAN_KV_VMM (1 on, 0 off) wins over it (the tests)
     bool kv_on_demand = false;
     bool tables_gpu = false;        // the gather tables (embedding, n-gram table, drafter codebooks: ~20.3 GiB) in the
                                     // device block instead of mapped pinned Windows RAM (README "Tables in the GPU
@@ -288,7 +288,7 @@ struct CoreOptions {
     // 16-bit GDN state (Ultra mode, docs/LEVERS.md U10; src/engine/README "16-bit GDN state"): S of the 30 linear
     // attention layers kept in 16 bits in the slots, the snapshots and the staging (the step still runs in f32):
     // -31.5 MB per slot and per snapshot. Lossy (S is rounded once per store). 1 bf16, 2 f16, 0 off, -1:
-    // NIBBLER_GDN16 (1 / b bf16, h f16), else off
+    // HYPERPAN_GDN16 (1 / b bf16, h f16), else off
     int gdn16 = -1;
 };
 
@@ -534,15 +534,15 @@ public:
     int prompt_k8_min() const;  // with prompt_k8: reads shorter than this run NVFP4 chunks (0: none)
     bool prompt_r16() const;    // CoreOptions::prompt_r16 in effect: the K8 prompt chunks keep the streams in BF16
     int prompt_hc2() const;     // CoreOptions::prompt_hc2 in effect: the hc::Read::hc2 level of the K8 chunks (0: off)
-    bool prompt_qfuse() const;  // prompt_qfuse in effect (dense_a8 groups only; off with NIBBLER_QFUSE=0)
+    bool prompt_qfuse() const;  // prompt_qfuse in effect (dense_a8 groups only; off with HYPERPAN_QFUSE=0)
     // --ngram-ssd: true when the table stays on the SSD, and the page-cache counters since open (0 without it).
     bool ngram_on() const;
     void ngram_totals(uint64_t* requested, uint64_t* hit, uint64_t* reads, uint64_t* wait_us) const;
-    // dense_w4 calibration (debug; only with NIBBLER_W4_HESS=<dir> at open, else false): writes the input Hessians
+    // dense_w4 calibration (debug; only with HYPERPAN_W4_HESS=<dir> at open, else false): writes the input Hessians
     // the prompt chunks accumulated, <dir>/L<ll>_<what>.f32 ([K][K] f32, the 128 x 128 tiles on and above the
     // diagonal; the lower ones 0) and <dir>/hess.json (layer, what, K, rows per matrix).
     bool hess_dump(std::string* error);
-    // QSA pruning study (debug; only with NIBBLER_DUMP_QSA=<dir> at open, else false): writes the index queries of
+    // QSA pruning study (debug; only with HYPERPAN_DUMP_QSA=<dir> at open, else false): writes the index queries of
     // every 64th position the prompt chunks read and the slot's group keys, attention layers 0, 4, 8 (core.cpp).
     bool qsa_dump(int slot, std::string* error);
 
@@ -591,7 +591,7 @@ public:
     // read in progress (prompt_slot() == -1), distinct slots, 1 .. joint_slots() of them, each piece 1 .. 2047 tokens,
     // joint_rows() rows in all, and joint_keys(position + piece) summed over the slots at most joint_key_cap().
     // Runs synchronously. joint_rows() 0: the core was opened without them (one slot, no chunk path, score mode, or
-    // NIBBLER_JOINT_READ=0).
+    // HYPERPAN_JOINT_READ=0).
     bool prompt_joint(std::span<const JointSeq> seqs, std::string* error);
     int joint_rows() const;
     int joint_slots() const;
@@ -601,7 +601,7 @@ public:
 
     // KV pages (design A17): pages of the shared pool are reference counted; a slot holds one reference on each page
     // of its page table, and the conversation cache holds references on the pages of idle conversations.
-    // On-demand memory (README "On-demand KV memory"; NIBBLER_KV_VMM=0: the fixed pool in the block): the pool's
+    // On-demand memory (README "On-demand KV memory"; HYPERPAN_KV_VMM=0: the fixed pool in the block): the pool's
     // addresses are reserved at start and memory is mapped only under the pages that need it. kv_free_pages() counts
     // the free pages with memory under them; kv_room(need) maps more until `need` have it (a batch more) and returns
     // kv_free_pages(): short when the pool's pages are all taken or the GPU has no memory left, and the conversation
@@ -704,7 +704,7 @@ public:
     int last_bucket() const;
     // Distinct routed experts of the last window's last MoE layer (layer 39) - the expert union of one layer.
     int last_experts(std::string* error) const;
-    // NIBBLER_TRIM_STATS (measurement): every row's routed experts of the last full round, [40][32][8]; else null.
+    // HYPERPAN_TRIM_STATS (measurement): every row's routed experts of the last full round, [40][32][8]; else null.
     const int32_t* expert_stats() const;
     // The model view (README "Model view"): every row's routed experts of the last full window (decode, score),
     // [kMaxWindow][kLayers][8] bytes in rank order, row r of the window at r * kLayers * 8 (the leaves after their
@@ -732,7 +732,7 @@ public:
     // the selector's lattice `lattice[7][16][16]` (row e's scores given predecessor candidate pp of row e - 1; row 0's
     // predecessor is the anchor, so its 16 lines are equal).
     bool draft_lattice(int s, int32_t* cand, float* lattice, std::string* error);
-    // Rows 0..rows-1 of the last window's tap of layer NIBBLER_CUT_TAP (`mixed` of its attention read, [rows][2048]
+    // Rows 0..rows-1 of the last window's tap of layer HYPERPAN_CUT_TAP (`mixed` of its attention read, [rows][2048]
     // f32; test_hooks only, the tree-cut study).
     bool cut_taps(int rows, float* out, std::string* error);
 

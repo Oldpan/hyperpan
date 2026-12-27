@@ -484,7 +484,7 @@ void test_dialect_details(const text::Tokenizer& tok) {
     J b(r.body);
     expect(r.status == 200 && b["content"][0]["type"].as_string() == "text" &&
                b["content"][0]["text"].as_string().starts_with("Fake reply") && b["stop_reason"].as_string() == "end_turn" &&
-               b["stop_sequence"].is_null() && b["model"].as_string() == "qwen4-35b-a3b-nibbler",
+               b["stop_sequence"].is_null() && b["model"].as_string() == "qwen4-35b-a3b-hyperpan",
            "messages alias: %d %s", r.status, r.body.substr(0, 300).c_str());
     r = rig.post("/v1/messages", "{\"max_tokens\": 64, \"stop_sequences\": [\"xq1\", \"xq2\", \"xq3\", \"xq4\", \"prompt\"], "
                                  "\"thinking\": {\"type\": \"disabled\"}, " + user + "}");

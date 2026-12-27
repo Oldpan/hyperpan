@@ -1,6 +1,6 @@
 # third_party - code by others in the server
 
-Nibbler's own code is the rest of the repository. Code by others is used only where its license lets Nibbler stay
+Hyperpan's own code is the rest of the repository. Code by others is used only where its license lets Hyperpan stay
 under the MIT License, and kept only where a measurement says it pays (AGENTS.md). Every library the server uses is
 listed here. Each folder holds the files as downloaded, unchanged, and names where they came from.
 

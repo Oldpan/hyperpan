@@ -1,4 +1,4 @@
-# abtest.py - a paired A/B speed test of two Nibbler servers (two builds, or one build with two option sets), with a
+# abtest.py - a paired A/B speed test of two Hyperpan servers (two builds, or one build with two option sets), with a
 # stopping rule that stays valid whenever it stops. Pairs of legs A and B in random order; a leg starts one server,
 # waits for a quiet machine, sends bursts of 1 / 4 / 8 greedy requests (distinct coding prompts, a fresh tag in every
 # prompt so no cache helps) and optionally a long prompt read, and stops the server. Each pair gives d = log(B/A);
@@ -163,7 +163,7 @@ def start_server(cfg, arm, trace, log):
             str(cfg["slots"])] + split_args(cfg["server_args"]) + split_args(cfg[arm]["args"])
     env = dict(os.environ)
     if trace:
-        env["NIBBLER_TRACE"] = trace
+        env["HYPERPAN_TRACE"] = trace
     log.write(f"\n=== {time.strftime('%H:%M:%S')} leg {arm}: {' '.join(argv)}\n")
     log.flush()
     p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
@@ -273,7 +273,7 @@ def read_text(tokens):
 # --------------------------------------------------------------------------------------------- trace (round times)
 
 def parse_trace(path, groups):
-    """Splits NIBBLER_TRACE's rows into the bursts by its '# request' lines (one per finished request; groups = the
+    """Splits HYPERPAN_TRACE's rows into the bursts by its '# request' lines (one per finished request; groups = the
     number of requests of each burst, in order). Returns per burst the step times (us) of the decode rounds."""
     if not path or not os.path.exists(path):
         return None
@@ -725,12 +725,12 @@ def simulate(a):
 # --------------------------------------------------------------------------------------------- main
 
 def main():
-    ap = argparse.ArgumentParser(description="Paired A/B speed test of two Nibbler servers (tools/abtest.md).")
+    ap = argparse.ArgumentParser(description="Paired A/B speed test of two Hyperpan servers (tools/abtest.md).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="start or continue a test (takes the GPU lock through tools/gpu.ps1)")
     r.add_argument("state", help="the test's JSON file (made on the first run, continued by later runs)")
-    r.add_argument("--a", help="arm A's nibbler.exe"), r.add_argument("--a-args", default="", help="arm A's options")
-    r.add_argument("--b", help="arm B's nibbler.exe (default: A's)"), r.add_argument("--b-args", default="")
+    r.add_argument("--a", help="arm A's hyperpan.exe"), r.add_argument("--a-args", default="", help="arm A's options")
+    r.add_argument("--b", help="arm B's hyperpan.exe (default: A's)"), r.add_argument("--b-args", default="")
     r.add_argument("--server-args", default="", help="options for both, e.g. '--model-dir D:\\Models\\...'")
     r.add_argument("--ctx", type=int, default=32768), r.add_argument("--slots", type=int, default=8)
     r.add_argument("--port", type=int, default=8093)
@@ -738,7 +738,7 @@ def main():
     r.add_argument("--tokens", type=int, default=256, help="max tokens per request (default 256)")
     r.add_argument("--repeats", type=int, default=3, help="bursts of each level per leg; the leg takes their median (default 3)")
     r.add_argument("--read", type=int, default=0, help="also a prompt read of this many tokens per repeat")
-    r.add_argument("--no-steps", action="store_true", help="no NIBBLER_TRACE round times")
+    r.add_argument("--no-steps", action="store_true", help="no HYPERPAN_TRACE round times")
     r.add_argument("--blocks", action="store_true", help="blocks of two pairs in opposite orders (the first random), "
                    "each block one unit: cancels a first-leg edge, costs twice the pairs per unit (default: every pair "
                    "in random order, its own unit)")
@@ -815,7 +815,7 @@ def main():
         print(f"continuing {a.state}: {len(st['pairs'])} pairs so far")
     else:
         if not a.a:
-            sys.exit("abtest: --a (nibbler.exe) is needed for a new test")
+            sys.exit("abtest: --a (hyperpan.exe) is needed for a new test")
         for arm in ("A", "B"):
             if not os.path.isfile(cfg[arm]["exe"]):
                 sys.exit(f"abtest: no such file: {cfg[arm]['exe']}")

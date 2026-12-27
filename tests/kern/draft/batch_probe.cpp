@@ -26,7 +26,7 @@
 //                       768); writes <prefix>task<NN>.bin: int32 count, then per reply position int32 token, int32
 //                       cand[7][16], f32 lattice[7][16][16] (the drafter's block for that token as anchor)
 //   batch_probe cutdata <prefix> [task ..] [tokens=T] [stride=S] [nodes=N]   the tree-cut predictor's training data
-//                       (tools/treecut/train.py; needs NIBBLER_CUT_TAP=<layer>): as lattice, and at every S-th position
+//                       (tools/treecut/train.py; needs HYPERPAN_CUT_TAP=<layer>): as lattice, and at every S-th position
 //                       (default 2) the best-first tree of N - 1 nodes (default 16) from the drafter's lattice, each
 //                       root-to-leaf path run as a window from saved state (then restored), the tapped layer's `mixed`
 //                       of every row kept. <prefix>cutNN.bin: int32 0x43555435, count; per sampled position: int32 i,
@@ -40,8 +40,8 @@
 //                       Then the prompt is read again and 30 rounds of a fixed a, b, .. rows each follow (default 1,6;
 //                       drafter block on, one row kept; fixed= none: skipped): median ms, which does not depend on the
 //                       text written (forms that write other text compare).
-//                       Without NIBBLER_STAGE2 /
-//                       NIBBLER_STAGE the serving set (kStageServe, as the server); kv8 on top: NIBBLER_STAGE2=<list>,kv8.
+//                       Without HYPERPAN_STAGE2 /
+//                       HYPERPAN_STAGE the serving set (kStageServe, as the server); kv8 on top: HYPERPAN_STAGE2=<list>,kv8.
 //                       kv= as the prompt tests (21,760 B per token for the longest N, both KV forms alike).
 #include "src/model/devdirs.h"
 #include <algorithm>
@@ -934,7 +934,7 @@ int run_long(const std::vector<std::string>& args) {
     const int ctx = (longest + tokens + 2 * engine::kMaxWindow + static_cast<int>(fixed.size()) * (fixed_reps + 1) + 255) / 256 * 256;
     g_ctx = std::max(g_ctx, ctx);
     if (g_kv == 1.0) g_kv = std::max(1.25, (g_ctx + 4096.0) * 21760.0 / (1024.0 * 1024 * 1024) + 0.5);
-    if (!std::getenv("NIBBLER_STAGE2") && !std::getenv("NIBBLER_STAGE")) g_stage2 = static_cast<int>(engine::kStageServe);
+    if (!std::getenv("HYPERPAN_STAGE2") && !std::getenv("HYPERPAN_STAGE")) g_stage2 = static_cast<int>(engine::kStageServe);
     auto core = open_core(1);
     if (!core) return 1;
     std::printf("kv %.2f GiB = %d tokens, max context %d\n", g_kv, core->kv_tokens(), core->max_context());

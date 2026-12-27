@@ -60,11 +60,11 @@ struct BatchConfig {
                                     // question about the same long document resumes near its end instead of re-reading it
     int repeat = -1;                // exact repeats (docs/LEVERS.md 84, README "Exact repeats"): a read's end is kept as a
                                     // snapshot entry of its own (ConvCache::end_begin), so the same prompt again reads
-                                    // nothing. 1 on, 0 off, -1: on unless NIBBLER_REPEAT=0
+                                    // nothing. 1 on, 0 off, -1: on unless HYPERPAN_REPEAT=0
     int copy_corpus_mib = 0;        // > 0 (docs/LEVERS.md 12, off by default; README "Copy corpus"): a ring of this many
                                     // MiB (tokens and index) of what earlier requests read new and wrote, from which
                                     // later requests' lookup drafts copy (corpus.h); requests with a salt stay out
-    bool read_ahead = false;        // docs/LEVERS.md 54 (README "Read ahead"; the Engine's default, NIBBLER_READ_AHEAD=0
+    bool read_ahead = false;        // docs/LEVERS.md 54 (README "Read ahead"; the Engine's default, HYPERPAN_READ_AHEAD=0
                                     // off): a reply with thinking and no call is read again while the batch idles, in
                                     // the form a client that drops the thinking sends it back, so that client's next
                                     // turn finds it cached (ahead_step). Needs the cache and the chunk parts (slots > 1)
@@ -204,14 +204,14 @@ private:
     std::deque<int> read_order_;    // slots waiting to read, in admission order (next_read picks from it)
     std::vector<ReadWait> read_wait_;   // next_read's ranks, kept to allocate nothing per pick
     int64_t read_total_ = 0;        // prompt tokens read since the start (lever 55: the waiting reads' ageing)
-    bool read_fifo_ = false;        // NIBBLER_READ_ORDER=fifo: reads in admission order, as before lever 55
+    bool read_fifo_ = false;        // HYPERPAN_READ_ORDER=fifo: reads in admission order, as before lever 55
     bool repeat_ = true;            // BatchConfig::repeat resolved
     int reading_ = -1;              // the slot whose prompt is being read
     // Lever 21 (README "Joint prompt windows", "Joint prompt chunks"): reads opened to share the reading slot's prompt
     // windows or chunks, in the order they take over as reading_ (each is open: its conversation, pages and Generator;
     // no chunk of it in progress)
     std::vector<int> joined_;
-    bool joint_ = true;             // NIBBLER_JOINT_READ=0: one read per window or chunk, as before lever 21
+    bool joint_ = true;             // HYPERPAN_JOINT_READ=0: one read per window or chunk, as before lever 21
     bool last_was_decode_ = false;
     RoundCost cost_;                // T(R) of multi-slot rounds
     uint64_t next_id_ = 1, rounds_ = 0, joint_windows_ = 0, joint_chunks_ = 0;

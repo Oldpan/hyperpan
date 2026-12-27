@@ -1,6 +1,6 @@
-"""dense_w4 calibration solver (2026-12-09, branch pr-w4cal): own NVFP4 values for Nibbler's dense_w4 matrices.
+"""dense_w4 calibration solver (2026-12-09, branch pr-w4cal): own NVFP4 values for Hyperpan's dense_w4 matrices.
 
-Input: the input Hessians H = X^T X that tests/gate/w4_calib.cpp (engine NIBBLER_W4_HESS) wrote, one or more folders
+Input: the input Hessians H = X^T X that tests/gate/w4_calib.cpp (engine HYPERPAN_W4_HESS) wrote, one or more folders
 (summed), and the RadixArk checkpoint's BF16 dense matrices. Per matrix (group):
   1. scale2 = amax / (6 * 448) over the group (GDN in_proj [a; b; qkv; z] shares one: the engine's fused matrix has one);
   2. per 16 values an E4M3 scale by a search around e4m3(amax_16 / 6 / scale2) (code offsets --offsets) that minimises
@@ -29,8 +29,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-# the BF16 dense matrices: the RadixArk checkpoint (NIBBLER_MODEL_DIR when set; its folder since 2026-12-19)
-MODEL = os.environ.get('NIBBLER_MODEL_DIR') or r'D:\Models\RadixArk-Qwen4-35B-A3B-NVFP4'
+# the BF16 dense matrices: the RadixArk checkpoint (HYPERPAN_MODEL_DIR when set; its folder since 2026-12-19)
+MODEL = os.environ.get('HYPERPAN_MODEL_DIR') or r'D:\Models\RadixArk-Qwen4-35B-A3B-NVFP4'
 E2M1 = np.array([0, .5, 1, 1.5, 2, 3, 4, 6], np.float32)
 E2M1_THR = np.array([.25, .75, 1.25, 1.75, 2.5, 3.5, 5], np.float32)   # core.cpp e2m1_host: a >= thr
 
@@ -96,7 +96,7 @@ def load_hess(dirs, layer, what):
             w = float(w)
         idx = {(e['layer'], e['what']): e for e in json.load(open(os.path.join(d, 'hess.json')))}
         e = idx.get((layer, what))
-        if e is None:   # a folder of other kinds (NIBBLER_W4_HESS_SET)
+        if e is None:   # a folder of other kinds (HYPERPAN_W4_HESS_SET)
             continue
         K = e['K']
         h = np.fromfile(os.path.join(d, e['file']), np.float32).reshape(K, K).astype(np.float64) * w
@@ -382,7 +382,7 @@ def main():
                           + (f' x {a.s2f}' if a.s2f != 1 else ''), 'scale2_groups': 'GDN in_proj [a;b;qkv;z] one; others own'},
                'hessians': {'dirs': [os.path.basename(os.path.normpath(d)) for d in a.hess], 'rows': results[0]['hrows'] if results else 0},
                'calibration': json.load(open(a.corpus)) if a.corpus else None,
-               'source': os.path.basename(MODEL), 'tool': 'Nibbler tools/w4cal/w4cal.py',
+               'source': os.path.basename(MODEL), 'tool': 'Hyperpan tools/w4cal/w4cal.py',
                'matrices': [{'type': r['type'], 'layer': r['layer'], 'names': r['names'], 'scale2': r['s2'],
                              **({'proxy': r['eval']} if 'eval' in r else {})} for r in results],
                'merged_from': merged}

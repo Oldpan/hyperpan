@@ -1,10 +1,10 @@
-# tools/kld - Nibbler against the original BF16 model on a third-party engine
+# tools/kld - Hyperpan against the original BF16 model on a third-party engine
 
-How far Nibbler's output is from Qwen's original BF16 model, in the measures llama.cpp's `llama-perplexity
+How far Hyperpan's output is from Qwen's original BF16 model, in the measures llama.cpp's `llama-perplexity
 --kl-divergence` reports: mean and percentile KL divergence, how often the most likely token is the same, perplexity
-and the change in the probability of the true next token. The reference is computed by llama.cpp, not by Nibbler, so
-an error Nibbler shares with its own tests cannot hide in it. The quality gate (`tests/gate`) measures each of
-Nibbler's shortcuts against Nibbler's own unshortened engine instead.
+and the change in the probability of the true next token. The reference is computed by llama.cpp, not by Hyperpan, so
+an error Hyperpan shares with its own tests cannot hide in it. The quality gate (`tests/gate`) measures each of
+Hyperpan's shortcuts against Hyperpan's own unshortened engine instead.
 
 ## Steps
 
@@ -16,7 +16,7 @@ Nibbler's shortcuts against Nibbler's own unshortened engine instead.
    llama-perplexity -m <bf16.gguf> -f <text> -c 4096 --chunks 8 -fa on --kl-divergence-base <bf16-text.kld>
    ```
 
-2. **Nibbler reads the same tokens.** `kld.py ref` turns the base file into a gate reference (the token ids, the 256
+2. **Hyperpan reads the same tokens.** `kld.py ref` turns the base file into a gate reference (the token ids, the 256
    most likely ids of each scored position); `gate_run` with a set name that is not one of G's takes its documents from
    that file and gathers its own log-probabilities of those ids:
 
@@ -27,9 +27,9 @@ Nibbler's shortcuts against Nibbler's own unshortened engine instead.
 
    `--stage 1` is the unshortened engine. The server's own set (`kStageServe` in `src/engine/core.h`) is
    `--stage gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4` (add `kv8` for `--kv8`);
-   `--stage 2` is every group the engine can convert, which is not what the server runs. `NIBBLER_SCORE_FORM=prompt`
-   computes every position the way long prompts are read instead of the way decoding does. `NIBBLER_MODEL_DIR` picks
-   the checkpoint, `NIBBLER_MODELS` the dense side file (`w4\dense-nvfp4.safetensors`).
+   `--stage 2` is every group the engine can convert, which is not what the server runs. `HYPERPAN_SCORE_FORM=prompt`
+   computes every position the way long prompts are read instead of the way decoding does. `HYPERPAN_MODEL_DIR` picks
+   the checkpoint, `HYPERPAN_MODELS` the dense side file (`w4\dense-nvfp4.safetensors`).
 
 3. **Other llama.cpp models** (NVFP4 as GGUF, Q6_K, Q4_K, ...): step 1 with that model writes their own base file.
 
@@ -58,11 +58,11 @@ Nibbler's shortcuts against Nibbler's own unshortened engine instead.
    paired difference, not two means with their separate errors: each position's own difficulty cancels in it. A mean
    can fall while the maximum rises (project-maya PR #1938: a KV format with mean KLD -33 % and max 3.1 -> 5.6), so a
    format is judged by both. Formats that keep the newest tokens in full precision must be compared with and without
-   that window, since it lowers the mean by itself. Nibbler's kv8 has no such window: prep writes every cell in the
+   that window, since it lowers the mean by itself. Hyperpan's kv8 has no such window: prep writes every cell in the
    8-bit form, the newest too.
 
 ## Texts
 
 - `wiki`: wikitext-2-raw `wiki.test.raw`, the text most published KL-divergence tables use.
-- `code`: Nibbler's own C++ and CUDA sources (`src/`, files in path order up to about 460 KB), written in December
+- `code`: Hyperpan's own C++ and CUDA sources (`src/`, files in path order up to about 460 KB), written in December
   2026, after the model was released, so it cannot have seen them in training.

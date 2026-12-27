@@ -1,13 +1,13 @@
 #!/bin/bash
-# stop-nibbler.sh - stops the Nibbler server on a port, which gives its memory back. The server gets SIGTERM, its own
+# stop-hyperpan.sh - stops the Hyperpan server on a port, which gives its memory back. The server gets SIGTERM, its own
 # way to stop (it ends the requests and closes); one started as the systemd user service is stopped through systemd.
 # A server that is still working on requests is left running unless --force is given. Once it has ended, the script
 # waits until the memory it held is free again (a DGX Spark has been seen to take 30-60 s to give a GPU program's
-# memory back), so that a start right after it plans with all of it. The twin of stop-nibbler.ps1.
-#   stop-nibbler.sh              the server on the port of settings.json (8085)
-#   stop-nibbler.sh --force      also when requests are running
-#   stop-nibbler.sh --port 8086
-#   stop-nibbler.sh --mem-wait 0 how long to wait for the memory, in seconds (60; 0: not at all)
+# memory back), so that a start right after it plans with all of it. The twin of stop-hyperpan.ps1.
+#   stop-hyperpan.sh              the server on the port of settings.json (8085)
+#   stop-hyperpan.sh --force      also when requests are running
+#   stop-hyperpan.sh --port 8086
+#   stop-hyperpan.sh --mem-wait 0 how long to wait for the memory, in seconds (60; 0: not at all)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -31,7 +31,7 @@ bad() { printf '%s%s%s\n' "$C_RED" "$*" "$C_OFF" >&2; }
 listener() {
     local line
     if ! command -v ss > /dev/null 2>&1; then
-        bad "stop-nibbler.sh needs ss to find the server on port $1 (sudo apt install iproute2)."
+        bad "stop-hyperpan.sh needs ss to find the server on port $1 (sudo apt install iproute2)."
         return 1
     fi
     line=$(ss -ltnpH "sport = :$1" 2> /dev/null | head -n 1) || true
@@ -46,7 +46,7 @@ listen_address() {
     a=${a%:*}; a=${a%%\%*}; a=${a#\[}; a=${a%\]}
     printf '%s' "$a"
 }
-# The listen address as the host of a URL on this machine, as start-nibbler.sh has it: the loopback for the addresses
+# The listen address as the host of a URL on this machine, as start-hyperpan.sh has it: the loopback for the addresses
 # that take every interface and for localhost; any other address is the only one the server answers on
 local_host() {
     case $1 in
@@ -82,7 +82,7 @@ mem_bytes() {   # key, file
     printf '%s' $((kb * 1024))
 }
 gb() { awk -v b="$1" 'BEGIN { printf "%.1f", (b < 0 ? 0 : b) / 1073741824 }'; }
-# What the server's end gives back to MemAvailable, in bytes, counted as nibbler --plan counts a running server
+# What the server's end gives back to MemAvailable, in bytes, counted as hyperpan --plan counts a running server
 # (src/gpu/device_linux.cpp server_on_port): its device block and pinned memory by its own count (GET /health
 # "memory", which needs no API key; servers up to 0.4.6 have none), the device block only where it comes out of this
 # RAM (the DGX Spark; under WSL, which has /dev/dxg, it is the Windows host's GPU memory), and the rest of its
@@ -112,7 +112,7 @@ wait_memory() {   # bytes held, MemAvailable before the stop (bytes)
         now=$(mem_bytes MemAvailable: /proc/meminfo)
         back=$((now - before))
         if [ "$MEM_WAIT_SEC" = 0 ] || [ "$held" -lt "$MEM_SMALL" ] || [ $((back * 10)) -ge $((held * 9)) ]; then
-            good 'Nibbler stopped; its memory is free.'
+            good 'Hyperpan stopped; its memory is free.'
             if [ "$waited" = 1 ]; then
                 say "Memory available now: $(gb "$now") of $(gb "$total") GB ($(gb "$back") GB came back, $((SECONDS - t0)) s after the end)"
             else
@@ -121,12 +121,12 @@ wait_memory() {   # bytes held, MemAvailable before the stop (bytes)
             return 0
         fi
         if [ $((SECONDS - t0)) -ge "$MEM_WAIT_SEC" ]; then
-            note "Nibbler stopped, but only $(gb "$back") of the about $(gb "$held") GB it held came back within $MEM_WAIT_SEC s; the rest may still follow. A start now may get less memory: start-nibbler.sh --plan shows what it would take and get."
+            note "Hyperpan stopped, but only $(gb "$back") of the about $(gb "$held") GB it held came back within $MEM_WAIT_SEC s; the rest may still follow. A start now may get less memory: start-hyperpan.sh --plan shows what it would take and get."
             say "Memory available now: $(gb "$now") of $(gb "$total") GB"
             return 0
         fi
         if [ "$waited" = 0 ]; then
-            say "Nibbler has ended; waiting up to $MEM_WAIT_SEC s for the memory it held (about $(gb "$held") GB) to be free again ..."
+            say "Hyperpan has ended; waiting up to $MEM_WAIT_SEC s for the memory it held (about $(gb "$held") GB) to be free again ..."
             waited=1
         fi
         sleep 0.5
@@ -146,7 +146,7 @@ main() {
                 case $2 in '' | *[!0-9]*) bad "--mem-wait: $2 is not a number of seconds"; exit 2 ;; esac
                 MEM_WAIT_SEC=$((10#$2)); shift 2 ;;
             -h | --help) sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-            *) bad "stop-nibbler.sh: unknown option $1"; exit 2 ;;
+            *) bad "stop-hyperpan.sh: unknown option $1"; exit 2 ;;
         esac
     done
     if [ -z "$PORT" ] && [ -f "$HERE/settings.json" ]; then
@@ -158,10 +158,10 @@ main() {
     local owner pid name
     owner=$(listener "$PORT") || exit 1
     pid=${owner%% *} name=${owner#* }
-    if [ -z "$owner" ]; then note "Nibbler is not running on port $PORT."; exit 0; fi
-    if [ "$name" != nibbler ]; then
-        if [ "$pid" = 0 ]; then note "Port $PORT belongs to another user's program, not to your Nibbler."
-        else note "Port $PORT belongs to $name (PID $pid), not to Nibbler."; fi
+    if [ -z "$owner" ]; then note "Hyperpan is not running on port $PORT."; exit 0; fi
+    if [ "$name" != hyperpan ]; then
+        if [ "$pid" = 0 ]; then note "Port $PORT belongs to another user's program, not to your Hyperpan."
+        else note "Port $PORT belongs to $name (PID $pid), not to Hyperpan."; fi
         exit 0
     fi
 
@@ -177,7 +177,7 @@ for s in slots if isinstance(slots, list) else []:
         print("  slot %s: %s, %s tokens written" % (s.get("id"), s.get("state"), s.get("generated")))
 ' 2> /dev/null) || busy=''
         if [ -n "$busy" ]; then
-            note "Nibbler is working on $(printf '%s\n' "$busy" | wc -l) request(s); it keeps running. Use --force to stop it anyway."
+            note "Hyperpan is working on $(printf '%s\n' "$busy" | wc -l) request(s); it keeps running. Use --force to stop it anyway."
             say "$busy"
             exit 1
         fi
@@ -192,19 +192,19 @@ for s in slots if isinstance(slots, list) else []:
     # failed and is not started again; any other server gets the signal directly.
     local main_pid=''
     if command -v systemctl > /dev/null 2>&1; then
-        main_pid=$(systemctl --user show nibbler.service -p MainPID --value 2> /dev/null) || main_pid=''
+        main_pid=$(systemctl --user show hyperpan.service -p MainPID --value 2> /dev/null) || main_pid=''
     fi
     if [ -n "$main_pid" ] && [ "$main_pid" = "$pid" ]; then
-        say "Stopping nibbler.service (Nibbler on port $PORT, PID $pid) ..."
-        systemctl --user stop nibbler.service || true
+        say "Stopping hyperpan.service (Hyperpan on port $PORT, PID $pid) ..."
+        systemctl --user stop hyperpan.service || true
     else
-        say "Stopping Nibbler on port $PORT (PID $pid) ..."
+        say "Stopping Hyperpan on port $PORT (PID $pid) ..."
         kill -TERM "$pid" 2> /dev/null || true
     fi
     if ! wait_gone "$pid" "$STOP_SEC"; then
-        note "Nibbler did not end within $STOP_SEC s of SIGTERM; killing it."
+        note "Hyperpan did not end within $STOP_SEC s of SIGTERM; killing it."
         kill -KILL "$pid" 2> /dev/null || true
-        if ! wait_gone "$pid" 5; then bad 'Nibbler is still running.'; exit 1; fi
+        if ! wait_gone "$pid" 5; then bad 'Hyperpan is still running.'; exit 1; fi
     fi
     wait_memory "$held" "$before"
 }

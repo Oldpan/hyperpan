@@ -1,24 +1,24 @@
-# Swift-Qwen4-35B-A3B Adaptation for Nibbler (DGX Spark)
+# Swift-Qwen4-35B-A3B Adaptation for Hyperpan (DGX Spark)
 
-This directory contains the reproducible adaptation kit for running **`Swift-Qwen4-35B-A3B`** (NVFP4 + `Swift-Qwen4-35B-A3B-Dflash2-Agent` + custom Hessian-weighted GPTQ `dense_w4`) at full speed on stock **`Nibbler 0.4.12+`** binaries for NVIDIA DGX Spark (GB10 / Linux aarch64), with **zero C++/CUDA engine patches**.
+This directory contains the reproducible adaptation kit for running **`Swift-Qwen4-35B-A3B`** (NVFP4 + `Swift-Qwen4-35B-A3B-Dflash2-Agent` + custom Hessian-weighted GPTQ `dense_w4`) at full speed on stock **`Hyperpan 0.4.12+`** binaries for NVIDIA DGX Spark (GB10 / Linux aarch64), with **zero C++/CUDA engine patches**.
 
 > **Note on upstream engine compatibility (`v0.4.12+`)**
-> Earlier `v0.4.2` local workarounds (Linux UMA `/proc/meminfo` `MemAvailable` accounting and CUDA 13.0 `.L2::cache_hint` guards in `src/kern/hc/`) have all been superseded by upstream `Nibbler v0.4.6+` / `v0.4.12` (`src/gpu/device_linux.cpp` natively reads `/proc/meminfo` on unified memory and Linux builds target CUDA 13.0 / driver 580+). The Swift model adaptation itself requires no engine changes.
+> Earlier `v0.4.2` local workarounds (Linux UMA `/proc/meminfo` `MemAvailable` accounting and CUDA 13.0 `.L2::cache_hint` guards in `src/kern/hc/`) have all been superseded by upstream `Hyperpan v0.4.6+` / `v0.4.12` (`src/gpu/device_linux.cpp` natively reads `/proc/meminfo` on unified memory and Linux builds target CUDA 13.0 / driver 580+). The Swift model adaptation itself requires no engine changes.
 
 ---
 
 ## Why Swift-Qwen4 Needed Weight-Level Adaptation
 
-Running `TheUnderscore/Swift-Qwen4-35B-A3B-NVFP4` (11 shards, 124,267 tensors) directly on Nibbler hits two root causes:
+Running `TheUnderscore/Swift-Qwen4-35B-A3B-NVFP4` (11 shards, 124,267 tensors) directly on Hyperpan hits two root causes:
 
 1. **Cross-shard GDN split disables `kStageGdn` across all 30 linear-attention layers (`core.cpp` `all_fused` guard):**
-   - Nibbler marks each GDN layer `g.fused` only when `[in_proj_a, in_proj_b, in_proj_qkv, in_proj_z]` are stored contiguously in canonical order.
-   - If even 1 of the 30 GDN layers spans two safetensors shards, Nibbler turns off `kStageGdn` for all 30 layers, adding **~1.01 GB** of BF16 reads per decode step.
+   - Hyperpan marks each GDN layer `g.fused` only when `[in_proj_a, in_proj_b, in_proj_qkv, in_proj_z]` are stored contiguously in canonical order.
+   - If even 1 of the 30 GDN layers spans two safetensors shards, Hyperpan turns off `kStageGdn` for all 30 layers, adding **~1.01 GB** of BF16 reads per decode step.
    - `repack_swift_gdn.py` symlinks untouched shards (`01..08`) and losslessly repacks only the touched shards (`09/10/11`) in a few seconds so all 120 GDN `in_proj_*` tensors sit contiguously at the start of shard 11.
 
 2. **Fine-tuned dense weights cannot reuse the base Qwen4 `dense-nvfp4` GPTQ side file:**
    - Reusing the base checkpoint's `dense-nvfp4.safetensors` mismatches Swift's fine-tuned dense channels; passing `--no-w4` disables fast 8-bit prefill (`prompt_r16 / hc2 / gdnc / k4x2 / a16`) and drops decode speed ~17%.
-   - Running upstream `tools/w4cal/w4cal.py` against the repacked `Swift-Qwen4-35B-A3B-NVFP4-Fused` checkpoint produces a dedicated Hessian-weighted GPTQ `dense_w4` side file (`dense-nvfp4-swift-gptq.safetensors`, 560.5 MiB, 80 calibrated matrices, 77 loaded by default after Nibbler's `attn_o@11/15/19` skip).
+   - Running upstream `tools/w4cal/w4cal.py` against the repacked `Swift-Qwen4-35B-A3B-NVFP4-Fused` checkpoint produces a dedicated Hessian-weighted GPTQ `dense_w4` side file (`dense-nvfp4-swift-gptq.safetensors`, 560.5 MiB, 80 calibrated matrices, 77 loaded by default after Hyperpan's `attn_o@11/15/19` skip).
 
 ---
 
@@ -43,10 +43,10 @@ python3 tools/swift/repack_swift_gdn.py \
 
 ### 3. Calibrate Custom Swift GPTQ `dense_w4` Side File
 
-Collect Hessians (`hess_A`, `hess_B`) via Nibbler's `w4_calib` pipeline (`tools/w4cal/`) on the repacked Swift checkpoint, then run upstream `tools/w4cal/w4cal.py` with `NIBBLER_MODEL_DIR`:
+Collect Hessians (`hess_A`, `hess_B`) via Hyperpan's `w4_calib` pipeline (`tools/w4cal/`) on the repacked Swift checkpoint, then run upstream `tools/w4cal/w4cal.py` with `HYPERPAN_MODEL_DIR`:
 
 ```bash
-NIBBLER_MODEL_DIR=/path/to/Swift-Qwen4-35B-A3B-NVFP4-Fused \
+HYPERPAN_MODEL_DIR=/path/to/Swift-Qwen4-35B-A3B-NVFP4-Fused \
 python3 tools/w4cal/w4cal.py \
   --hess /path/to/hess_A /path/to/hess_B \
   --damp 0.1 --block 128 --offsets -4..1 --jobs 8 \
@@ -55,7 +55,7 @@ python3 tools/w4cal/w4cal.py \
 
 The exact calibration parameters and matrix list are recorded in [`dense-nvfp4-swift-gptq.manifest.json`](dense-nvfp4-swift-gptq.manifest.json) (`sha256: d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f63535cb7fb8`).
 
-*(Alternative without offline calibration: start Nibbler with `NIBBLER_W4_FILE=rtn` to use online RTN NVFP4 dense quantization.)*
+*(Alternative without offline calibration: start Hyperpan with `HYPERPAN_W4_FILE=rtn` to use online RTN NVFP4 dense quantization.)*
 
 ### 4. Assemble `--models` Layout & Serve
 
@@ -67,12 +67,12 @@ models-swift-gptq/
     └── dense-nvfp4.safetensors -> /path/to/dense-nvfp4-swift-gptq.safetensors
 ```
 
-Launch with [`serve_nibbler_swift.sh`](serve_nibbler_swift.sh) (or install as a user service using [`qwen4-nibbler-swift.service.example`](qwen4-nibbler-swift.service.example)):
+Launch with [`serve_hyperpan_swift.sh`](serve_hyperpan_swift.sh) (or install as a user service using [`qwen4-hyperpan-swift.service.example`](qwen4-hyperpan-swift.service.example)):
 
 ```bash
-NIBBLER_BIN="$PWD/build/hybrid-0415-cu130/bin/nibbler" \
-NIBBLER_MODELS=/path/to/models-swift-gptq \
-bash tools/swift/serve_nibbler_swift.sh
+HYPERPAN_BIN="$PWD/build/hybrid-0415-cu130/bin/hyperpan" \
+HYPERPAN_MODELS=/path/to/models-swift-gptq \
+bash tools/swift/serve_hyperpan_swift.sh
 ```
 
 ---

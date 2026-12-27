@@ -69,7 +69,7 @@ void test_judge() {
     }
 }
 
-// The App's C# edit at its sampling (2026-12-22, NIBBLER_SOURCE_TRACE): one lookup round of 21 drafts kept 12 and the
+// The App's C# edit at its sampling (2026-12-22, HYPERPAN_SOURCE_TRACE): one lookup round of 21 drafts kept 12 and the
 // 16+ class fell to 0.929; from there each 8-row DFlash round keeping 7 of 7 beat the lookup's E/T by a few percent for
 // 100+ rounds of a copy the lookup proposed right. Here the same with the prior round costs: the lookup must win again
 // after a few judged rounds, and without them it must not (the trap is real).

@@ -1,4 +1,4 @@
-# Prints Nibbler's banner at the top of the server window, like a login banner: the block-letter word and the tagline
+# Prints Hyperpan's banner at the top of the server window, like a login banner: the block-letter word and the tagline
 # in the console's own text colour (pure text, no picture), plus one line about this server.
 # Plain ASCII source (glyphs from code points), so Windows PowerShell 5.1 reads it too.
 #   banner.ps1 [-Info 'text']

@@ -1,4 +1,4 @@
-# Replays decode rounds recorded with NIBBLER_SOURCE_TRACE (src/engine/README.md "Both draft sources in one round",
+# Replays decode rounds recorded with HYPERPAN_SOURCE_TRACE (src/engine/README.md "Both draft sources in one round",
 # docs/LEVERS.md 11): per round the draft source taken and both sources' offers, so it can tell what the source not
 # taken would have kept. The first emitted token of a round is the target's own choice for row 0 whatever the drafts
 # were, and the later rounds continue the text: exact for greedy rows and the match rule, an estimate for speculative

@@ -7,7 +7,7 @@
 //   file=<path>    the text instead: the file's bytes tokenized (plain text, no chat format), repeated from its start
 //                  when more tokens are asked for than it holds
 //   chunk=<rows>   CoreOptions::prompt_chunk (default 8192); nodraft: without the drafter
-//   dump           after the last read, Core::qsa_dump (needs NIBBLER_DUMP_QSA=<dir>: the QSA pruning study)
+//   dump           after the last read, Core::qsa_dump (needs HYPERPAN_DUMP_QSA=<dir>: the QSA pruning study)
 //   decode=<N>     after the reads: a greedy Generator from the last n tokens (its own read of them), N tokens written;
 //                  prints ms per round, rows and tokens per round, tok/s and a hash of the tokens (identity across
 //                  builds and options: the decode speed at long context, src/kern/qsa README "Key16")
@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     o.slots = 1;
     o.max_context = (nmax + decode + 255) / 256 * 256 + 256;
     const bool kv8 = (engine::stage2_from_env() & engine::kStageKv8) != 0;
-    const char* k16 = std::getenv("NIBBLER_QSA_KEY16");   // Key16's copy counts in kv_gib: 660 B per token more
+    const char* k16 = std::getenv("HYPERPAN_QSA_KEY16");   // Key16's copy counts in kv_gib: 660 B per token more
     const double k16b = key16ab || (k16 && std::string(k16) == "1") ? 660.0 : 0.0;
     o.kv_gib = std::max(1.25, o.max_context * ((kv8 ? 11680.0 : 21760.0) + k16b) / (1u << 30) + 0.05);
     o.verbose = false;

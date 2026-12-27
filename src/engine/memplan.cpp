@@ -255,7 +255,7 @@ PoolPlan plan_pool(const SystemMemory& m, const PoolAsk& a) {
                               gib(a.pinned_tables), gib(n_want * a.snapshot_bytes),
                               a.pinned_host > 0 ? std::format(" and the host tier's {:.1f} GiB", gib(a.pinned_host)) : "",
                               gib(a.pinned_buffers), gib(free_now), gib(total), gib(std::max(0.0, total - free_now)),
-                              advice.empty() ? "Close other programs (another Nibbler server?) and start again" : advice);
+                              advice.empty() ? "Close other programs (another Hyperpan server?) and start again" : advice);
         if (advice.empty() && !p.kv_auto) p.error += ". Or give the conversation cache less memory (kvGib, --kv-gib)";
         if (advice.empty() && a.pinned_host > 0)
             p.error += ". The host tier can also be made smaller (hostCacheGib, --host-cache-gib)";
@@ -269,7 +269,7 @@ PoolPlan plan_pool(const SystemMemory& m, const PoolAsk& a) {
                               gib(p.device_need), gib(p.device_bytes), gib(a.graph_bytes), kKvAutoHeadroomGiB,
                               gib(p.free_share), gib(static_cast<double>(m.share)),
                               gib(used + a.device_before),
-                              share_small ? "" : "Close the other programs that use the GPU (another Nibbler server?) and "
+                              share_small ? "" : "Close the other programs that use the GPU (another Hyperpan server?) and "
                                                  "start again. ",
                               advice.empty() ? std::string(p.kv_auto ? "" : "Or give the conversation cache less memory "
                                                                             "(kvGib, --kv-gib)")

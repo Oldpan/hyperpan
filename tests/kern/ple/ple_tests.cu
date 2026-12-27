@@ -4,8 +4,8 @@
 // sequences in one window, bit for bit equal to token-by-token decode, with a ring full of NaN before each run (no
 // zeroing needed); windows of 32 rows and prompt chunks (sub-chunks over the ring, no grid barrier) equal it too.
 // Speed for 1, 8 and 32 rows. Exit 1 on any mismatch. Run through tools\gpu.ps1.
-// Linux: NIBBLER_PIN_MODE=register pins the table as the server's arena does there (mmap, pages faulted in by 16
-// threads, cudaHostRegister; NIBBLER_PIN_HUGE=1 asks for huge pages), so the gather can be timed in both modes
+// Linux: HYPERPAN_PIN_MODE=register pins the table as the server's arena does there (mmap, pages faulted in by 16
+// threads, cudaHostRegister; HYPERPAN_PIN_HUGE=1 asks for huge pages), so the gather can be timed in both modes
 // (docs/LEVERS.md 77); default cudaHostAlloc, as on Windows.
 #include <chrono>
 #include <algorithm>
@@ -165,10 +165,10 @@ int main(int argc, char** argv) {
         cudaEvent_t t0;
         auto a = std::chrono::steady_clock::now();
 #ifndef _WIN32
-        const char* pm = std::getenv("NIBBLER_PIN_MODE");
+        const char* pm = std::getenv("HYPERPAN_PIN_MODE");
         registered = pm && std::string_view(pm) == "register";
         if (registered) {
-            const char* hg = std::getenv("NIBBLER_PIN_HUGE");
+            const char* hg = std::getenv("HYPERPAN_PIN_HUGE");
             const bool huge = hg && std::string_view(hg) == "1";
             void* m = mmap(nullptr, table_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (m == MAP_FAILED) return std::printf("mmap of the table failed\n"), 1;
@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
                 });
             for (auto& t : th) t.join();
             CK(cudaHostRegister(host_table, table_bytes, cudaHostRegisterMapped | cudaHostRegisterPortable));
-            std::printf("table: registered mmap (NIBBLER_PIN_MODE=register%s)\n", huge ? ", huge pages" : "");
+            std::printf("table: registered mmap (HYPERPAN_PIN_MODE=register%s)\n", huge ? ", huge pages" : "");
         }
 #endif
         if (!registered) CK(cudaHostAlloc(&host_table, table_bytes, cudaHostAllocMapped | cudaHostAllocPortable));

@@ -1,15 +1,15 @@
 # corpus_replay.py - lever 12 (docs/LEVERS.md, src/engine/README.md "Copy corpus"): the request patterns the
-# cross-request copy corpus is for, against nibbler on port 8096 (never 8085) started twice: without the corpus and
+# cross-request copy corpus is for, against hyperpan on port 8096 (never 8085) started twice: without the corpus and
 # with --copy-corpus 64. In order: a new file written (the first request, nothing to copy from), the same request again
 # (a retry, greedy), the same request sampled with another seed (a retry at T 1), the file written again in a new
 # conversation with a changed spec, a subagent's edit asked again by its parent in another conversation, and new code
 # unrelated to all of them (the control: the corpus must not cost anything there). Prints per request the tokens,
-# rounds, tokens per round, drafts kept / offered, the drafts kept from the corpus (NIBBLER_TRACE's request lines) and
+# rounds, tokens per round, drafts kept / offered, the drafts kept from the corpus (HYPERPAN_TRACE's request lines) and
 # tok/s as a by-product.
 # GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 900 <basalt>\.venv\Scripts\python.exe -Is tools\corpus_replay.py
-#        build\<name>\bin\nibbler.exe [on] [off]
-# REPLAY_ARGS: nibbler's arguments (default "--model-dir D:\Models\nvidia-Qwen4-35B-NVFP4 --ctx 65536 --slots 8");
+#        build\<name>\bin\hyperpan.exe [on] [off]
+# REPLAY_ARGS: hyperpan's arguments (default "--model-dir D:\Models\nvidia-Qwen4-35B-NVFP4 --ctx 65536 --slots 8");
 # the second start adds --copy-corpus 64.
 import json
 import os

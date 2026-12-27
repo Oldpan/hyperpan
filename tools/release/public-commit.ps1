@@ -6,7 +6,7 @@
 # since the new tree would undo it. There is no permanent copy of the public tree on the build machine. The owner
 # pushes when publishing (docs\release.md).
 # Plain ASCII source; runs in Windows PowerShell 5.1 and pwsh 7.
-#   public-commit.ps1 -Message "Nibbler 0.1.3"
+#   public-commit.ps1 -Message "Hyperpan 0.1.3"
 #   public-commit.ps1 -Message "README: ..." -Commit master -ModelDir <models>\qwen4-nvfp4
 #   public-commit.ps1 -Message "Fix B" -Commit <sha> -Clone <the public folder of an earlier run>   (stacks a commit)
 # Commits go to the branch `development` (the owner merges it into main by pull request); -Branch main only on the
@@ -14,7 +14,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Message,
     [string]$Commit = 'master',
-    [string]$Remote = 'https://github.com/HelgeMagnusKeck/Nibbler.git',
+    [string]$Remote = 'https://github.com/Oldpan/hyperpan.git',
     [string]$Work = '',          # a new folder for the export and the clone; empty: one under %TEMP%
     [string]$ModelDir = '',      # the checkpoint folder (its tokenizer rebuilds tests\text\golden.bin); empty: export.ps1's
     [string]$Python = '',        # Python with the regex module; empty: export.ps1's
@@ -48,7 +48,7 @@ function Set-SourceModes([string]$Repo, [string]$Commit, [string]$Clone) {
     return , [string[]](@($plus | ForEach-Object { "+x $_" }) + @($minus | ForEach-Object { "-x $_" }))
 }
 
-if (-not $Work) { $Work = Join-Path $env:TEMP ('nibbler-public-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
+if (-not $Work) { $Work = Join-Path $env:TEMP ('hyperpan-public-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
 if (Test-Path -LiteralPath $Work) { Say "$Work exists; give a new folder." Red; exit 1 }
 New-Item -ItemType Directory -Path $Work | Out-Null
 $tree = Join-Path $Work 'export'

@@ -180,7 +180,7 @@ Defaults (bold): 4 chains -> all chains in one warp; 8 chains -> one chain per C
 64 rows (NT up to 8) was measured too and lost everywhere (gdn in_proj 81-111, q 59-79, o 42-56, k/v 9.6-12.4 us) and
 is not kept. A rerun of 40 / 64 rows gave the same order (gdn in_proj tiles 114 / 126 against 79 / 102).
 
-In the engine (ktrace of `batch_probe serve rounds 5`, three sessions, NIBBLER_MID=0 against the default in one GPU
+In the engine (ktrace of `batch_probe serve rounds 5`, three sessions, HYPERPAN_MID=0 against the default in one GPU
 lock): the NVFP4 products of a round at 40-64 rows 5.5-6.6 ms -> 3.4-4.9 ms (including the slices' prod() calls),
 the 128-row graph unchanged; src/engine README "Dense products and hc reads at 33-64 rows" has the round times.
 
@@ -258,11 +258,11 @@ Tried: besides the two register units, each warp of `prodcore::run` and `k8core:
 `cp.async.bulk.prefetch.L2` for the rest of its K-chain of its first tile (NVFP4: codes and their scales from lane 0
 and 1; BF16: one prefetch per tile row; K8: one per chain) and of its next tiles, up to a byte budget per warp, before
 `griddepcontrol.wait`. Only the decode products (`prod()`, `prod8()`, `prod8a8()`, `prod8g()`; not the 32-row slices of
-the `*_rows` calls), the budget from `NIBBLER_PREFETCH` (read once) so one binary ran both legs. This is the form the
+the `*_rows` calls), the budget from `HYPERPAN_PREFETCH` (read once) so one binary ran both legs. This is the form the
 Mistral fork kept (its README "CTA placement under PDL", -0.06 to -0.15 ms per step there). Same bits by
 construction (no arithmetic changed); `kern_prod_tests all` passed with it on, `batch_probe same` PASS.
 
-Measured (same binary, `NIBBLER_PREFETCH=0` against the budget, each lock one A and one B leg, A B then B A;
+Measured (same binary, `HYPERPAN_PREFETCH=0` against the budget, each lock one A and one B leg, A B then B A;
 `batch_probe rounds 9 slots=1,8`, median ms of a decode round, served set, NVIDIA checkpoint):
 
 | budget per warp | 1 x 1 | 1 x 8 | 8 x 1 | 8 x 4 | all 13 shapes (sum) | with the drafter block |
@@ -443,7 +443,7 @@ Decision: a small, budgeted quality loss for speed (the other engines on the DGX
 bit). The same K8 matrices (codes, row scales, fragment order unchanged) times int8 activation rows.
 
 This section is the first form, one f32 scale per row ("D1"). It was removed on 2026-12-22 (`prod8a8*`, tile format
-`kI8A8`, the A8 branch of `k8core::run`, `NIBBLER_A8_GROUP=row`, the shared expert's W8A8 `NIBBLER_A8_SHARED`, and
+`kI8A8`, the A8 branch of `k8core::run`, `HYPERPAN_A8_GROUP=row`, the shared expert's W8A8 `HYPERPAN_A8_SHARED`, and
 the test modes `k8_tests a8` / `a8check` / `a81`). `dense_a8` runs the group form below ("W8A8 groups"), which kept
 D1's quantization kernels, tile shapes and gated path. What follows is the record of D1:
 
@@ -494,7 +494,7 @@ quantization for K = 4,096 inputs (GDN r, QSA u): 33 MB bf16 read + 17 MB int8 w
 quantization of the attention read's rows). Shapes 6/7 (64 x 64 per warp) gain only at 8,192 rows; 2 steps per
 barrier (shape 4) is the best single default.
 
-Engine (`NIBBLER_STAGE2=...,dense_a8`, in kStageServe since int28, not in NIBBLER_STAGE=2): the K8 products of the
+Engine (`HYPERPAN_STAGE2=...,dense_a8`, in kStageServe since int28, not in HYPERPAN_STAGE=2): the K8 products of the
 GDN in/out_proj and attention q/k/v/o (those whose own groups are on) run W8A8 in prompt chunks and in windows, one
 quantization per input (the hc read's rows once for in_proj or q/k/v; r and u each before out_proj / o_proj).
 The W8A8 GDN out_proj still runs behind the scan: `prod8a8_quantize_gated`, today `prod8g_quantize_gated` (16
@@ -504,15 +504,15 @@ below end is done), and the gated A8 tiles wait for those; the quantization leav
 does (the last CTA zeroes its words after the PDL wait), the tiles leave the quantization's. Tested in `k8_tests a8`,
 today `a8gcheck` (writer -> gated quantization -> gated tiles, PDL graph and stream order, all rows and n_live: bits
 equal, every word zero again).
-The two variants measured below, the quantization after the whole scan (`NIBBLER_A8_GATE=0`) and out_proj / o_proj
-on K8 (`NIBBLER_A8_OUT=0`, gated), lost; their variables were removed on 2026-12-22.
+The two variants measured below, the quantization after the whole scan (`HYPERPAN_A8_GATE=0`) and out_proj / o_proj
+on K8 (`HYPERPAN_A8_OUT=0`, gated), lost; their variables were removed on 2026-12-22.
 
 Not done yet: the quantization fused into the producers (hc read_chunk / read_window for the in-projections: one CTA
 per row there, so the row amax is local; gdn::chunk and qsa::prompt write r / u per head, so a per-row scale needs a
 second pass or per-head scales with float accumulation per group); the shared expert gate+up / down (src/kern/moe
 uses `Cfg<kInt8>` with its own policies; the same kI8A8 path would serve it); per-32/64 activation scales.
 
-End to end (`forward_tests prompt speed 4096 32768`, master build int25 with NIBBLER_STAGE2=gdn,hc,head,attn_q,
+End to end (`forward_tests prompt speed 4096 32768`, master build int25 with HYPERPAN_STAGE2=gdn,hc,head,attn_q,
 attn_k,attn_o,shared,moe_y against this branch with `dense_a8` added, alternating, 3 runs each; tok/s, the machine
 drifted by about 7 % over the runs):
 
@@ -520,8 +520,8 @@ drifted by about 7 % over the runs):
 | --- | --- | ---: | --- | ---: |
 | master | 5726, 5859, 5731 | 5731 | 5190, 5324, 4955 | 5190 |
 | dense_a8 (out_proj gated) | 6264, 6069, 6122 | 6122 (+7 %) | 5992, 5522, 5778 | 5778 (+11 %) |
-| dense_a8, NIBBLER_A8_GATE=0 (1 run) | 6162 | | 5440 | |
-| dense_a8, NIBBLER_A8_OUT=0 (1 run) | 6252 | | 5657 | |
+| dense_a8, HYPERPAN_A8_GATE=0 (1 run) | 6162 | | 5440 | |
+| dense_a8, HYPERPAN_A8_OUT=0 (1 run) | 6252 | | 5657 | |
 
 Running out_proj behind the scan matters most at 32K (8,192-row chunks): without the gate, W8A8 out_proj is slower
 than K8 out_proj behind the scan (single runs; at 4K all three are within the noise).
@@ -545,7 +545,7 @@ uses the same int8 arithmetic, rule A1). `k8_tests check`, `kern_prod_tests rows
   not done. In decode it would remove the +2 % above; that needs the same producer work in hc read_window,
   gdn::window and qsa::forward (not done).
 - Shared expert (removed 2026-12-22 with the row form; src/kern/moe, `MoeScratch` / `MoePromptScratch::a8x, a8xs,
-  a8h, a8hs`; engine: `dense_a8` with `NIBBLER_A8_SHARED=1`): x quantized once per block (moe(): from the f32 rows
+  a8h, a8hs`; engine: `dense_a8` with `HYPERPAN_A8_SHARED=1`): x quantized once per block (moe(): from the f32 rows
   before the router; moe_prompt(): from xb), the gate+up sums on int8 (decode `SharedGu8A8P` on k8core with int8
   rows, prompt `SharedGuA8` on kI8A8 tiles of 64 x 128, 6 stages), h = bf16(silu((float(g) sg) xs) ((float(u) su)
   xs)), hs quantized (K = 512), the down sums on int8, ((float(sum) s) hs_scale) into the combine. `moe8_tests`:
@@ -554,18 +554,18 @@ uses the same int8 arithmetic, rule A1). `k8_tests check`, `kern_prod_tests rows
   (us/layer): moe_prompt N = 1,024 K8 2,708 -> W8A8 2,669, N = 4,096 7,679 -> 7,562 (-1.5 %: the shared products are
   a small part of the block); moe() N = 1 72.4 -> 74.7, N = 2-4 +3 us, N = 8-16 +2 us, N = 32 -4 us (the two
   quantization kernels). About +0.7 % for a prompt read and -0.7 % for a 1-row decode round: does not clearly pay, so
-  it is off unless NIBBLER_A8_SHARED=1.
+  it is off unless HYPERPAN_A8_SHARED=1.
 - End to end (`forward_tests prompt speed 4096 32768`, 2 rounds alternating, tok/s): master 5882 / 5724 and 5863 /
-  5347; dense_a8 6183 / 5861 and 6264 / 5547; dense_a8 + NIBBLER_A8_SHARED=1 6288 / 5719 and 6269 / 5493. The shared
+  5347; dense_a8 6183 / 5861 and 6264 / 5547; dense_a8 + HYPERPAN_A8_SHARED=1 6288 / 5719 and 6269 / 5493. The shared
   expert on W8A8 is not measurably faster (within the noise, 32K slightly slower in both rounds): left off.
   Identity with it on: window 17,968, prompt identity short 21 and long 6 checks passed.
 
 ### W8A8 groups (2026-12-09): a power-of-two scale per 32 values, the default of `dense_a8`
 
-Gate (emulation, `NIBBLER_GATE_DFAKE`): one scale per row (above, "D1") narrowly fails (KLD 0.0054); int8 with a
+Gate (emulation, `HYPERPAN_GATE_DFAKE`): one scale per row (above, "D1") narrowly fails (KLD 0.0054); int8 with a
 power-of-two scale per 32 values ("D2") passes clearly (KLD 0.0016). D2 is now the arithmetic of `dense_a8`; D1 stayed
-selectable with `NIBBLER_A8_GROUP=row` until 2026-12-22, when it was removed together with the shared expert's W8A8
-(`NIBBLER_A8_SHARED=1`, which existed in the row form only).
+selectable with `HYPERPAN_A8_GROUP=row` until 2026-12-22, when it was removed together with the shared expert's W8A8
+(`HYPERPAN_A8_SHARED=1`, which existed in the row form only).
 
 - Quantization (`prod8g_quantize`, `prod8g_quantize_gated`; the one-pass warp-per-row kernels of D1, with a template
   flag until D1 went): per group of 32 values amax over 4 lanes (2 shuffles), p = smallest 2^e >= amax / 127 (f32
@@ -616,8 +616,8 @@ kernel in front, default shapes):
 The D2 tiles run at ~0.8x D1 (k_proj, 8 chains on 64 x 128 tiles, 0.6-0.7x) and still 1.3-1.5x the K8 tiles. The
 quantization costs about what D1's does (DRAM-bound from 8,192 rows or K = 4,096).
 
-End to end (`forward_tests prompt speed 4096 32768`, master build int25 with NIBBLER_STAGE2=gdn,hc,head,attn_q,
-attn_k,attn_o,shared,moe_y against this branch with `dense_a8` added, D2 = default, D1 = NIBBLER_A8_GROUP=row;
+End to end (`forward_tests prompt speed 4096 32768`, master build int25 with HYPERPAN_STAGE2=gdn,hc,head,attn_q,
+attn_k,attn_o,shared,moe_y against this branch with `dense_a8` added, D2 = default, D1 = HYPERPAN_A8_GROUP=row;
 alternating master, D2, D1, 2 rounds; tok/s, noisy: master's 32K moved 5699 -> 5247 between rounds):
 
 | Form | 4K round 1 | 4K round 2 | 32K round 1 | 32K round 2 |
@@ -675,8 +675,8 @@ every value keeps its bits. Lab and the variants that did not pay: `lab/k8tma/RE
 
 Tests: `k8_tests a8gcheck` (6 tile shapes + the loop, slice, n_live 1 / 3 / 4 / 6 and gated cases == host on the five
 matrices) PASS; `lab/k8tma` compares shape 6 to shape 4 on every value of each matrix; `forward_tests` in the served
-form (NVIDIA checkpoint, `NIBBLER_STAGE2=gdn,attn_q,attn_k,attn_o,shared,hc,head,moe_y,kv8,moe_a8,dense_a8,dense_w4`,
-`NIBBLER_PROMPT_R16=1`, `HC2=1`, `A16=1`; its K8 chunks of 8,192 rows take shape 6, its 64-row K8 calls shape 1):
+form (NVIDIA checkpoint, `HYPERPAN_STAGE2=gdn,attn_q,attn_k,attn_o,shared,hc,head,moe_y,kv8,moe_a8,dense_a8,dense_w4`,
+`HYPERPAN_PROMPT_R16=1`, `HC2=1`, `A16=1`; its K8 chunks of 8,192 rows take shape 6, its 64-row K8 calls shape 1):
 `prompt identity short` 51, `long` 6, `parallel identity` 22, `cache identity` 43 checks passed.
 
 Reads (`lab/k8tma k8tma_reads 8192 32768`: two engines open at once with the server's stage-2 groups and prompt
@@ -691,7 +691,7 @@ round; NVIDIA checkpoint; tok/s, mean of the rounds and median of the per-round 
 The means move with single rounds in which the GPU slowed down (heat; one round each way), the medians do not: reads
 +1 %, what the kernel numbers predict (in_proj, q and o_proj together save about 1.5 us of a 32K read's ~130 us per
 token). Two first tries are not counted: processes in A B B A order varied by +-25 % between openings, and a run
-without `NIBBLER_STAGE2` measured nothing (a Core alone runs stage 2 with the head only: no product reaches these
+without `HYPERPAN_STAGE2` measured nothing (a Core alone runs stage 2 with the head only: no product reaches these
 tiles; that is why the reads program sets the server's groups itself).
 ### K8 copies in two's complement: dropped (2026-12-21, lever 27, branch pr-lv27, code not kept)
 
@@ -752,9 +752,9 @@ functions, now also used by `quant_g32_step`, same bits):
 - `qsa::Layer::q8 / ld_q8 / qs8`: the attention writes u the same way in all three prompt writers: `store_sel8_u`
   (prompt_sel8, a16 too; a group is lanes g 0-3 or 4-7 of one t, one 8-byte store), `store_rows_u` (dense rows) and
   `store_sel_u` (prompt_sel; a group is 8 lanes x 4 values 8 apart, single-byte stores).
-- Engine (always on since 2026-12-23, when `--no-qfuse` and `CoreOptions::prompt_qfuse` were removed; `NIBBLER_QFUSE=0`
+- Engine (always on since 2026-12-23, when `--no-qfuse` and `CoreOptions::prompt_qfuse` were removed; `HYPERPAN_QFUSE=0`
   off, `=gdn` / `=attn` one producer only, for `forward_tests prompt qfuse`): with dense_a8
-  groups, not while `NIBBLER_W4_HESS` or the gate emulation read the bf16 rows. Decode, windows, the NVFP4 chunks and
+  groups, not while `HYPERPAN_W4_HESS` or the gate emulation read the bf16 rows. Decode, windows, the NVFP4 chunks and
   the hc read (below) are unchanged.
 
 Not done: the hc read's 40 passes (8.4 ms per chunk, ~0.8 %). Its up kernel gives each of 47 CTAs 44 values of d, so
@@ -765,7 +765,7 @@ Bits: `forward_tests prompt qfuse` (new): reads of 4,096, 8,192 and 11,738 token
 rest: a 64-row chunk with the ungated out_proj; rest + 37), two engines with the passes and one with prompt_qfuse;
 states, 6 decode steps' logits and the states after them. Server form (serve set + kv8, r16, hc2, gdnc, a16): 18 / 18,
 prompt_qfuse equal to a pass engine on all 9 reads (the two pass engines differed on 1, below). On the serial scan
-(`NIBBLER_PROMPT_GDNC=0`) 16 / 18: the pass engines differed on 4 of 9 reads, and on 2 prompt_qfuse equalled neither
+(`HYPERPAN_PROMPT_GDNC=0`) 16 / 18: the pass engines differed on 4 of 9 reads, and on 2 prompt_qfuse equalled neither
 (8,192 in one call, 37 + 8,155), in the KV fingerprint only, like the pass engines among themselves; the GDN states
 and both rings were equal on every read of every engine. Those cover every out_proj / o_proj output but the last GDN
 layer's (it feeds only layer 39's K / V), so the fused codes are bit-exact wherever this test can see. Also
@@ -776,7 +776,7 @@ Found on the way (pre-existing, not from this change): the KV bytes of a K8 read
 engines in one process, with the passes in both: the KV and TAIL fingerprints take one of a few values (e.g. 4,096
 tokens: kv 7d403f20... or d1db41df...), the GDN states, the PLE ring and the drafter ring never differ, and the 6
 decode steps after the read then give other logits. Seen at 4,096 to 11,738 tokens, with and without gdnc and with
-`NIBBLER_DEAD_TAIL=0`; within one engine the identity tests pass. Not chased further here. (Found and fixed
+`HYPERPAN_DEAD_TAIL=0`; within one engine the identity tests pass. Not chased further here. (Found and fixed
 2026-12-21, branch pr-kvdet: the scales of layer 39's NVFP4 index q/k matrix were written at start by a legacy-stream
 `cudaMemcpy` that landed only after the first reads of a process's second and third engine; src/engine README
 "Weights written behind the engine's back". `prompt qfuse` now requires all three engines to be equal.)
@@ -812,7 +812,7 @@ relaxed arrive, `ld_cluster`) moved from `prod.cu` to `ptx.cuh` for both kernels
 of the loop.
 
 - Default (`prod8g_staged_default`): staged with ncap >= 24, M >= 2048, aligned rows and a slice that fits 99 KB
-  (`NIBBLER_K8_STG=0`, the loop at every row count, removed on 2026-12-22; `Prod8Launch::staged` -1 still forces the
+  (`HYPERPAN_K8_STG=0`, the loop at every row count, removed on 2026-12-22; `Prod8Launch::staged` -1 still forces the
   loop). The engine needs no change (its out_proj calls take the default; its decode
   buckets are 16 and 32 rows, so the staged kernel runs in the 32-row bucket, 17-32 rows).
 - Identity: `k8_tests stgcheck` on the five matrices: n 1..32 x caps 0 / 1 / 3 clusters and 4 steps per load, n_live /
@@ -841,8 +841,8 @@ of the loop.
 
 ## W4: the dense K8 groups as NVFP4 (2026-12-09, branch pr-w4, stage-2 modifier `dense_w4`)
 
-A speed test first (quality later, with calibrated values). `NIBBLER_STAGE2=...,dense_w4` (bit 4096; not in
-kStageServe, not in NIBBLER_STAGE=2): the matrices of the K8 groups gdn (fused in_proj [a; b; qkv; z] 12352 x 2048,
+A speed test first (quality later, with calibrated values). `HYPERPAN_STAGE2=...,dense_w4` (bit 4096; not in
+kStageServe, not in HYPERPAN_STAGE=2): the matrices of the K8 groups gdn (fused in_proj [a; b; qkv; z] 12352 x 2048,
 out_proj 2048 x 4096) and attn_q / attn_k / attn_o (q 8192 x 2048, k 512 x 2048, o 2048 x 4096 in the seven o_proj
 layers) are NVFP4 instead of K8: E2M1 codes, an E4M3 scale per 16 values, one f32 scale2 per matrix (the routed
 experts' format, K3 fragment order). 87 matrices, 1,249.7 MB per pass as K8 -> 701.7 MB as NVFP4. The shared expert
@@ -851,16 +851,16 @@ since, "More coverage" below).
 
 - Values (engine `convert_w4`): by default RTN at load from the BF16 weights (draft.h `nvfp4_compress`, the drafter's
   quantiser without its scale search: scale2 = amax / (6 448), s = e4m3(amax_16 / 6 / scale2), codes to the nearest
-  E2M1 value; `NIBBLER_W4_SEARCH=1` adds the +-1 scale search). A side file (`CoreOptions::w4_file`): calibrated values
+  E2M1 value; `HYPERPAN_W4_SEARCH=1` adds the +-1 scale search). A side file (`CoreOptions::w4_file`): calibrated values
   from a side file (names of the BF16 tensors they replace, `.weight` U8 [N][K/2] low nibble = even column,
-  `.weight_scale` E4M3 [N][K/16], `.weight_scale_2` F32), SHA-256 checked (`NIBBLER_W4_SHA256`, default the GPTQ file
+  `.weight_scale` E4M3 [N][K/16], `.weight_scale_2` F32), SHA-256 checked (`HYPERPAN_W4_SHA256`, default the GPTQ file
   w4-hdcharles-eb576ba3; 0.5 s), permuted into fragment order on the host (`prod_nvfp4_layout`). The GDN in_proj_a / _b
   rows are not in that file: they are quantised by RTN with the file's in_proj_qkv / _z scale2 (refused, RTN for the
   whole matrix, if a block would saturate). Anything missing or a wrong checksum: RTN, with a line in the report.
   (Since pr-w4def: default file and hash are our own full file, and a missing file or wrong checksum switches
-  dense_w4 off instead of RTN; `NIBBLER_W4_FILE=rtn` forced RTN until that variable was removed, 2026-12-22. "W4
+  dense_w4 off instead of RTN; `HYPERPAN_W4_FILE=rtn` forced RTN until that variable was removed, 2026-12-22. "W4
   defaults" below.)
-- `NIBBLER_W4_SKIP=<type>[@a[-b]],...` (types `gdn_in` = the fused in_proj, `gdn_out`, `attn_q`, `attn_k`,
+- `HYPERPAN_W4_SKIP=<type>[@a[-b]],...` (types `gdn_in` = the fused in_proj, `gdn_out`, `attn_q`, `attn_k`,
   `attn_o`; `@a-b` model layers a..b, default all): those matrices stay K8 (with dense_a8 on its int8 rows) while
   the others are NVFP4; a GDN layer may mix (in_proj NVFP4 and out_proj K8 or the other way). The engine prints
   the dense_w4 line (matrices, MB per pass as NVFP4 and as K8, the skip list and how many stay K8) also without
@@ -895,7 +895,7 @@ at 24-32 (K3 at 16-32 rows reads at 46-57 % of the memory rate, "Speed" above); 
 windows: `drafted m5` copy/01 (lookup drafts) 22.0 -> 7.6 tokens per round, 810 -> 413 tok/s. Prompt chunks lose
 6-7 %: K3's f16 tiles run at about 56 TFLOPS against the D2 int8 tiles' 85-94.
 
-Sanity (greedy, nibbler-run, chat cases 01, 03, 07, 08; A vs B RTN vs B side file): every reply is fluent and on
+Sanity (greedy, hyperpan-run, chat cases 01, 03, 07, 08; A vs B RTN vs B side file): every reply is fluent and on
 topic (the story, a correct is_prime with explanation, German Berlin sights, 7 x 13 = 91); the lossy forms change the
 wording after a few tokens (the RTN story ends after one sentence, the file one after 90 tokens, A runs on).
 
@@ -940,15 +940,15 @@ matrices that were still BF16: v_proj 512 x 2048, the index q/k projection 640 x
 and o_proj 2048 x 4096 of layers 11, 15, 19. Prompt paths: attention v / index key read the MoE scratch's f16
 `xh`, o_proj 11/15/19 round u like the other o_proj layers (`out16_h`). Bytes per pass: shared 63.2 MB (K8) ->
 35.4, v 21.0 (BF16) -> 5.9, index q/k 26.2 -> 7.4, o 11/15/19 50.3 -> 14.2; all dense_w4 matrices 150 (140 from
-the side file), 764.6 MB per pass (before 1,410.4 MB: K8 1,312.9 + BF16 97.5). `NIBBLER_W4_SKIP` takes the types
+the side file), 764.6 MB per pass (before 1,410.4 MB: K8 1,312.9 + BF16 97.5). `HYPERPAN_W4_SKIP` takes the types
 `shared` (stays K8), `attn_v`, `attn_ik` and `attn_o@11` etc. (stay BF16).
 
 Identity (w4dec5, serving set + dense_w4 + side file): `forward_tests window` 17,968 checks, `prompt identity short`
-21, `cache` 43, `parallel` 22 (also with `NIBBLER_W4_SKIP=shared@0-9,attn_o@11`): all pass; kern_moe_tests check,
+21, `cache` 43, `parallel` 22 (also with `HYPERPAN_W4_SKIP=shared@0-9,attn_o@11`): all pass; kern_moe_tests check,
 moe8_tests check pass.
 
 Speed (order A B C K K C B A, 15 s pauses, 57-80 C, 2,255-2,476 MHz; A = pr-w4 base build, B = this branch with
-`NIBBLER_W4_SKIP=attn_v,attn_ik,attn_o@11,attn_o@15,attn_o@19,shared` = staged kernel only, C = this branch, all
+`HYPERPAN_W4_SKIP=attn_v,attn_ik,attn_o@11,attn_o@15,attn_o@19,shared` = staged kernel only, C = this branch, all
 with serving set + dense_w4 + side file; K = this branch, serving set without dense_w4 = K8 + dense_a8).
 `forward_tests speed 5`, ms per round (keep W):
 
@@ -985,7 +985,7 @@ shared expert (moe start / down kernels need an NVFP4 branch) and the BF16 attn_
 
 ### W4 calibration: our own GPTQ side file (2026-12-09, branch pr-w4cal)
 
-- Statistics: `NIBBLER_W4_HESS=<dir>` (engine debug switch, default off; refused with dense_w4) adds one kernel per
+- Statistics: `HYPERPAN_W4_HESS=<dir>` (engine debug switch, default off; refused with dense_w4) adds one kernel per
   matrix input to the prompt chunk graphs (engine kernels.cu `hess_accum`: H += X^T X on the bf16 rows the products
   read, wmma bf16 with f32 accumulators, only the 128-tiles on and above the diagonal) for the GDN in_proj and
   out_proj inputs and the attention q/k/v and o_proj inputs of all 40 layers (80 matrices, 3.36 GB f32 outside the
@@ -1008,7 +1008,7 @@ every one of the 90 matrices (o_proj of all 10 layers counted). Damp 0.003 to
   0.05, offsets -7..+2 and scale2 x 1.09 change the proxy by < 2 %.
 - File: `<models>\w4-own-20261209-d01\dense-nvfp4.safetensors` (fit on A + B, 716 MB, sha256
   af9b3247fe53a9b9b2a3c7de8fd10ebea2e60f9c0ef3efe569f1a0130152f814, manifest next to it; damp 0.01:
-  w4-own-20261209, 7115e29d...). Load: `--w4-file <file>` with `NIBBLER_W4_SHA256=<hash>`; all 87 matrices from it.
+  w4-own-20261209, 7115e29d...). Load: `--w4-file <file>` with `HYPERPAN_W4_SHA256=<hash>`; all 87 matrices from it.
 
 Gate (cumulative against stage 1, the serving set + dense_w4; forced: output-position delta NLL and mean KLD below
 2048; free: RESULT; serving set without dense_w4: -0.00228 / 0.0170 / PASS):
@@ -1030,7 +1030,7 @@ this size. Within the budget (forced output delta NLL <= +0.005, free gate passe
 - Hessians for the rest: attn_v and the index q/k projection read the attention input (the existing `attn_in`),
   o_proj 11/15/19 have their `attn_o` ones (all 10 layers were captured). New: the shared expert's input (`sh_in`,
   the bf16 xb its gate+up read) and its hs (`sh_down`) in layers 0..19, from the same corpus halves A / B
-  (`NIBBLER_W4_HESS_SET=sh_in,sh_down`: only those; 107 / 101 s each, 540,435 / 517,196 rows as before).
+  (`HYPERPAN_W4_HESS_SET=sh_in,sh_down`: only those; 107 / 101 s each, 540,435 / 517,196 rows as before).
 - Solver: `w4cal.py` types `attn_v`, `attn_ik`, `shared` (gate_proj + up_proj, one scale2: the engine fuses them),
   `shared_down`; same method (damp 0.1). Held-out proxy (fit A, evaluated on B; HDCharles in brackets, RTN after it):
   attn_v 0.00229 (0.00285, RTN 0.00441), index q/k 0.00106 (not in that file; RTN 0.00245), shared gate+up 0.00153
@@ -1072,10 +1072,10 @@ without gdn_out, i.e. skip `gdn_out,shared,attn_v,attn_ik,attn_o@11,attn_o@15,at
   gdn_out fail it too.
 - dense_w4 is in `kStageServe` with these defaults; without a valid side file it is off (int29's K8), never RTN.
 
-Identity (w4def2, `NIBBLER_STAGE2` = serving set + dense_w4, file and skip list from the defaults): `forward_tests
+Identity (w4def2, `HYPERPAN_STAGE2` = serving set + dense_w4, file and skip list from the defaults): `forward_tests
 window` 17,968 checks, `prompt identity short` 21, `cache` 43, `parallel` 22, `server_tests` 3,675: all pass. The
 real server with nothing set prints the dense_w4 line (77 from the side file, skip ... (default)) and answers; a
-missing file or a wrong `NIBBLER_W4_SHA256` gives `WARNING: dense_w4 is OFF` and int29's precision line.
+missing file or a wrong `HYPERPAN_W4_SHA256` gives `WARNING: dense_w4 is OFF` and int29's precision line.
 
 Speed (A = int29, its serving set; B = w4def2, serving set + dense_w4 defaults; order A B B A, 15 s pauses, 52-55 C,
 2,340-2,366 MHz):
@@ -1095,7 +1095,7 @@ text may not repeat). Prompt chunks lose 6 % (K3's f16 tiles, "W4" above).
 ### Prompt chunks on K8, windows on NVFP4 (2026-12-09, branch pr-promptk8, `prompt_k8`)
 
 dense_w4 cost prompt reading 6-7 % (K3's f16 tiles against the D2 int8 tiles). With `prompt_k8` (default on with
-dense_w4, `NIBBLER_PROMPT_K8=0` off; engine README "prompt_k8") the dense_w4 matrices that were K8 keep that form
+dense_w4, `HYPERPAN_PROMPT_K8=0` off; engine README "prompt_k8") the dense_w4 matrices that were K8 keep that form
 too: prompt chunks run them as K8 + dense_a8, windows as NVFP4. 57 of the 77 default matrices (GDN in_proj, q, k,
 o_proj of the seven kAttnOLayers; v and the index q/k were BF16 and stay NVFP4). Memory: 997.8 MB of K8 placed
 behind the NVFP4 bytes inside the old BF16 tensors (9/16 + 1 of 2 bytes per value): no extra device memory.
@@ -1116,7 +1116,7 @@ Speed (master int36 (A) against this branch (B), serving set + dense_w4, order A
 per round; the round time, what decoding costs, is the same.)
 
 Quality (gate_run, reference stage 1; budget: forced output dNLL <= serving + 0.005, free gate passes). Serving =
-score mode on NVFP4 (equal to int36); "K8 form" = `NIBBLER_SCORE_FORM=prompt` (every scored row through the K8
+score mode on NVFP4 (equal to int36); "K8 form" = `HYPERPAN_SCORE_FORM=prompt` (every scored row through the K8
 prompt form, the form prompt reads now write their KV / GDN state with):
 
 | | forced: mean KLD | forced: output dNLL | free: output dNLL (95 % bound) | free: safe steps lost | free gate |
@@ -1126,7 +1126,7 @@ prompt form, the form prompt reads now write their KV / GDN state with):
 
 Identity (build pk8, serving set): prompt_k8 on - `prompt identity short` 21 and `long` 6 (against 64-token chunk
 reads), `cache` 43 (runs with prompt_k8 off), `cache k8` 55 (two passes, each with a new cache), `parallel` 22,
-`window` 17,968, `gate_probe identity`: all pass. NIBBLER_PROMPT_K8=0 - `prompt identity short` 21 and `long` 6
+`window` 17,968, `gate_probe identity`: all pass. HYPERPAN_PROMPT_K8=0 - `prompt identity short` 21 and `long` 6
 (against 32-row windows, as before), `parallel` 22, `gate_probe identity`: all pass.
 
 ### W4 side file from public text (2026-12-10, branch pr-w4pub): not adopted
@@ -1134,9 +1134,9 @@ reads), `cache` 43 (runs with prompt_k8 off), `cache k8` 55 (two passes, each wi
 - Aim: a dense_w4 side file that may ship. The default file's corpus holds Claude Code session transcripts; this
   one is fitted only on text that may be published.
 - Corpus (`tools/w4cal/generate.py`, `tools/w4cal/corpus.py`; public manifest `calib/corpus.manifest.json` next to
-  the file): Python 3.13 stdlib sources and pydoc topics (PSF-2.0); Nibbler's tracked code and Markdown at dc0ac95
+  the file): Python 3.13 stdlib sources and pydoc topics (PSF-2.0); Hyperpan's tracked code and Markdown at dc0ac95
   (MIT; home paths, LAN addresses and e-mail addresses replaced; nothing from tests/golden or tests/gate/ref); and
-  conversations the model wrote itself on a Nibbler server with dense_w4 off (8 at once), rendered by
+  conversations the model wrote itself on a Hyperpan server with dense_w4 off (8 at once), rendered by
   `/apply-template` as Qwen chat: code in 10 languages, think-then-code, prose, German, Chinese, and agent tasks
   with three tool-schema styles against a simulated workspace. Only the first 300 of generate.py's 600 shuffled jobs
   ran (568 requests, 518,376 model-written tokens): all 600 would have given ~1.4M tokens, more than the old corpus.
@@ -1147,8 +1147,8 @@ reads), `cache` 43 (runs with prompt_k8 off), `cache k8` 55 (two passes, each wi
 | --- | --- | --- | --- |
 | Python stdlib | 107,604 | generated: agent | 226,414 |
 | pydoc topics | 39,769 | generated: code | 202,736 |
-| Nibbler code | 91,988 | generated: think-then-code | 89,917 |
-| Nibbler docs | 63,964 | generated: snippets | 70,213 |
+| Hyperpan code | 91,988 | generated: think-then-code | 89,917 |
+| Hyperpan docs | 63,964 | generated: snippets | 70,213 |
 | generated: German | 51,136 | generated: prose | 57,995 |
 | generated: Chinese | 74,072 | | |
 
@@ -1174,7 +1174,7 @@ Identity with the new file (serving set + dense_w4): `forward_tests window` 17,9
 51 and `long` 6, `cache` 43, `cache k8` 59, `parallel` 22, `gate_probe identity`: all pass.
 
 Speed (server defaults on 8087, A = default file, B = new file, order A B B A, 15 s pauses, 51-53 C, 2,346-2,359
-MHz; the speed test's requests, seed 42, no thinking; tokens per round from `NIBBLER_TRACE`):
+MHz; the speed test's requests, seed 42, no thinking; tokens per round from `HYPERPAN_TRACE`):
 
 | Test | A1 / A4 tok/s | B2 / B3 tok/s | B / A | tokens per round A1, A4 / B2, B3 | drafts kept A / B |
 | --- | --- | --- | --- | --- | --- |
@@ -1194,7 +1194,7 @@ and A4 on C++: 3.64 and 4.12 per round), but each B mean is below its A mean.
 
 - Aim: the mix of the default file's corpus (about 35 % model-written) instead of v1's 72 %. Corpus v2
   (`corpus.py --repo`, the same tools; public manifest `calib/corpus.manifest.json` next to the file): Python stdlib
-  and pydoc topics as in v1; human-written code and Markdown from Nibbler (MIT), Basalt (MIT, e389f4ec) and Strata
+  and pydoc topics as in v1; human-written code and Markdown from Hyperpan (MIT), Basalt (MIT, e389f4ec) and Strata
   (MIT, 8db8753d; its JS / TS and its German and Chinese README pages): the files of each repository's HEAD commit
   read with git, without third-party / vendored folders, build output, test fixtures and data, generated, minified
   or SYCLomatic files, and code whose head names a licence, a copyright or an origin elsewhere; at most 30,000
@@ -1206,8 +1206,8 @@ and A4 on C++: 3.64 and 4.12 per round), but each B mean is below its A mean.
 | --- | --- | --- | --- | --- | --- |
 | Python stdlib | 723,199 | 198,264 | generated: agent | 472,306 | 146,592 |
 | pydoc topics | 304,732 | 73,900 | generated: code | 202,878 | 53,648 |
-| Nibbler code | 172,857 | 56,199 | generated: think-then-code | 121,437 | 31,609 |
-| Nibbler docs | 153,497 | 56,138 | generated: snippets | 80,030 | 21,620 |
+| Hyperpan code | 172,857 | 56,199 | generated: think-then-code | 121,437 | 31,609 |
+| Hyperpan docs | 153,497 | 56,138 | generated: snippets | 80,030 | 21,620 |
 | Basalt code | 172,572 | 53,815 | generated: prose | 68,933 | 16,900 |
 | Basalt docs | 132,596 | 38,693 | generated: German | 191,028 | 51,136 |
 | Strata code (Python, C++, CUDA) | 187,635 | 54,685 | generated: Chinese | 208,707 | 74,072 |
@@ -1282,15 +1282,15 @@ fitted on a corpus with Claude Code transcripts that is not published). Installs
 
 **Corpus v3** (public text only: no transcripts, no user documents, nothing from this machine beyond this repo's
 tracked files; manifests with relative names in `D:\Models\w4-pub3-20261220\calib\`). Three parts, Hessians per part
-(`NIBBLER_W4_HESS_SET=gdn_in,attn_in,attn_o`, the kinds the 77 loaded matrices read), summed by rows:
+(`HYPERPAN_W4_HESS_SET=gdn_in,attn_in,attn_o`, the kinds the 77 loaded matrices read), summed by rows:
 
 | Part | What | Tokens read (A / B) |
 | --- | --- | --- |
-| v1 | v1's corpus unchanged (stdlib, pydoc, Nibbler, 518K model-written tokens) | 540,727 / 535,081 |
+| v1 | v1's corpus unchanged (stdlib, pydoc, Hyperpan, 518K model-written tokens) | 540,727 / 535,081 |
 | pub | `corpus.py --pub-root` (new source (e)): 15 public repositories, release tarballs of a tag (curl.exe): Newtonsoft.Json, Humanizer, Polly (C#), lodash, express, axios (JS), zod, ky (TS), fmt (C++), ripgrep (Rust), cobra (Go), gson (Java), the Rust book in English, German (rustbook-de) and Chinese (trpl-zh-cn); MIT, BSD-3-Clause, Apache-2.0 | 300,246 / 316,913 |
-| gen3 | `generate3.py` (new; server with dense_w4 off, 8 at once): 211 of its 330 conversations, 485,421 tokens written: new code in the speed test's form (70, tasks not among draftprobe's), multi-turn code edits returning whole files (42), JSON answers (35), long-document Q&A 4K-12K tokens incl. German / Chinese chapters (43), agent sessions of up to 14 requests on the stdlib, Nibbler and the public repositories (38); long categories in pieces of up to 48,000 characters, read with `w4_calib --seq 16384` | 564,658 / 557,905 |
+| gen3 | `generate3.py` (new; server with dense_w4 off, 8 at once): 211 of its 330 conversations, 485,421 tokens written: new code in the speed test's form (70, tasks not among draftprobe's), multi-turn code edits returning whole files (42), JSON answers (35), long-document Q&A 4K-12K tokens incl. German / Chinese chapters (43), agent sessions of up to 14 requests on the stdlib, Hyperpan and the public repositories (38); long categories in pieces of up to 48,000 characters, read with `w4_calib --seq 16384` | 564,658 / 557,905 |
 
-2,815,530 tokens in all (v1: 1,075,808). Solver as before (`w4cal.py`, damp 0.1, offsets -4..+1; new: `NIBBLER_MODEL_DIR`
+2,815,530 tokens in all (v1: 1,075,808). Solver as before (`w4cal.py`, damp 0.1, offsets -4..+1; new: `HYPERPAN_MODEL_DIR`
 for the checkpoint, `<dir>@<w>` weights a Hessian folder), types gdn_in, attn_q/k/v/ik, attn_o (80 matrices,
 430 s); gdn_out and the shared expert, which the skip list keeps K8, are v1's bytes (`--merge`).
 

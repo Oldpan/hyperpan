@@ -71,7 +71,7 @@ void finish() {
 }  // namespace
 
 extern "C" int InitializeInjection() {
-    const char* path = std::getenv("NIBBLER_PROBE_ACTIVITY");
+    const char* path = std::getenv("HYPERPAN_PROBE_ACTIVITY");
     if (!path || !*path || output) return 1;
     output = std::fopen(path, "w");
     if (!output) {

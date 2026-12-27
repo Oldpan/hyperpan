@@ -1,20 +1,20 @@
 #!/bin/bash
-# start-nibbler.sh - starts the installed Nibbler server (bin/nibbler next to this script) with the settings of
+# start-hyperpan.sh - starts the installed Hyperpan server (bin/hyperpan next to this script) with the settings of
 # settings.json: in this terminal until Ctrl+C, or with --service in the background as the systemd user service.
-# The Linux twin of start-nibbler.ps1: the same settings.json keys become the same options of the server.
-#   start-nibbler.sh                 in the foreground: the script replaces itself with the server, whose output
+# The Linux twin of start-hyperpan.ps1: the same settings.json keys become the same options of the server.
+#   start-hyperpan.sh                 in the foreground: the script replaces itself with the server, whose output
 #                                    goes to this terminal (or wherever the script's was sent); Ctrl+C stops it
-#   start-nibbler.sh --service       start nibbler.service (systemctl --user) and wait until the server answers
-#   start-nibbler.sh --port 8086     another port than settings.json's (one server per port)
-#   start-nibbler.sh --plan          what a start would take, as "nibbler --plan" prints it (one line of JSON: the GPU
+#   start-hyperpan.sh --service       start hyperpan.service (systemctl --user) and wait until the server answers
+#   start-hyperpan.sh --port 8086     another port than settings.json's (one server per port)
+#   start-hyperpan.sh --plan          what a start would take, as "hyperpan --plan" prints it (one line of JSON: the GPU
 #                                    and pinned memory, and why it would not fit); starts nothing
-#   start-nibbler.sh --print-only    print the server's command line and start nothing (for tests)
-#   start-nibbler.sh --fake          tests only: the fake engine (no GPU, no weights; it still reads the tokenizer)
-#   start-nibbler.sh -- <options>    more options for nibbler itself, after those from the settings ("bin/nibbler
+#   start-hyperpan.sh --print-only    print the server's command line and start nothing (for tests)
+#   start-hyperpan.sh --fake          tests only: the fake engine (no GPU, no weights; it still reads the tokenizer)
+#   start-hyperpan.sh -- <options>    more options for hyperpan itself, after those from the settings ("bin/hyperpan
 #                                    --help" lists them); not with --service, which starts with settings.json alone
 # settings.json keys, the same as on Windows: port, ctx, slots, listen, apiKey, kvGib, w4File, modelDir (the folder
 # that holds the checkpoint's files when they are not in models/qwen4-nvfp4: --model-dir), promptK8 ("on"/"off":
-# NIBBLER_PROMPT_K8), alias, images (false: --no-vision), imageMaxPixels, imageCacheMib, imageFetch (false:
+# HYPERPAN_PROMPT_K8), alias, images (false: --no-vision), imageMaxPixels, imageCacheMib, imageFetch (false:
 # --no-image-fetch), imageFetchPrivate (true: --image-fetch-private, pictures from the local network too),
 # unknownCallsAsText (true: --unknown-calls-as-text), thinkingLoop, answerRoom, allowedHosts and trustedOrigins (lists), promptChunk, kv8 and qsaKey16
 # (false: --no-kv8, --no-qsa-key16; on by default since 2026-12-20), promptK8Min, copyWide and snapStride (0:
@@ -28,7 +28,7 @@
 # 3,0.1), copyCorpusMib (MiB: --copy-corpus, earlier requests' text as lookup drafts for later ones, exact, off by
 # default: a timing side channel between users; absent or 0: off), kvDiskDir (a folder: --kv-disk-dir, the cached
 # conversations kept across a restart; off by default, it stores what users wrote; a folder in the user's own home,
-# e.g. ~/.local/share/nibbler/kv-cache, made with mode 0700, its files 0600) and kvDiskGib (GiB: --kv-disk-gib;
+# e.g. ~/.local/share/hyperpan/kv-cache, made with mode 0700, its files 0600) and kvDiskGib (GiB: --kv-disk-gib;
 # absent: the server's 8), kvOnDemand (true: --kv-on-demand, the conversation cache takes GPU memory as
 # conversations need it; absent or false: off). A key that is absent leaves the server's default.
 # Keys of options the server no longer has are ignored: promptR16, promptHc2, promptGdnc, promptK4x2, promptA16,
@@ -37,7 +37,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-EXE=$HERE/bin/nibbler
+EXE=$HERE/bin/hyperpan
 WAIT_SEC=90   # --service: how long to wait for /health (on Windows the model loads in 10-15 s)
 
 if [ -t 1 ]; then
@@ -50,7 +50,7 @@ good() { printf '%s%s%s\n' "$C_GREEN" "$*" "$C_OFF"; }
 note() { printf '%s%s%s\n' "$C_YELLOW" "$*" "$C_OFF" >&2; }
 die() { printf '%s%s%s\n' "$C_RED" "$*" "$C_OFF" >&2; exit 1; }
 
-# settings.json as the server's command line, in the order start-nibbler.ps1 builds it. Prints records ended by a
+# settings.json as the server's command line, in the order start-hyperpan.ps1 builds it. Prints records ended by a
 # zero byte: "ok" or "error", a message (notes, or the error), the port, context, slots, listen address, promptK8,
 # then one record per argument.
 PY=$(cat <<'PYEOF'
@@ -115,7 +115,7 @@ if s.get('ngramSsd') is True:
     a += ['--ngram-ssd']
     cache_mib = number(s.get('ngramCacheMib'), int)
     if cache_mib and cache_mib > 0: a += ['--ngram-cache-mib', cache_mib]
-# after the n-gram options, where start-nibbler.ps1 puts it
+# after the n-gram options, where start-hyperpan.ps1 puts it
 if s.get('gdn16') is True:
     a += ['--gdn16']
 elif s.get('gdn16') is False:
@@ -129,7 +129,7 @@ host_cache = number(s.get('hostCacheGib'), float)
 if host_cache and host_cache > 0: a += ['--host-cache-gib', text(host_cache)]
 if s.get('ultra') is True:
     a += ['--ultra']   # Ultra mode (lossy speed levers; off by default)
-    # its acceptance, top K and ratio A, for greedy and sampled requests: only with it, as start-nibbler.ps1
+    # its acceptance, top K and ratio A, for greedy and sampled requests: only with it, as start-hyperpan.ps1
     for key, flag in (('ultraAccept', '--ultra-accept'), ('ultraAcceptSampled', '--ultra-accept-sampled')):
         if str(s.get(key) or '').strip(): a += [flag, str(s[key]).strip()]
 corpus_mib = number(s.get('copyCorpusMib'), int)   # the copy corpus (exact; off by default: a side channel between users)
@@ -153,7 +153,7 @@ else:
     elif w4:
         if os.path.isfile(w4): a += ['--w4-file', w4]
         else: notes.append('Note: the W4 file %s does not exist; the server uses the one in its models folder.' % w4)
-# the rest of nibbler's options; a key that is absent leaves the server's default (0 is a value: thinkingLoop 0 and
+# the rest of hyperpan's options; a key that is absent leaves the server's default (0 is a value: thinkingLoop 0 and
 # answerRoom 0 turn those off)
 if s.get('alias'): a += ['--alias', s['alias']]
 if s.get('images') is False: a += ['--no-vision']
@@ -179,7 +179,7 @@ PYEOF
 # answer would pass a running server for a free port.
 listener() {
     local line
-    command -v ss > /dev/null 2>&1 || die "start-nibbler.sh needs ss to see whether Nibbler already runs on port $1 (sudo apt install iproute2)."
+    command -v ss > /dev/null 2>&1 || die "start-hyperpan.sh needs ss to see whether Hyperpan already runs on port $1 (sudo apt install iproute2)."
     line=$(ss -ltnpH "sport = :$1" 2> /dev/null | head -n 1) || true
     if [ -z "$line" ]; then return 0; fi
     if [[ $line =~ users:\(\(\"([^\"]*)\",pid=([0-9]+) ]]; then echo "${BASH_REMATCH[2]} ${BASH_REMATCH[1]}"; else echo '0 ?'; fi
@@ -248,13 +248,13 @@ main() {
                 case $PORT in '' | *[!0-9]*) die "--port: $PORT is not a port number" ;; esac ;;
             --) shift; MORE=("$@"); break ;;
             -h | --help) sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-            *) die "start-nibbler.sh: unknown option $1 (--help lists the options; options for nibbler itself go after --)" ;;
+            *) die "start-hyperpan.sh: unknown option $1 (--help lists the options; options for hyperpan itself go after --)" ;;
         esac
     done
     if [ ! -x "$EXE" ]; then
-        die "No bin/nibbler next to this script ($HERE): this is the start script of an installation (install.sh). A build from the repository is started directly, see docs/linux.md."
+        die "No bin/hyperpan next to this script ($HERE): this is the start script of an installation (install.sh). A build from the repository is started directly, see docs/linux.md."
     fi
-    command -v python3 > /dev/null 2>&1 || die 'start-nibbler.sh needs python3 to read settings.json (sudo apt install python3).'
+    command -v python3 > /dev/null 2>&1 || die 'start-hyperpan.sh needs python3 to read settings.json (sudo apt install python3).'
 
     local R=() status message k8 ARGS
     mapfile -d '' -t R < <(python3 -I -c "$PY" "$HERE" "$FAKE" "$PORT")
@@ -268,12 +268,12 @@ main() {
     local KEYED=0 w
     for w in "${ARGS[@]}"; do if [ "$w" = --api-key ]; then KEYED=1; fi; done
     case $k8 in
-        on) export NIBBLER_PROMPT_K8=1 ;;
-        off) export NIBBLER_PROMPT_K8=0 ;;
+        on) export HYPERPAN_PROMPT_K8=1 ;;
+        off) export HYPERPAN_PROMPT_K8=0 ;;
     esac
 
     if [ "$PRINT_ONLY" = 1 ]; then
-        local line=nibbler w
+        local line=hyperpan w
         for w in "${ARGS[@]}"; do line+=" $(shell_word "$w")"; done
         say "$line"
         exit 0
@@ -285,8 +285,8 @@ main() {
     owner=$(listener "$PORT") || exit 1
     if [ -n "$owner" ]; then
         pid=${owner%% *} name=${owner#* }
-        if [ "$name" = nibbler ]; then
-            note "Nibbler is already running on port $PORT (PID $pid)."
+        if [ "$name" = hyperpan ]; then
+            note "Hyperpan is already running on port $PORT (PID $pid)."
             exit 0
         fi
         if [ "$pid" = 0 ]; then die "Port $PORT is in use by another user's program."; fi
@@ -296,32 +296,32 @@ main() {
     # ---- Through the service -------------------------------------------------------------------------------------
     if [ "$SERVICE" = 1 ]; then
         if [ ${#MORE[@]} -gt 0 ] || [ "$FAKE" = 1 ]; then die '--service starts the server with settings.json alone: put the options there.'; fi
-        local unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/nibbler.service
-        if [ ! -f "$unit" ] || ! grep -qF -- "ExecStart=$(unit_word "$HERE/start-nibbler.sh")" "$unit"; then
-            die "There is no nibbler.service for this installation ($unit). Run the installer again, or start Nibbler in the terminal: start-nibbler.sh"
+        local unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/hyperpan.service
+        if [ ! -f "$unit" ] || ! grep -qF -- "ExecStart=$(unit_word "$HERE/start-hyperpan.sh")" "$unit"; then
+            die "There is no hyperpan.service for this installation ($unit). Run the installer again, or start Hyperpan in the terminal: start-hyperpan.sh"
         fi
         if ! systemctl --user show-environment > /dev/null 2>&1; then
-            die 'Your systemd user session cannot be reached from this shell (systemctl --user). Log in normally (not through su or sudo), or start Nibbler in the terminal: start-nibbler.sh'
+            die 'Your systemd user session cannot be reached from this shell (systemctl --user). Log in normally (not through su or sudo), or start Hyperpan in the terminal: start-hyperpan.sh'
         fi
-        say "Starting nibbler.service: port $PORT, context $CTX, $SLOTS slots, listening on $LISTEN"
-        systemctl --user start nibbler.service || die 'systemctl --user start nibbler.service failed; see: journalctl --user -u nibbler.service'
+        say "Starting hyperpan.service: port $PORT, context $CTX, $SLOTS slots, listening on $LISTEN"
+        systemctl --user start hyperpan.service || die 'systemctl --user start hyperpan.service failed; see: journalctl --user -u hyperpan.service'
         local t0=$SECONDS state
         while [ $((SECONDS - t0)) -lt "$WAIT_SEC" ]; do
             sleep 0.5
             if curl -fsS -m 2 -o /dev/null "http://$(local_host "$LISTEN"):$PORT/health" 2> /dev/null; then
-                good "Nibbler is ready on port $PORT after $((SECONDS - t0)) s."
+                good "Hyperpan is ready on port $PORT after $((SECONDS - t0)) s."
                 where_lines "$LISTEN" "$PORT" "$KEYED"
-                say 'Its output: journalctl --user -u nibbler.service -f'
+                say 'Its output: journalctl --user -u hyperpan.service -f'
                 exit 0
             fi
-            state=$(systemctl --user is-active nibbler.service 2> /dev/null || true)
+            state=$(systemctl --user is-active hyperpan.service 2> /dev/null || true)
             if [ "$state" != active ] && [ "$state" != activating ] && [ $((SECONDS - t0)) -ge 2 ]; then
-                printf '%s%s%s\n' "$C_RED" 'Nibbler ended while starting. The last lines of its output:' "$C_OFF" >&2
-                journalctl --user -u nibbler.service -n 15 --no-pager 2> /dev/null | sed 's/^/  /' >&2 || true
+                printf '%s%s%s\n' "$C_RED" 'Hyperpan ended while starting. The last lines of its output:' "$C_OFF" >&2
+                journalctl --user -u hyperpan.service -n 15 --no-pager 2> /dev/null | sed 's/^/  /' >&2 || true
                 exit 1
             fi
         done
-        die "Nibbler did not answer within $WAIT_SEC s; see: journalctl --user -u nibbler.service"
+        die "Hyperpan did not answer within $WAIT_SEC s; see: journalctl --user -u hyperpan.service"
     fi
 
     # ---- In the foreground ---------------------------------------------------------------------------------------
@@ -329,7 +329,7 @@ main() {
     # goes where this script's went (the terminal, the service's journal, a file the caller named).
     cd "$HERE/bin"
     if [ -t 1 ]; then
-        say "Starting Nibbler: port $PORT, context $CTX, $SLOTS slots, listening on $LISTEN. Ctrl+C stops it."
+        say "Starting Hyperpan: port $PORT, context $CTX, $SLOTS slots, listening on $LISTEN. Ctrl+C stops it."
         where_lines "$LISTEN" "$PORT" "$KEYED"
     fi
     exec "$EXE" "${ARGS[@]}"

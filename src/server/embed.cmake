@@ -1,5 +1,5 @@
 # embed.cmake - turns the dashboard page (dashboard.html, the editable source) into a C++ header with its bytes, so
-# nibbler.exe serves the page without any file beside it. Run by the build: cmake -DIN=<html> -DOUT=<header> -P embed.cmake
+# hyperpan.exe serves the page without any file beside it. Run by the build: cmake -DIN=<html> -DOUT=<header> -P embed.cmake
 # A byte array rather than a raw string: MSVC caps a string literal at 16 KiB and the page may hold UTF-8.
 if(NOT IN OR NOT OUT)
     message(FATAL_ERROR "embed.cmake: set IN and OUT")

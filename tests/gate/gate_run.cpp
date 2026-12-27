@@ -7,17 +7,17 @@
 //   gate_run <out dir> [--set all|chat|score|copy|agent] [--ref <ref dir>] [--stage 1|2|gdn,attn,..] [--null [n]]
 //
 // --set <other name> --ref <dir>: the documents are those of <dir>/<name>.bin itself (tools/kld writes such a file from
-// llama.cpp's KL-divergence base, so Nibbler scores exactly the tokens the reference engine scored).
+// llama.cpp's KL-divergence base, so Hyperpan scores exactly the tokens the reference engine scored).
 //
-// --null [n]: a null candidate, stage 1 with one weight changed by one ulp (engine NIBBLER_GATE_NULL=n, default 1:
+// --null [n]: a null candidate, stage 1 with one weight changed by one ulp (engine HYPERPAN_GATE_NULL=n, default 1:
 // the first GDN layer's in_proj_a row 0 column 0; other n: a weight of a GDN in_proj picked by a hash of n).
 // --fakeq gdn.ab,gdn.qkvz,gdn.out,attn.qkv,attn.o: stage 1 with these parts' weights replaced by their int8-row
-// values (engine NIBBLER_GATE_FAKEQ, the audit's emulation; attn.q/k/v/o take .gN .bB .dK @a-b, engine README).
-// --stage takes the groups of NIBBLER_STAGE2 (gdn, attn, attn_q, attn_k, attn_v, attn_o, shared, hc, head); the
-// engine variable NIBBLER_GATE_LAYERS=a-b moves the attn parts and the shared expert to model layers a..b.
+// values (engine HYPERPAN_GATE_FAKEQ, the audit's emulation; attn.q/k/v/o take .gN .bB .dK @a-b, engine README).
+// --stage takes the groups of HYPERPAN_STAGE2 (gdn, attn, attn_q, attn_k, attn_v, attn_o, shared, hc, head); the
+// engine variable HYPERPAN_GATE_LAYERS=a-b moves the attn parts and the shared expert to model layers a..b.
 //
-// Engine variable of the D3 emulation (tests/gate/README.md "D3 again"; score mode, NIBBLER_SCORE_FORM=prompt):
-// NIBBLER_GATE_DFAKE=[mx8|i8g32|cp][w|bf], the K8 chunk products' rows (and with w / bf their weights) emulated.
+// Engine variable of the D3 emulation (tests/gate/README.md "D3 again"; score mode, HYPERPAN_SCORE_FORM=prompt):
+// HYPERPAN_GATE_DFAKE=[mx8|i8g32|cp][w|bf], the K8 chunk products' rows (and with w / bf their weights) emulated.
 //
 // --force <dir>: forced routing, every position uses the routed experts of <dir>/<set>.experts (the reference's,
 // written by every run): the gate's precise form (tests/gate/README.md).
@@ -200,9 +200,9 @@ int main(int argc, char** argv) {
             else if (v == "2") stage = static_cast<int>(engine::kStageAvailable);
             else {
 #ifdef _MSC_VER
-                _putenv_s("NIBBLER_STAGE2", v.c_str());
+                _putenv_s("HYPERPAN_STAGE2", v.c_str());
 #else
-                setenv("NIBBLER_STAGE2", v.c_str(), 1);
+                setenv("HYPERPAN_STAGE2", v.c_str(), 1);
 #endif
                 stage = static_cast<int>(engine::stage2_from_env());
             }
@@ -251,19 +251,19 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (!fakeq.empty()) {   // the audit's emulated int8 parts (engine NIBBLER_GATE_FAKEQ): stage 1 otherwise
+    if (!fakeq.empty()) {   // the audit's emulated int8 parts (engine HYPERPAN_GATE_FAKEQ): stage 1 otherwise
 #ifdef _MSC_VER
-        _putenv_s("NIBBLER_GATE_FAKEQ", fakeq.c_str());
+        _putenv_s("HYPERPAN_GATE_FAKEQ", fakeq.c_str());
 #else
-        setenv("NIBBLER_GATE_FAKEQ", fakeq.c_str(), 1);
+        setenv("HYPERPAN_GATE_FAKEQ", fakeq.c_str(), 1);
 #endif
         stage = 0;
     }
     if (null_cand) {
 #ifdef _MSC_VER
-        _putenv_s("NIBBLER_GATE_NULL", null_sel.c_str());
+        _putenv_s("HYPERPAN_GATE_NULL", null_sel.c_str());
 #else
-        setenv("NIBBLER_GATE_NULL", null_sel.c_str(), 1);
+        setenv("HYPERPAN_GATE_NULL", null_sel.c_str(), 1);
 #endif
         stage = 0;
     }

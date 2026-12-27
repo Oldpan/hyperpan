@@ -16,7 +16,7 @@
 //                                    reuses it; a restart point 2 or 3 cells after an image (group start inside it or
 //                                    not); every cached run against a fresh read: tokens, state, head results bit for bit
 //
-// Flags: --model-dir DIR, --drafter-dir DIR (default NIBBLER_MODELS\qwen4-nvfp4 and \dflash2, src/model/devdirs.h).
+// Flags: --model-dir DIR, --drafter-dir DIR (default HYPERPAN_MODELS\qwen4-nvfp4 and \dflash2, src/model/devdirs.h).
 // Each mode loads the model once. Run through tools\gpu.ps1. Exit 0 = pass.
 #ifdef _WIN32
 #include <windows.h>

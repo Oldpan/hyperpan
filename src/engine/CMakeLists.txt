@@ -4,7 +4,7 @@
 # (generate.cpp), the conversation cache (cache.cpp) and its disk store (cache_disk.cpp, disk_store.cpp), several
 # requests at once (batch.cpp) and fp4::Engine of
 # src/server/engine_api.h (engine.cpp).
-# nibbler-run.exe: the command-line runner.
+# hyperpan-run.exe: the command-line runner.
 find_package(CUDAToolkit REQUIRED)
 # fp4_engine_mrope: the three-axis positions of images and video and their cache keys (mrope.h), pure host code
 add_library(fp4_engine_mrope STATIC mrope.cpp mrope.h)
@@ -29,9 +29,9 @@ if(NOT WIN32)
 endif()
 target_compile_options(fp4_engine PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
 
-add_executable(nibbler-run run.cpp)
-target_link_libraries(nibbler-run PRIVATE fp4_engine fp4_text)
+add_executable(hyperpan-run run.cpp)
+target_link_libraries(hyperpan-run PRIVATE fp4_engine fp4_text)
 
-if(NIBBLER_ENABLE_PROBES)
+if(HYPERPAN_ENABLE_PROBES)
     target_sources(fp4_engine PRIVATE probe.cpp probe.h)
 endif()

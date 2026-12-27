@@ -2,11 +2,11 @@
 # returns a whole file with one identifier renamed, with and without the prediction (the renamed file), when the prompt
 # shows the file with line numbers (as agents' read tools do) and as is; one sampled case; and a request without any
 # prediction (new code) to show the rest is unchanged. Each case runs A B B A (without, with, with, without); speeds
-# are the server's predicted_per_second. It starts nibbler on port 8096 (never 8085), runs, and stops it.
+# are the server's predicted_per_second. It starts hyperpan on port 8096 (never 8085), runs, and stops it.
 # GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 400 <basalt>\.venv\Scripts\python.exe -Is tools\predbench.py
-#        build\<name>\bin\nibbler.exe [control]
-# control: only the request without a prediction. PREDBENCH_ARGS="--copy-wide 128": more nibbler arguments (an
+#        build\<name>\bin\hyperpan.exe [control]
+# control: only the request without a prediction. PREDBENCH_ARGS="--copy-wide 128": more hyperpan arguments (an
 # environment variable, since gpu.ps1 would take arguments that start with - for its own).
 # The file is src/engine/policy.cpp as of master 7ba1965 (read with git show, so later edits do not change the case);
 # `max_drafts` becomes `draft_cap`.
@@ -37,7 +37,7 @@ def start(exe, extra):
     t0 = time.perf_counter()
     while True:
         if server.poll() is not None:
-            raise SystemExit("nibbler exited")
+            raise SystemExit("hyperpan exited")
         try:
             if http("/health", timeout=1)[0] == 200:
                 break
@@ -45,9 +45,9 @@ def start(exe, extra):
             pass
         if time.perf_counter() - t0 > 60:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 60 s")
+            raise SystemExit("hyperpan did not answer /health in 60 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra) or 'defaults'})", flush=True)
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra) or 'defaults'})", flush=True)
     return server
 
 

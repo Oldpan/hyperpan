@@ -19,10 +19,10 @@ Build: `build.cmd <name> src/gpu` (with `src/json+src/model+src/load+tests/load`
 | `device()`, `describe(info)` | The `DeviceInfo` of `start()`; two log lines. |
 | `check(cudaError_t, what)`, `FP4_CUDA(expr)` | A CUDA status as a `Result`. |
 | `process_memory()` | This process's `\GPU Process Memory(pid_N_luid_..)\Dedicated Usage` (in the share) and `Shared Usage` (Windows RAM, includes all pinned/mapped memory), filtered to CUDA's adapter. |
-| `server_on_port(port)` | The nibbler.exe listening on a TCP port (the TCP table, another process than this one) and the same two counters for it on the NVIDIA adapter, without CUDA: `--plan` counts the memory of the server a start would replace as free. |
+| `server_on_port(port)` | The hyperpan.exe listening on a TCP port (the TCP table, another process than this one) and the same two counters for it on the NVIDIA adapter, without CUDA: `--plan` counts the memory of the server a start would replace as free. |
 | `adapter_dedicated_used()` | All processes' dedicated usage of the adapter. |
 | `system_memory()` | The machine's memory for the start's plan (src/engine memplan.h), without a CUDA context: DXGI's dedicated video memory (the share) and shared system memory (the GPU's shared segment, a fixed fraction of Windows' RAM that mapped memory has to fit) of the NVIDIA adapter (CUDA's after `start()`, else the one with the largest share), the adapter's Dedicated and Shared Usage, Windows' RAM and its free part (`GlobalMemoryStatusEx`), the modules (`GetPhysicallyInstalledSystemMemory`). |
-| `dev_share_free()`, `ballast_bytes()` | Development only (issue #4, 2026-12-20): `NIBBLER_DEV_SHARE_FREE_GIB=<GiB>` makes the share look like one with that much free. `start()` cudaMallocs and touches a ballast of the free share less `<GiB>` right after the context and says so on stderr (`DEVELOPMENT: ... ballast ...`); `DeviceInfo::share_bytes`, `adapter_dedicated_used()` and `system_memory()` then leave it out (a smaller share, the same use). Without a context (`--plan`) `system_memory()` reports the share as its use plus `<GiB>`. Windows only. It reproduces the share's free bytes, not a smaller machine's RAM: Windows here still has ~60 GiB and spills what does not fit the share into it, where a 64 GB machine may have no room. |
+| `dev_share_free()`, `ballast_bytes()` | Development only (issue #4, 2026-12-20): `HYPERPAN_DEV_SHARE_FREE_GIB=<GiB>` makes the share look like one with that much free. `start()` cudaMallocs and touches a ballast of the free share less `<GiB>` right after the context and says so on stderr (`DEVELOPMENT: ... ballast ...`); `DeviceInfo::share_bytes`, `adapter_dedicated_used()` and `system_memory()` then leave it out (a smaller share, the same use). Without a context (`--plan`) `system_memory()` reports the share as its use plus `<GiB>`. Windows only. It reproduces the share's free bytes, not a smaller machine's RAM: Windows here still has ~60 GiB and spills what does not fit the share into it, where a 64 GB machine may have no room. |
 | `pin_launch_thread(preferred = 19)` | Calling thread onto one X925 core by CPU set (`SetThreadSelectedCpuSets`, highest `EfficiencyClass`), `THREAD_PRIORITY_HIGHEST` (base 10). Returns the logical processor. |
 | `unpin_helper_thread()` | For a thread the pinned launch thread started: Linux gives it the cores the launch thread had before its pin (a new thread inherits its creator's affinity there); Windows does nothing (selected CPU sets are not inherited). The start's helpers call it: the side file's hash, `Arena::mapped`'s fault-in threads, the loader's pinning helper, the reader threads. |
 | `PowerGate::open()` | Display-state and suspend/resume callbacks (`PowerSettingRegisterNotification(GUID_CONSOLE_DISPLAY_STATE)`, `PowerRegisterSuspendResumeNotification`). `gpu_allowed()` is false from display-off or suspend until display-on or resume: start no new GPU work then (S15 checklist 2; the 0x19C crashes). |
@@ -50,7 +50,7 @@ more. The engine's on-demand KV pool (src/engine README "On-demand KV memory"); 
 `DoneWord::create(arena)` (64 mapped bytes; `device_ptr()`, `load()`, `reset()`, `wait(seq, stream, timeout_ms)`:
 spins with `YieldProcessor`, asks `cudaStreamQuery` every 2^16 spins for a failed kernel or an idle stream that never
 wrote the word, never sleeps), `EventTimer`, `read_gbps(ptr, bytes, stream, reps)` (streaming read probe, best of reps).
-`NIBBLER_GRAPH_MEM=1` (development): one stderr line per captured graph with its nodes, the device memory its capture
+`HYPERPAN_GRAPH_MEM=1` (development): one stderr line per captured graph with its nodes, the device memory its capture
 and its instantiation took (cudaMemGetInfo, and this process's dedicated counter) and the driver's per-thread local
 memory (`cudaLimitStackSize`). An instantiated graph takes ~2.6 KiB per node and ~0.4 MiB of its own; the driver
 grows the local memory of all 48 x 1,536 threads to the largest stack a launched kernel needs (72 KiB per byte; 72 MiB
@@ -85,7 +85,7 @@ Header rule: `.cu` files are C++20 (nvcc), host code is C++23; headers that `.cu
 
 `probe.h`, `probe.cuh`, `probe.cmake`: deliberately broken forms that make one part of a round free (weight bytes,
 maths, whole kernels) to bound what any lever on it could give (src/engine README "Bound probes"). Compiled in only
-when the build is configured with `-DCMAKE_PROJECT_INCLUDE=<tree>/src/gpu/probe.cmake` (defines `NIBBLER_PROBE`); in
+when the build is configured with `-DCMAKE_PROJECT_INCLUDE=<tree>/src/gpu/probe.cmake` (defines `HYPERPAN_PROBE`); in
 any other build `FP4_PROBE(b)` is the constant false and the rest is `#ifdef`, so served code is unchanged.
 - Each kernel file that takes part ends with `FP4_PROBE_FAMILY("<name>")`: its own `__constant__` mode words (bits,
   grid range, buffer) and a setter registered with `probe::families()`. The load helpers (`ldw` in kern/prod and
@@ -120,7 +120,7 @@ any other build `FP4_PROBE(b)` is the constant false and the rest is `#ifdef`, s
   `shared_segment`, `shared_used` are 0; `ram_installed` is `MemTotal` when unified, else 0.
 - **`process_memory()`** is always an error: only NVML counts a process's GPU memory, and it is not linked.
   **`server_on_port()`** finds the server (`/proc/net/tcp` and `tcp6`, the socket among `/proc/<pid>/fd`, `comm`
-  `nibbler`) and asks it for its memory: `GET /health` on the address it listens on (1 s at most) has its `held()`
+  `hyperpan`) and asks it for its memory: `GET /health` on the address it listens on (1 s at most) has its `held()`
   count (`held.h`, `held_from_health`); `ram` is its `RssAnon` less what of the pinned and device bytes it holds. A
   server without that field (0.4.6 and before) or without an answer leaves `counted` false: its memory then stays
   counted as used by `--plan` (docs/memory.md "--plan while a server runs").
@@ -131,11 +131,11 @@ any other build `FP4_PROBE(b)` is the constant false and the rest is `#ifdef`, s
 - **`Arena`**: the same block. `create()` checks the block against the free part of that memory; `verify()` returns
   `checked = false`, `ok = true` and says why in the report. **Mapped allocations are registered**, not
   `cudaHostAlloc`'ed (issues #6/#7, lab/pin): `mmap` (private, anonymous, `MADV_DONTFORK`), the pages faulted in by up
-  to `NIBBLER_PIN_THREADS` threads (default 16; one thread below 512 MiB), then `cudaHostRegister(Mapped | Portable)`
+  to `HYPERPAN_PIN_THREADS` threads (default 16; one thread below 512 MiB), then `cudaHostRegister(Mapped | Portable)`
   and `cudaHostGetDevicePointer`; freed with `cudaHostUnregister` and `munmap`. 20 GiB under WSL in 1.7-1.9 s against
   7.0-10.0 s for one `cudaHostAlloc` (A B B A), the GPU's reads of it as fast. Under WSL the device pointer of
   registered memory is not its host pointer (`CanUseHostPointerForRegisteredMem` 0), so `HostSpan::dev` and `host`
-  differ there. `NIBBLER_PIN_MODE=alloc` brings back `cudaHostAlloc`; `NIBBLER_PIN_HUGE=1` adds `MADV_HUGEPAGE`
+  differ there. `HYPERPAN_PIN_MODE=alloc` brings back `cudaHostAlloc`; `HYPERPAN_PIN_HUGE=1` adds `MADV_HUGEPAGE`
   (WSL: 1.0-1.2 s for 20 GiB; off by default, see docs/linux.md). The mode is read in `create()`, so a wrong value
   stops the start before the load; `pin_how()` names it for the load report.
 - **`keep_awake`, `high_qos`, `PowerGate`** do nothing (the reasons are in `device_linux.cpp`); the gate is always open.

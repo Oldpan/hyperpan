@@ -1,5 +1,5 @@
 #!/bin/bash
-# install.sh - installs Nibbler for this Linux user on an NVIDIA DGX Spark (aarch64): checks the machine, copies the
+# install.sh - installs Hyperpan for this Linux user on an NVIDIA DGX Spark (aarch64): checks the machine, copies the
 # program, fetches the model files (from Hugging Face, or from a folder with --source) and checks every file's sha256,
 # then writes the systemd user service. Rerun it to repair or update: files that are already right are kept.
 # The Linux twin of install.ps1: the same layout, the same settings.json, the same models.json.
@@ -7,8 +7,8 @@
 # A file is right when its sha256 is the one models.json pins or one of its "sha256Also" (another known version of
 # the same file); downloads always fetch the pinned one. A file is replaced only by one that is complete and checked:
 # it comes as <file>.part and is renamed over the old file, so a failed download leaves the old file as it was.
-#   ./install.sh                           to ~/.local/share/nibbler, the model files from Hugging Face (45 GB)
-#   ./install.sh --target /data/nibbler    another folder
+#   ./install.sh                           to ~/.local/share/hyperpan, the model files from Hugging Face (45 GB)
+#   ./install.sh --target /data/hyperpan    another folder
 #   ./install.sh --source /mnt/usb [--link]  model files from a folder (found by file name, also behind symbolic
 #                                          links such as a Hugging Face cache; checked by sha256); --link: hard links
 #                                          instead of copies when the folder is on the same file system
@@ -33,28 +33,28 @@
 #                                          "w4": true). Without either the setting is kept (absent: on); asked once
 #                                          when it is not set yet
 #   ./install.sh --port 8086               the server's port (kept in settings.json)
-#   ./install.sh --autostart               enable the systemd user service: Nibbler starts with your user session
+#   ./install.sh --autostart               enable the systemd user service: Hyperpan starts with your user session
 #                                          (asked otherwise); --no-autostart: disable it
 #   ./install.sh --unattended              ask nothing, take the defaults
 #   ./install.sh --verify                  hash every model file again (a rerun trusts files it checked before)
 #   ./install.sh --force                   install even when a check of this machine fails
 #   --min-ram-gb / --min-disk-gb / --min-driver   the limits of the checks (for tests)
-#   NIBBLER_HF_BASE (environment)          another host for the downloads than https://huggingface.co (for tests)
+#   HYPERPAN_HF_BASE (environment)          another host for the downloads than https://huggingface.co (for tests)
 # The memory here is one pool for Linux and the GPU: there is no GPU share to set. At the end the installed
-# nibbler --plan says what a start with the settings would take. tests/installer/linux tests this script.
+# hyperpan --plan says what a start with the settings would take. tests/installer/linux tests this script.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-HF_BASE=${NIBBLER_HF_BASE:-https://huggingface.co}
+HF_BASE=${HYPERPAN_HF_BASE:-https://huggingface.co}
 HF_BASE=${HF_BASE%/}
 GIB=1073741824
 # Copied to the install folder (uninstall.sh removes the same list). The first ones must be in the package.
-REQUIRED=(start-nibbler.sh stop-nibbler.sh uninstall.sh models.json LICENSE THIRD-PARTY-NOTICES.md)
+REQUIRED=(start-hyperpan.sh stop-hyperpan.sh uninstall.sh models.json LICENSE THIRD-PARTY-NOTICES.md)
 OPTIONAL=(package.json INSTALL.txt)
-# What a start with the installer's defaults takes (192K context, 8 slots; nibbler.exe --plan on Windows, 2026-12-18,
+# What a start with the installer's defaults takes (192K context, 8 slots; hyperpan.exe --plan on Windows, 2026-12-18,
 # installer/install.ps1): about 27 GiB on the GPU and 22.75 GiB of pinned memory; since 2026-12-20 (wide copy rounds on
 # by default) 27.6 and 22.83. Here both come out of the same memory. Only for the warning before the install; the
-# installed nibbler --plan gives this machine's own numbers.
+# installed hyperpan --plan gives this machine's own numbers.
 NEED_NOW_GIB=51
 
 if [ -t 1 ]; then
@@ -89,7 +89,7 @@ ask() {   # question, default (1 yes, 0 no); returns 0 for yes
     [ "$2" = 1 ]
 }
 
-# ---- JSON: models.json, settings.json, the cache of checked files, nibbler --plan's answer (python3, no packages) --
+# ---- JSON: models.json, settings.json, the cache of checked files, hyperpan --plan's answer (python3, no packages) --
 # Fields are separated by the unit separator (0x1f): a tab would let bash's read skip empty fields.
 PY=$(cat <<'PYEOF'
 import json, os, shutil, sys
@@ -186,7 +186,7 @@ def cache_write(path):
         json.dump(dict(sorted(c.items())), f, indent=2); f.write('\n')
     os.replace(path + '.new', path)
 
-# nibbler --plan prints one line of JSON (src/server/main.cpp): ok, error, and what a start takes
+# hyperpan --plan prints one line of JSON (src/server/main.cpp): ok, error, and what a start takes
 def plan(code):
     text = sys.stdin.read()
     lines = [l for l in text.splitlines() if l.lstrip().startswith('{')]
@@ -223,21 +223,21 @@ PYEOF
 py() { python3 -I -c "$PY" "$@"; }
 
 # ---- This installation's server processes -------------------------------------------------------------------------
-# Every running nibbler whose program is <target>/bin/nibbler (a replaced file shows as "(deleted)"); a stand-in that
+# Every running hyperpan whose program is <target>/bin/hyperpan (a replaced file shows as "(deleted)"); a stand-in that
 # is a script (the tests') has the program as its interpreter's first argument.
-# Every process named nibbler (its comm), as pgrep -x nibbler lists them, from /proc alone: pgrep (procps) is not on
+# Every process named hyperpan (its comm), as pgrep -x hyperpan lists them, from /proc alone: pgrep (procps) is not on
 # every machine, and without it the old "pgrep ... || true" found no server, so the checks went on under a running one.
-nibbler_pids() {
+hyperpan_pids() {
     local d c
     for d in /proc/[0-9]*; do
         c=''
         { IFS= read -r c < "$d/comm"; } 2> /dev/null || continue   # a process that ended in between
-        if [ "$c" = nibbler ]; then echo "${d#/proc/}"; fi
+        if [ "$c" = hyperpan ]; then echo "${d#/proc/}"; fi
     done
 }
 pids_of_install() {
     local exe=$1 p link a0 a1
-    for p in $(nibbler_pids); do
+    for p in $(hyperpan_pids); do
         link=$(readlink "/proc/$p/exe" 2>/dev/null || true)
         if [ "${link% (deleted)}" = "$exe" ]; then echo "$p"; continue; fi
         a0='' a1=''
@@ -419,7 +419,7 @@ unit_word() {
     printf '"%s"' "$s"
 }
 # The listen address as the host of a URL on this machine, and this machine's address for other machines: as
-# start-nibbler.sh has them (local_host, lan_url_host)
+# start-hyperpan.sh has them (local_host, lan_url_host)
 local_host() {
     case $1 in
         '' | 0.0.0.0 | :: | '*' | localhost) printf '127.0.0.1' ;;
@@ -475,8 +475,8 @@ main() {
 
     # ---- The package ---------------------------------------------------------------------------------------------
     say ''
-    title 'Nibbler setup'
-    # ss: start-nibbler.sh and stop-nibbler.sh find the running server with it (minimal containers lack iproute2)
+    title 'Hyperpan setup'
+    # ss: start-hyperpan.sh and stop-hyperpan.sh find the running server with it (minimal containers lack iproute2)
     local t missing=() pkgs=()
     for t in python3 curl sha256sum ss; do
         if ! command -v "$t" > /dev/null 2>&1; then
@@ -491,17 +491,17 @@ main() {
     for t in "${REQUIRED[@]}"; do
         if [ ! -f "$HERE/$t" ]; then missing+=("$t"); fi
     done
-    if [ ! -f "$HERE/bin/nibbler" ]; then missing+=(bin/nibbler); fi
+    if [ ! -f "$HERE/bin/hyperpan" ]; then missing+=(bin/hyperpan); fi
     if [ ${#missing[@]} -gt 0 ]; then
-        die "This folder is not a complete Nibbler package; missing: ${missing[*]}. Unpack the whole archive and run install.sh from it."
+        die "This folder is not a complete Hyperpan package; missing: ${missing[*]}. Unpack the whole archive and run install.sh from it."
     fi
     local VERSION=''
     if [ -f "$HERE/package.json" ]; then VERSION=$(py pkg "$HERE/package.json" version); fi
-    if [ -z "$TARGET" ]; then TARGET=${XDG_DATA_HOME:-$HOME/.local/share}/nibbler; fi
+    if [ -z "$TARGET" ]; then TARGET=${XDG_DATA_HOME:-$HOME/.local/share}/hyperpan; fi
     TARGET=$(folder "$TARGET")
     if [ "$TARGET" = / ]; then die '--target: not the root folder'; fi
     MODELS_DIR=$TARGET/models
-    local EXE=$TARGET/bin/nibbler
+    local EXE=$TARGET/bin/hyperpan
 
     # The model folder: where the files of the checkpoint (models.json's checkpoints.dir) are kept when not in the
     # install folder: --model-dir, else the "modelDir" an earlier run left in settings.json. Its files are kept when
@@ -573,7 +573,7 @@ main() {
     if [ -n "$MODEL_FOLDER" ] && [ -n "$CHOICE_ID" ] && [ -d "$MODEL_FOLDER" ]; then
         old_shards_in "$MODEL_FOLDER"
         if [ ${#old_shards[@]} -gt 0 ]; then
-            die "The model folder $MODEL_FOLDER holds RadixArk's checkpoint (11 shards, model-00001-of-00011.safetensors ...), which this version of Nibbler no longer supports: it runs NVIDIA's checkpoint ($(gb "$cp_bytes")). Nothing was changed, and the files in $MODEL_FOLDER are yours: Nibbler never deletes them. Give an empty folder for NVIDIA's checkpoint (--model-dir <folder>), or --no-model-dir for the install folder."
+            die "The model folder $MODEL_FOLDER holds RadixArk's checkpoint (11 shards, model-00001-of-00011.safetensors ...), which this version of Hyperpan no longer supports: it runs NVIDIA's checkpoint ($(gb "$cp_bytes")). Nothing was changed, and the files in $MODEL_FOLDER are yours: Hyperpan never deletes them. Give an empty folder for NVIDIA's checkpoint (--model-dir <folder>), or --no-model-dir for the install folder."
         fi
         for x in "$MODEL_FOLDER"/*.safetensors "$MODEL_FOLDER"/*.safetensors.part; do
             if [ ! -e "$x" ] && [ ! -L "$x" ]; then continue; fi
@@ -594,12 +594,12 @@ main() {
     old_shards_in "$OWN_CP_DIR"
     if [ ${#old_shards[@]} -gt 0 ] && [ -n "$CHOICE_ID" ] && [ "$CHOICE_COMPLETE" = 0 ]; then
         for x in "${old_shards[@]}"; do old_bytes=$((old_bytes + $(stat -c %s -- "$x"))); done
-        note "RadixArk's checkpoint in $OWN_CP_DIR (${#old_shards[@]} files, $(gb "$old_bytes")) is no longer supported: this version of Nibbler runs NVIDIA's checkpoint ($(gb "$cp_bytes"))."
+        note "RadixArk's checkpoint in $OWN_CP_DIR (${#old_shards[@]} files, $(gb "$old_bytes")) is no longer supported: this version of Hyperpan runs NVIDIA's checkpoint ($(gb "$cp_bytes"))."
         if ! ask "  Fetch NVIDIA's checkpoint now? RadixArk's files are removed once it is complete." 1; then
             die "Nothing was changed. Run the installer again to switch to NVIDIA's checkpoint."
         fi
     fi
-    # The dense W4 side file (models.json's file in "w4"): settings.json "w4", which the Nibbler app's setup writes
+    # The dense W4 side file (models.json's file in "w4"): settings.json "w4", which the Hyperpan app's setup writes
     # too. --w4 / --no-w4 set it; without either the setting is kept (absent: on), and when it is not set yet and the
     # file is not there, the user is asked once (the answer is kept). Off: the file is not fetched, one already there
     # is left where it is (turning it on again needs no download; the server does not read it with --no-w4), and the
@@ -666,7 +666,7 @@ main() {
     local arch
     arch=$(uname -m)
     if [ "$arch" = aarch64 ]; then check ok 'Arm Linux' "$arch"
-    else check fail 'Arm Linux' "$arch" 'Nibbler for Linux runs on the NVIDIA DGX Spark (aarch64, the GB10 chip). There is no build for other processors.'; fi
+    else check fail 'Arm Linux' "$arch" 'Hyperpan for Linux runs on the NVIDIA DGX Spark (aarch64, the GB10 chip). There is no build for other processors.'; fi
 
     # The GPU and its driver, from nvidia-smi. On the DGX Spark it reports no memory size (the memory is the
     # system's), so only the name, the compute capability and the versions are read.
@@ -705,18 +705,18 @@ main() {
     if [ -z "$smi" ]; then
         check fail 'NVIDIA GPU' 'nvidia-smi not found' "$driver_fix"
     elif [ -z "$gpu_name" ]; then
-        check fail 'NVIDIA GPU' "${seen:+found: }${seen:-nvidia-smi lists no GPU}" 'Nibbler needs the GB10 or N1X GPU (compute capability 12.1): the NVIDIA DGX Spark.'
+        check fail 'NVIDIA GPU' "${seen:+found: }${seen:-nvidia-smi lists no GPU}" 'Hyperpan needs the GB10 or N1X GPU (compute capability 12.1): the NVIDIA DGX Spark.'
     else
         check ok 'NVIDIA GPU' "$gpu_name, compute capability $gpu_cap"
         local driver_text="$gpu_driver${cuda:+, CUDA $cuda}"
         if [ -n "$MIN_DRIVER" ] && ! version_ge "$gpu_driver" "$MIN_DRIVER"; then
             check fail 'NVIDIA driver' "$driver_text (needs $MIN_DRIVER or newer)" "$driver_fix"
         elif [ -z "$cuda" ]; then
-            check warn 'NVIDIA driver' "$driver_text; nvidia-smi does not say which CUDA version it supports (Nibbler is built with CUDA $want_cuda)" "If Nibbler does not start: $driver_old_fix"
+            check warn 'NVIDIA driver' "$driver_text; nvidia-smi does not say which CUDA version it supports (Hyperpan is built with CUDA $want_cuda)" "If Hyperpan does not start: $driver_old_fix"
         elif ! version_ge "$cuda" "$want_cuda"; then
-            check fail 'NVIDIA driver' "$driver_text; Nibbler is built with CUDA $want_cuda and needs the NVIDIA driver $want_branch" "$driver_old_fix"
+            check fail 'NVIDIA driver' "$driver_text; Hyperpan is built with CUDA $want_cuda and needs the NVIDIA driver $want_branch" "$driver_old_fix"
         else
-            check ok 'NVIDIA driver' "$driver_text (Nibbler is built with CUDA $want_cuda)"
+            check ok 'NVIDIA driver' "$driver_text (Hyperpan is built with CUDA $want_cuda)"
         fi
         # libcuda.so.1 is the driver's library the program loads at start
         local ldconfig
@@ -733,14 +733,14 @@ main() {
     if [ -n "$need_glibc" ]; then
         have_glibc=$(getconf GNU_LIBC_VERSION 2> /dev/null | awk '{ print $2 }' || true)
         if [ -n "$have_glibc" ] && version_ge "$have_glibc" "$need_glibc"; then check ok 'C library' "glibc $have_glibc (needs $need_glibc or newer)"
-        else check fail 'C library' "glibc ${have_glibc:-not found} (needs $need_glibc or newer)" 'This Nibbler was built for DGX OS 7 / Ubuntu 24.04 or newer. Update the system, or build Nibbler from source on this machine (docs/linux.md).'; fi
+        else check fail 'C library' "glibc ${have_glibc:-not found} (needs $need_glibc or newer)" 'This Hyperpan was built for DGX OS 7 / Ubuntu 24.04 or newer. Update the system, or build Hyperpan from source on this machine (docs/linux.md).'; fi
     fi
     local lacking=''
     if [ "$arch" = aarch64 ] && command -v ldd > /dev/null 2>&1; then
-        lacking=$(ldd "$HERE/bin/nibbler" 2>&1 | grep 'not found' | sed 's/^[[:space:]]*//' | tr '\n' ';' || true)
+        lacking=$(ldd "$HERE/bin/hyperpan" 2>&1 | grep 'not found' | sed 's/^[[:space:]]*//' | tr '\n' ';' || true)
     fi
     if [ -n "$lacking" ]; then
-        check fail 'Libraries' "nibbler needs: ${lacking%;}" 'libcurl comes with curl: sudo apt install libcurl4t64 (Ubuntu 24.04, DGX OS 7). Everything else it needs is part of the base system.'
+        check fail 'Libraries' "hyperpan needs: ${lacking%;}" 'libcurl comes with curl: sudo apt install libcurl4t64 (Ubuntu 24.04, DGX OS 7). Everything else it needs is part of the base system.'
     fi
 
     # Memory: one pool for Linux and the GPU. MemTotal is a few GB less than the modules (firmware and the kernel
@@ -753,17 +753,17 @@ main() {
     if [ "$mem_total" -ge "$(to_bytes "$MIN_RAM_GB")" ]; then
         check ok 'Memory' "$(gb "$mem_total") (needs $MIN_RAM_GB GB); $mem_note"
     else
-        check fail 'Memory' "$(gb "$mem_total") (needs $MIN_RAM_GB GB); $mem_note" "Nibbler needs a machine with 128 GB of memory (the DGX Spark); this one has $(gb "$mem_total")."
+        check fail 'Memory' "$(gb "$mem_total") (needs $MIN_RAM_GB GB); $mem_note" "Hyperpan needs a machine with 128 GB of memory (the DGX Spark); this one has $(gb "$mem_total")."
     fi
-    # What is free now: a warning, since programs can be stopped after the install. A running Nibbler holds that
+    # What is free now: a warning, since programs can be stopped after the install. A running Hyperpan holds that
     # memory itself, so the number would be wrong; the server checks again at every start.
-    running=$(nibbler_pids | head -n 1 || true)
+    running=$(hyperpan_pids | head -n 1 || true)
     if [ -n "$running" ]; then
-        check ok 'Memory free now' "not checked while Nibbler runs (PID $running): it holds part of that memory; the server checks it at every start"
+        check ok 'Memory free now' "not checked while Hyperpan runs (PID $running): it holds part of that memory; the server checks it at every start"
     elif [ "$mem_avail" -ge $((NEED_NOW_GIB * GIB)) ]; then
         check ok 'Memory free now' "$(gb "$mem_avail") available (a start takes about $NEED_NOW_GIB GB)"
     else
-        check warn 'Memory free now' "$(gb "$mem_avail") available; a start takes about $NEED_NOW_GIB GB (the model on the GPU and the server's pinned memory come out of the same memory)" 'Before you start Nibbler, stop programs that hold memory, other model servers above all. start-nibbler.sh --plan says whether a start fits.'
+        check warn 'Memory free now' "$(gb "$mem_avail") available; a start takes about $NEED_NOW_GIB GB (the model on the GPU and the server's pinned memory come out of the same memory)" 'Before you start Hyperpan, stop programs that hold memory, other model servers above all. start-hyperpan.sh --plan says whether a start fits.'
     fi
 
     # Free disk space on the target's file system, minus what is already there (or will be a hard link). A model
@@ -820,7 +820,7 @@ main() {
         if [ "$FORCE" = 0 ]; then die "$FAILED check(s) failed; nothing was changed. (--force installs anyway.)"; fi
         note "$FAILED check(s) failed; going on because of --force."
     fi
-    if [ "$WARNED" -gt 0 ]; then note 'The install goes on; Nibbler may not start until the warning above is fixed (the installer checks again at the end).'; fi
+    if [ "$WARNED" -gt 0 ]; then note 'The install goes on; Hyperpan may not start until the warning above is fixed (the installer checks again at the end).'; fi
 
     # ---- The program ---------------------------------------------------------------------------------------------
     say ''
@@ -832,7 +832,7 @@ main() {
     pids=$(pids_of_install "$EXE" | tr '\n' ' ')
     pids=${pids% }
     if [ -n "$pids" ] && [ "$MODEL_FOLDER_CHANGED" = 1 ]; then
-        die "Nibbler is running from $TARGET (PID $pids). Stop it first ($TARGET/stop-nibbler.sh): the model's folder changes."
+        die "Hyperpan is running from $TARGET (PID $pids). Stop it first ($TARGET/stop-hyperpan.sh): the model's folder changes."
     fi
     mkdir -p -- "$TARGET/bin" "$MODELS_DIR" || die "Could not make $TARGET."
     local copied=0 keep
@@ -854,9 +854,9 @@ main() {
         copied=$((copied + 1))
     done
     say "  $copied files in $TARGET"
-    if [ -n "$pids" ]; then note "  Nibbler is running (PID $pids) and goes on with the version it was started from: stop and start it to run this one."; fi
+    if [ -n "$pids" ]; then note "  Hyperpan is running (PID $pids) and goes on with the version it was started from: stop and start it to run this one."; fi
 
-    # settings.json: the server's settings for start-nibbler.sh, the same keys as on Windows; a rerun keeps what is
+    # settings.json: the server's settings for start-hyperpan.sh, the same keys as on Windows; a rerun keeps what is
     # there and adds what is missing
     local s_state s_port s_ctx s_slots s_listen s_key
     IFS=$'\x1f' read -r s_state s_port s_ctx s_slots s_listen s_key < <(py settings_write "$TARGET/settings.json" "$PORT" "$MODEL_FOLDER" "$USE_W4") ||
@@ -979,46 +979,46 @@ main() {
     cache_save
 
     # ---- The service ---------------------------------------------------------------------------------------------
-    # A systemd user service, nibbler.service: start-nibbler.sh --service and stop-nibbler.sh use it, and enabled it
-    # starts Nibbler with the user's session. Only a unit that starts this installation counts as its own; one of
+    # A systemd user service, hyperpan.service: start-hyperpan.sh --service and stop-hyperpan.sh use it, and enabled it
+    # starts Hyperpan with the user's session. Only a unit that starts this installation counts as its own; one of
     # another installation is replaced only when the user says yes or gives --autostart. A rerun keeps what was
     # chosen before.
     say ''
     title 'Service'
     local unit_dir=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
-    local unit=$unit_dir/nibbler.service start_word autostart_on=0
-    start_word=$(unit_word "$TARGET/start-nibbler.sh")
+    local unit=$unit_dir/hyperpan.service start_word autostart_on=0
+    start_word=$(unit_word "$TARGET/start-hyperpan.sh")
     if ! command -v systemctl > /dev/null 2>&1; then
-        say '  no systemd on this machine: no service. Start Nibbler with start-nibbler.sh.'
+        say '  no systemd on this machine: no service. Start Hyperpan with start-hyperpan.sh.'
     else
         local reachable=0 mine=0 had=0 want=0 other=''
         if systemd_user; then reachable=1; fi
         if [ -f "$unit" ]; then
             if grep -qF -- "ExecStart=$start_word" "$unit"; then mine=1; else other=$(sed -n 's/^ExecStart=//p' "$unit" | head -n 1); fi
         fi
-        if [ "$mine" = 1 ] && [ "$reachable" = 1 ] && [ "$(systemctl --user is-enabled nibbler.service 2> /dev/null || true)" = enabled ]; then had=1; fi
+        if [ "$mine" = 1 ] && [ "$reachable" = 1 ] && [ "$(systemctl --user is-enabled hyperpan.service 2> /dev/null || true)" = enabled ]; then had=1; fi
         case $AUTOSTART in
             yes) want=1 ;;
             no) want=0 ;;
-            *) if ask '  Start Nibbler by itself with your user session (a systemd user service)? It then keeps the model in memory until you stop it.' "$had"; then want=1; fi ;;
+            *) if ask '  Start Hyperpan by itself with your user session (a systemd user service)? It then keeps the model in memory until you stop it.' "$had"; then want=1; fi ;;
         esac
         if [ -n "$other" ] && [ "$want" = 0 ]; then
-            note "  $unit starts another installation ($other); left as it is. start-nibbler.sh --service will not work here; --autostart makes the service this installation's."
+            note "  $unit starts another installation ($other); left as it is. start-hyperpan.sh --service will not work here; --autostart makes the service this installation's."
         else
             mkdir -p -- "$unit_dir"
             cat > "$unit.new" <<UNIT
-# nibbler.service - the Nibbler server as a service of this user. Written by Nibbler's install.sh, and written again
-# when the installer runs again: put changes of your own in a drop-in (systemctl --user edit nibbler.service).
+# hyperpan.service - the Hyperpan server as a service of this user. Written by Hyperpan's install.sh, and written again
+# when the installer runs again: put changes of your own in a drop-in (systemctl --user edit hyperpan.service).
 [Unit]
-Description=Nibbler server (Qwen4-35B-A3B, 4-bit NVFP4)
-Documentation=https://github.com/HelgeMagnusKeck/Nibbler
+Description=Hyperpan server (Qwen4-35B-A3B, 4-bit NVFP4)
+Documentation=https://github.com/Oldpan/hyperpan
 # at most 5 starts in 5 minutes: a server that keeps crashing is left stopped
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
 [Service]
 Type=exec
-# start-nibbler.sh reads settings.json and replaces itself with bin/nibbler, so the server is the service's main
+# start-hyperpan.sh reads settings.json and replaces itself with bin/hyperpan, so the server is the service's main
 # process: systemd's stop signal (SIGTERM) reaches it directly, and its output is in the journal.
 ExecStart=$start_word
 KillSignal=SIGTERM
@@ -1037,19 +1037,19 @@ UNIT
             if [ "$reachable" = 1 ]; then
                 systemctl --user daemon-reload || true
                 if [ "$want" = 1 ]; then
-                    if systemctl --user enable nibbler.service > /dev/null 2>&1; then autostart_on=1; say '  enabled: Nibbler starts with your user session'
-                    else note '  systemctl --user enable nibbler.service failed; run it yourself to start Nibbler with your session'; fi
+                    if systemctl --user enable hyperpan.service > /dev/null 2>&1; then autostart_on=1; say '  enabled: Hyperpan starts with your user session'
+                    else note '  systemctl --user enable hyperpan.service failed; run it yourself to start Hyperpan with your session'; fi
                 else
                     if [ "$had" = 1 ]; then
-                        systemctl --user disable nibbler.service > /dev/null 2>&1 || true
-                        say '  disabled: Nibbler no longer starts with your user session'
+                        systemctl --user disable hyperpan.service > /dev/null 2>&1 || true
+                        say '  disabled: Hyperpan no longer starts with your user session'
                     fi
-                    say '  not enabled: start it with start-nibbler.sh --service (in the background) or start-nibbler.sh (in this terminal)'
+                    say '  not enabled: start it with start-hyperpan.sh --service (in the background) or start-hyperpan.sh (in this terminal)'
                 fi
             else
                 note '  Your systemd user session cannot be reached from this shell (systemctl --user), so the service was not'
                 note '  enabled or disabled. From a normal login: systemctl --user daemon-reload'
-                if [ "$want" = 1 ]; then note '  and: systemctl --user enable nibbler.service'; fi
+                if [ "$want" = 1 ]; then note '  and: systemctl --user enable hyperpan.service'; fi
             fi
             if [ "$autostart_on" = 1 ]; then
                 # Lingering decides when a user's services run; the installer only says so, it does not change it
@@ -1069,23 +1069,23 @@ UNIT
     fi
 
     # ---- Memory: the server's own plan ---------------------------------------------------------------------------
-    # The installed nibbler --plan with the settings (through start-nibbler.sh, which builds the server's command
-    # line): no GPU work, it reads the model files' headers. Not while a Nibbler runs: it holds that memory itself.
+    # The installed hyperpan --plan with the settings (through start-hyperpan.sh, which builds the server's command
+    # line): no GPU work, it reads the model files' headers. Not while a Hyperpan runs: it holds that memory itself.
     local memory_warn=0
     if [ ${#BAD[@]} -eq 0 ]; then
         say ''
         title 'Memory'
-        running=$(nibbler_pids | head -n 1 || true)
+        running=$(hyperpan_pids | head -n 1 || true)
         if [ -n "$running" ]; then
-            good "  [ok]   not checked while Nibbler runs (PID $running); the server checks it at every start"
+            good "  [ok]   not checked while Hyperpan runs (PID $running); the server checks it at every start"
         else
             local plan_out plan_code=0 verdict text fix
-            plan_out=$(timeout 60 "$TARGET/start-nibbler.sh" --plan 2>&1) || plan_code=$?
+            plan_out=$(timeout 60 "$TARGET/start-hyperpan.sh" --plan 2>&1) || plan_code=$?
             IFS=$'\x1f' read -r verdict text fix < <(printf '%s\n' "$plan_out" | py plan "$plan_code") || verdict=none
             case $verdict in
-                ok) good "  [ok]   nibbler --plan: $text" ;;
-                warn) note "  [warn] nibbler --plan: $text"; note "         fix: ${fix:-see the message of start-nibbler.sh --plan}"; memory_warn=1 ;;
-                *) say "  note   not checked: nibbler --plan: ${text:-no answer}" ;;
+                ok) good "  [ok]   hyperpan --plan: $text" ;;
+                warn) note "  [warn] hyperpan --plan: $text"; note "         fix: ${fix:-see the message of start-hyperpan.sh --plan}"; memory_warn=1 ;;
+                *) say "  note   not checked: hyperpan --plan: ${text:-no answer}" ;;
             esac
         fi
     fi
@@ -1104,9 +1104,9 @@ UNIT
         if [ "$MODEL_FOLDER_CHANGED" = 1 ] && [ -n "$MODEL_FOLDER" ]; then note "The model folder $MODEL_FOLDER is kept in settings.json; the copy in the install folder was not removed."; fi
         exit 1
     fi
-    good "Nibbler is installed in $TARGET ($KEPT model files kept, $GOT fetched)."
+    good "Hyperpan is installed in $TARGET ($KEPT model files kept, $GOT fetched)."
     if [ -n "$MODEL_FOLDER" ]; then good "The checkpoint is read from $MODEL_FOLDER."; fi
-    say "Start it: $TARGET/start-nibbler.sh (in this terminal) or $TARGET/start-nibbler.sh --service (in the background). Dashboard: http://$(local_host "$s_listen"):$s_port/"
+    say "Start it: $TARGET/start-hyperpan.sh (in this terminal) or $TARGET/start-hyperpan.sh --service (in the background). Dashboard: http://$(local_host "$s_listen"):$s_port/"
     case $s_listen in
         0.0.0.0 | ::)
             local lan
@@ -1118,7 +1118,7 @@ UNIT
         *) if [ -z "$s_key" ]; then note 'No API key is set: anyone on your network can use this server. Set "apiKey" in settings.json.'; fi ;;
     esac
     if [ "$autostart_on" = 1 ]; then say 'It also starts by itself with your user session.'; fi
-    if [ "$memory_warn" = 1 ]; then note 'Before you start it: fix the memory warning above, or Nibbler may not start.'; fi
+    if [ "$memory_warn" = 1 ]; then note 'Before you start it: fix the memory warning above, or Hyperpan may not start.'; fi
     exit 0
 }
 

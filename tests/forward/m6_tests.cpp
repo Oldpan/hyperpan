@@ -13,19 +13,19 @@
 //                    (prefixes written by the K8 prompt chunks and reused: deterministic); in pass 1 every request
 //                    with nothing to resume (the turns 1) equals the fresh read without the cache (the cache's
 //                    snapshot points must not change the form of any row). The fork's branches both resume the
-//                    system prompt agent/01 left in the cache. Run it with NIBBLER_PROMPT_K8_MIN=0: by default these
+//                    system prompt agent/01 left in the cache. Run it with HYPERPAN_PROMPT_K8_MIN=0: by default these
 //                    short reads run NVFP4 chunks, the windows' bits, and K8 is not exercised.
 //   forward_tests cache speed          time to the first token of turn 2 of a long conversation (chat/14, 11,761
 //                    tokens) with and without the cache.
 //   forward_tests parallel [identity]  4 different chat prompts at once give the same tokens as each alone (greedy,
-//                    drafts on; and two sampled ones, not compared under NIBBLER_SPEC=rs, which keeps only the
+//                    drafts on; and two sampled ones, not compared under HYPERPAN_SPEC=rs, which keeps only the
 //                    distribution); 2 requests added while 4 decode (their prompts read in chunk
 //                    parts between rounds); one request cancelled while the others go on.
 //   forward_tests parallel order       lever 55 (src/engine/read_order.h): 4 requests at once with the cache - a long
 //                    one, two siblings sharing a 2K-token prefix, a short one, added in that order - are read shortest
 //                    first (short, sibling 1, sibling 2 resumed where sibling 1 left the shared prefix, long), and
 //                    every request gives the same tokens and state as alone without the cache; then the same with
-//                    NIBBLER_READ_ORDER=fifo (arrival order) for the first-token times. prompt_k8 off, as cache identity.
+//                    HYPERPAN_READ_ORDER=fifo (arrival order) for the first-token times. prompt_k8 off, as cache identity.
 //   forward_tests parallel speed [N ..] [nodraft]   total tok/s with N requests at once (default 1 2 4 8).
 //   forward_tests parallel interleave  a writer's longest gap between two rounds while an 8K-token prompt is read.
 //   forward_tests parallel slice       lever 22, the automatic slice (BatchConfig::agent_slice_ms 600): a watched
@@ -38,7 +38,7 @@
 //   forward_tests parallel joint [costs|batch] [N ..]   lever 21, joint prompt windows (the server's wide 128): one
 //                    prompt window of several slots against each alone and against NVFP4 chunks (costs), then N
 //                    requests at once (default 2 4 8: distinct short tasks, one task N times, siblings of a shared
-//                    prefix with the cache) with NIBBLER_JOINT_READ=0 and on: first tokens, and every request's tokens
+//                    prefix with the cache) with HYPERPAN_JOINT_READ=0 and on: first tokens, and every request's tokens
 //                    and state after its read equal to the request alone.
 //   forward_tests prompt small         prompt read time of 16..256 tokens: chunk path vs 32-row windows (the
 //                    chunk/window threshold of BatchConfig::window_prompt_max and the Generator).
@@ -78,7 +78,7 @@ struct CoreSetup {
     double kv_gib = 1.0;
     int snapshots = 0;
     bool hooks = true;
-    int prompt_k8 = -1;   // CoreOptions::prompt_k8 (-1: NIBBLER_PROMPT_K8, default on with dense_w4)
+    int prompt_k8 = -1;   // CoreOptions::prompt_k8 (-1: HYPERPAN_PROMPT_K8, default on with dense_w4)
     int prompt_chunk = 0; // CoreOptions::prompt_chunk (0: the core's default)
     int wide = 0;         // CoreOptions::wide (0: off, the core's default; the server's 128)
 };
@@ -341,7 +341,7 @@ int run_cache_identity(bool k8) {
     // fork: two conversations from one system prompt (agent/01's two system turns), different user messages. Both
     // resume the system prompt: agent/01's turns above left a snapshot at its end (point 1), and since issue #6
     // (deae63f) a full pool evicts chat/03's branched older versions before the agent conversations, so it is still
-    // there. Branch 1 is therefore no read from nothing: with K8 for short reads (NIBBLER_PROMPT_K8_MIN=0) its 22-token
+    // there. Branch 1 is therefore no read from nothing: with K8 for short reads (HYPERPAN_PROMPT_K8_MIN=0) its 22-token
     // rest goes through windows where a fresh read takes all 295 tokens through K8 chunks (one form per request, from
     // its prompt and cached prefix), other bits by design; it is checked against pass 1 like the later turns.
     {
@@ -499,12 +499,12 @@ int run_parallel_identity() {
         alone_ms += o[0].done.decode_ms;
         alone_tokens += o[0].done.generated;
     }
-    // Speculative sampling (NIBBLER_SPEC=rs, engine README) keeps the distribution, not the tokens: a sampled token at a
+    // Speculative sampling (HYPERPAN_SPEC=rs, engine README) keeps the distribution, not the tokens: a sampled token at a
     // drafted position comes from the accept test or the residual draw, and in a batch the joint rule (A13) may offer
     // a request fewer drafts than alone. So under rs the sampled requests are not compared; the greedy ones still are.
-    const char* spec = std::getenv("NIBBLER_SPEC");
+    const char* spec = std::getenv("HYPERPAN_SPEC");
     const bool rs = spec && std::string(spec) == "rs";
-    if (rs) std::printf("NIBBLER_SPEC=rs: sampled requests are not compared with alone (greedy ones are)\n");
+    if (rs) std::printf("HYPERPAN_SPEC=rs: sampled requests are not compared with alone (greedy ones are)\n");
     auto check = [&](const char* what, std::vector<Job>& js, const std::vector<size_t>& idx, int expect_cancelled) {
         std::vector<Outcome> o;
         double wall = 0;
@@ -644,8 +644,8 @@ int run_parallel_speed(const std::vector<std::string>& args) {
 // The long form (docs/LEVERS.md 29, src/engine README "Bigger chunks in thinner parts"): reads of `tokens` tokens
 // (chat/14's prompt repeated), each beside a greedy writer without drafts that is cancelled when the read is done; per
 // read the speed and the writer's gaps up to position `far_pos` and beyond it (the far guard's region). `forms` lists
-// the part chunk of each read in turn (Core::set_part_chunk; 0: the layout's own, NIBBLER_PART_LAYERS /
-// NIBBLER_PART_FAR), so one process compares layouts A B B A; prompt_chunk from `chunk=`.
+// the part chunk of each read in turn (Core::set_part_chunk; 0: the layout's own, HYPERPAN_PART_LAYERS /
+// HYPERPAN_PART_FAR), so one process compares layouts A B B A; prompt_chunk from `chunk=`.
 int run_parallel_interleave_long(int tokens, int chunk, int far_pos, const std::vector<int>& forms) {
     Golden doc;
     if (!load_golden("chat/14_document_12000", doc)) return 1;
@@ -954,10 +954,10 @@ int run_parallel_order() {
                 p_sib1.size(), p_sib2.size(), lcp, p_short.size());
     auto set_order = [](const char* v) {
 #ifdef _WIN32
-        _putenv_s("NIBBLER_READ_ORDER", v);
+        _putenv_s("HYPERPAN_READ_ORDER", v);
 #else
-        if (*v) setenv("NIBBLER_READ_ORDER", v, 1);
-        else unsetenv("NIBBLER_READ_ORDER");
+        if (*v) setenv("HYPERPAN_READ_ORDER", v, 1);
+        else unsetenv("HYPERPAN_READ_ORDER");
 #endif
     };
     for (const char* order : {"", "fifo"}) {
@@ -972,7 +972,7 @@ int run_parallel_order() {
         std::vector<int> by_ttft{0, 1, 2, 3};
         std::sort(by_ttft.begin(), by_ttft.end(), [&](int a, int b) { return o[static_cast<size_t>(a)].done.ttft_ms < o[static_cast<size_t>(b)].done.ttft_ms; });
         double mean = 0;
-        std::printf("%s:\n", *order ? "NIBBLER_READ_ORDER=fifo (arrival order)" : "shortest rest first (default)");
+        std::printf("%s:\n", *order ? "HYPERPAN_READ_ORDER=fifo (arrival order)" : "shortest rest first (default)");
         for (int i : by_ttft) {
             const Outcome& c = o[static_cast<size_t>(i)];
             const Outcome& a = alone[static_cast<size_t>(i)];
@@ -1004,7 +1004,7 @@ int run_parallel_order() {
 
 // Lever 21 (src/engine README "Joint prompt windows", "Joint prompt chunks"): what one prompt piece costs read alone and
 // read with others in one window or chunk (costs), then 2, 4 and 8 requests at once with the joint reads off
-// (NIBBLER_JOINT_READ=0) and on: each one's first token, and its tokens and state after the read against the request
+// (HYPERPAN_JOINT_READ=0) and on: each one's first token, and its tokens and state after the read against the request
 // alone (one slot, no cache).
 int run_parallel_joint(const std::vector<std::string>& args) {
     bool costs = true, batch = true;
@@ -1169,10 +1169,10 @@ int run_parallel_joint(const std::vector<std::string>& args) {
     }
     auto set_joint = [](const char* v) {
 #ifdef _WIN32
-        _putenv_s("NIBBLER_JOINT_READ", v);
+        _putenv_s("HYPERPAN_JOINT_READ", v);
 #else
-        if (*v) setenv("NIBBLER_JOINT_READ", v, 1);
-        else unsetenv("NIBBLER_JOINT_READ");
+        if (*v) setenv("HYPERPAN_JOINT_READ", v, 1);
+        else unsetenv("HYPERPAN_JOINT_READ");
 #endif
     };
     struct Set {

@@ -1,8 +1,8 @@
 # install_wrongfile_tests.ps1 - model files that are not the pinned ones (install.ps1): a file with a sha256 of the
 # entry's "sha256Also" is kept, a wrong file in the user's model folder is left as it is unless -ReplaceModelFiles,
 # and a file is only ever replaced by a complete, checked one (a failed download keeps the old file). End to end as
-# install_modeldir_tests.ps1 does it: the real script installs a stand-in package (whoami.exe as nibbler.exe, model
-# files of a few bytes) into folders under %TEMP%; downloads come from a file server on 127.0.0.1 (NIBBLER_HF_BASE).
+# install_modeldir_tests.ps1 does it: the real script installs a stand-in package (whoami.exe as hyperpan.exe, model
+# files of a few bytes) into folders under %TEMP%; downloads come from a file server on 127.0.0.1 (HYPERPAN_HF_BASE).
 # No GPU, no shortcuts, nothing outside %TEMP% is touched.
 #   pwsh -File tests\installer\install_wrongfile_tests.ps1        (and powershell.exe -File ...)
 param([switch]$Keep)   # -Keep: leave the work folder for a look
@@ -23,7 +23,7 @@ function Has([string]$Text, [string]$Part) { return $Text.IndexOf($Part, [String
 $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $Shell = (Get-Process -Id $PID).Path
 Write-Host ("model files that are not the pinned ones, PowerShell {0} {1}" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion)
-$Work = Join-Path ([IO.Path]::GetTempPath()) ('nibbler-wrongfile-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('hyperpan-wrongfile-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 
 # ---- Model files of a few bytes; the shard in two known versions of the same size ------------------------------------
@@ -68,12 +68,12 @@ function Manifest([bool]$WithAlso) {
 # ---- Two packages: the repository's scripts with this version's models.json, and with one without "sha256Also" -----
 function New-Package([string]$Folder, $Manifest) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Folder 'bin') | Out-Null
-    foreach ($f in 'installer\install.ps1', 'installer\uninstall.ps1', 'installer\THIRD-PARTY-NOTICES.md', 'tools\start-nibbler.ps1',
-                   'tools\stop-nibbler.ps1', 'tools\banner.ps1', 'tools\Start Nibbler.cmd', 'tools\Stop Nibbler.cmd',
-                   'installer\Uninstall Nibbler.cmd', 'LICENSE') {
+    foreach ($f in 'installer\install.ps1', 'installer\uninstall.ps1', 'installer\THIRD-PARTY-NOTICES.md', 'tools\start-hyperpan.ps1',
+                   'tools\stop-hyperpan.ps1', 'tools\banner.ps1', 'tools\Start Hyperpan.cmd', 'tools\Stop Hyperpan.cmd',
+                   'installer\Uninstall Hyperpan.cmd', 'LICENSE') {
         Copy-Item -LiteralPath (Join-Path $Repo $f) -Destination (Join-Path $Folder (Split-Path -Leaf $f))
     }
-    Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $Folder 'bin\nibbler.exe')
+    Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination (Join-Path $Folder 'bin\hyperpan.exe')
     [IO.File]::WriteAllText((Join-Path $Folder 'models.json'), ($Manifest | ConvertTo-Json -Depth 8))
     [IO.File]::WriteAllText((Join-Path $Folder 'package.json'), '{"version": "0.0.0", "commit": "test"}')
 }
@@ -144,11 +144,11 @@ function Invoke-Script([string]$Script, [string[]]$Arguments) {
     return $script:last
 }
 function Install([string]$Pkg, [string]$Target, [string]$From, [string[]]$More = @()) {
-    $env:NIBBLER_HF_BASE = $From
+    $env:HYPERPAN_HF_BASE = $From
     try {
         Invoke-Script (Join-Path $Pkg 'install.ps1') (@('-Target', $Target, '-Unattended', '-NoShortcuts', '-Force',
             '-MinDiskGB', '0.001', '-MinRamGB', '1', '-MinShareGB', '1') + $More)
-    } finally { $env:NIBBLER_HF_BASE = $null }
+    } finally { $env:HYPERPAN_HF_BASE = $null }
 }
 function Same([string]$Path, [byte[]]$Bytes) { (Test-Path -LiteralPath $Path) -and ((Sha ([IO.File]::ReadAllBytes($Path))) -eq (Sha $Bytes)) }
 function Stamp([string]$Path) { (Get-Item -LiteralPath $Path).LastWriteTimeUtc.Ticks }

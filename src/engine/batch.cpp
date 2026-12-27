@@ -147,11 +147,11 @@ Batch::Batch(Core& core, ConvCache* cache, const BatchConfig& cfg) : core_(core)
     if (!cache_ || core_.prompt_chunk() == 0 || !core_.prompt_parts()) cfg_.read_ahead = false;
     cfg_.read_ahead_min = std::max(cfg_.read_ahead_min, kMaxWindow + 1);   // a request's rest this short may be windows
     if (cfg_.copy_corpus_mib > 0) corpus_ = std::make_unique<CopyCorpus>(static_cast<int64_t>(cfg_.copy_corpus_mib) << 20);
-    const char* e = std::getenv("NIBBLER_READ_ORDER");
+    const char* e = std::getenv("HYPERPAN_READ_ORDER");
     read_fifo_ = e && std::string_view(e) == "fifo";
-    const char* j = std::getenv("NIBBLER_JOINT_READ");
+    const char* j = std::getenv("HYPERPAN_JOINT_READ");
     joint_ = !(j && j[0] == '0');
-    const char* rp = std::getenv("NIBBLER_REPEAT");
+    const char* rp = std::getenv("HYPERPAN_REPEAT");
     repeat_ = cfg_.repeat >= 0 ? cfg_.repeat != 0 : !(rp && rp[0] == '0');
 }
 
@@ -284,7 +284,7 @@ bool Batch::start_read(int s, std::string* error) {
     keyed_ids(r.req, r.match);
     for (const MediaInput& m : r.req.media) r.spans.push_back(m.span), r.rows.push_back(m.rows);
     // host tier: copies back or out first (prepare_read), waited for at once (they would share the memory with the
-    // rounds: README "Host tier") or with NIBBLER_HOST_WAIT=0 beside them; none for cache_prompt false (open_read
+    // rounds: README "Host tier") or with HYPERPAN_HOST_WAIT=0 beside them; none for cache_prompt false (open_read
     // bypasses the cache; make_room may still copy idle conversations out)
     if (cache_ && cache_->host_enabled() && r.req.cache) {
         r.preparing = true;

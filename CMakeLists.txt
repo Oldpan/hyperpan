@@ -30,15 +30,15 @@ else()
 # The same intent as the MSVC flags: full optimisation, no RTTI, unused code dropped at link time.
 # -fsigned-char: char is signed with MSVC on Arm64 and unsigned with GCC on aarch64; the sources were written and
 # measured with the signed one (comparisons of bytes, the tokenizer, the JSON scanner), so Linux gets the same.
-# NIBBLER_MCPU: the cores to compile for. "native" is right when the machine that builds is the one that runs, and
+# HYPERPAN_MCPU: the cores to compile for. "native" is right when the machine that builds is the one that runs, and
 # when a laptop with the N1X builds for the DGX Spark (the same cores).
-set(NIBBLER_MCPU "native" CACHE STRING "GCC -mcpu value for the host code")
+set(HYPERPAN_MCPU "native" CACHE STRING "GCC -mcpu value for the host code")
 # No source is a C++ module: without this CMake has GCC scan every file for modules before it compiles one.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-# NIBBLER_OPT: the optimisation level, a variable so that another one can be measured against it.
-set(NIBBLER_OPT "-O2" CACHE STRING "GCC optimisation level for the host code")
+# HYPERPAN_OPT: the optimisation level, a variable so that another one can be measured against it.
+set(HYPERPAN_OPT "-O2" CACHE STRING "GCC optimisation level for the host code")
 add_compile_options(
-    $<$<COMPILE_LANGUAGE:CXX>:${NIBBLER_OPT}> $<$<COMPILE_LANGUAGE:CXX>:-mcpu=${NIBBLER_MCPU}>
+    $<$<COMPILE_LANGUAGE:CXX>:${HYPERPAN_OPT}> $<$<COMPILE_LANGUAGE:CXX>:-mcpu=${HYPERPAN_MCPU}>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti> $<$<COMPILE_LANGUAGE:CXX>:-fsigned-char>
     # GCC fuses a*b+c into one fma unless told not to (its default for C++ is -ffp-contract=fast); MSVC does not.
     # Host arithmetic must round as it does on Windows: kern_qsa_tests failed 6 of 134 checks against its host
@@ -61,9 +61,9 @@ link_libraries(Threads::Threads)
 endif()
 # A release build for other laptops (tools/release/build-release.ps1): no development folders compiled in
 # (src/model/paths.h) and no -lineinfo, whose line tables carry the source files' full paths.
-option(NIBBLER_RELEASE "Build for other laptops: no development folders, no CUDA line info" OFF)
-if(NIBBLER_RELEASE)
-    add_compile_definitions(NIBBLER_RELEASE)
+option(HYPERPAN_RELEASE "Build for other laptops: no development folders, no CUDA line info" OFF)
+if(HYPERPAN_RELEASE)
+    add_compile_definitions(HYPERPAN_RELEASE)
     add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:-O3>)
 else()
     add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:-O3> $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
@@ -78,9 +78,9 @@ include_directories(${CMAKE_SOURCE_DIR})
 find_package(CUDAToolkit REQUIRED)
 
 # Diagnostic builds only. The normal build contains no probe hooks or extra graph nodes.
-option(NIBBLER_ENABLE_PROBES "Compile opt-in decode and QSA probes" OFF)
-if(NIBBLER_ENABLE_PROBES)
-    add_compile_definitions(NIBBLER_ENABLE_PROBES)
+option(HYPERPAN_ENABLE_PROBES "Compile opt-in decode and QSA probes" OFF)
+if(HYPERPAN_ENABLE_PROBES)
+    add_compile_definitions(HYPERPAN_ENABLE_PROBES)
 endif()
 
 include(components.cmake)

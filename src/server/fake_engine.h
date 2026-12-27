@@ -1,4 +1,4 @@
-// fake_engine.h - an Engine without a GPU, for the server's tests and `nibbler --fake`: a launch thread that runs
+// fake_engine.h - an Engine without a GPU, for the server's tests and `hyperpan --fake`: a launch thread that runs
 // "rounds" at a set speed, reads prompts at a set rate, keeps a small conversation cache (longest common prefix),
 // honours cancel flags at round boundaries, publishes status snapshots, and writes deterministic replies: a
 // scripted reply for a known prompt (the Basalt goldens), else thinking, a tool call or counting text.

@@ -48,7 +48,7 @@ using namespace fp4;
 namespace {
 
 int g_fail = 0;
-// The KV format under test: int8 pages (qsa.h kv8) when NIBBLER_STAGE2 lists kv8, as the engine reads it.
+// The KV format under test: int8 pages (qsa.h kv8) when HYPERPAN_STAGE2 lists kv8, as the engine reads it.
 bool g_kv8 = false;
 // prompt16: prompt chunks with Layer::a16 (kv8 rows that select in the A16 form). Their u is checked against
 // float64 within g_u_bound instead of bit for bit against the single rows.
@@ -1262,18 +1262,18 @@ void test_prompt(Gpu& G, const char* name, int seq, int p0, int np, int tile, in
     }
 }
 
-// pick's one-pass gather threshold (qsa::set_pick_wave_min): NIBBLER_PICK_WAVE_MIN=<groups> (>= 0, main), else the
+// pick's one-pass gather threshold (qsa::set_pick_wave_min): HYPERPAN_PICK_WAVE_MIN=<groups> (>= 0, main), else the
 // library's kPickWaveMin. Coverage runs: 512 sends every selecting row through the one-pass gather.
 int g_wave_min = qsa::kPickWaveMin;
-// pick's partitions per row (qsa::set_pick_parts, lever 32): NIBBLER_PICK_PARTS=<n> (main), else -1 (the library's
-// policy). NIBBLER_AB=parts: tprompt's and tdecode's two graphs are pick without partitions (A) and with g_parts (B),
+// pick's partitions per row (qsa::set_pick_parts, lever 32): HYPERPAN_PICK_PARTS=<n> (main), else -1 (the library's
+// policy). HYPERPAN_AB=parts: tprompt's and tdecode's two graphs are pick without partitions (A) and with g_parts (B),
 // tdecode's both with Key16.
 int g_parts = -1;
 bool g_ab_parts = false;
 
 // One prompt chunk of np rows ending at context ctx, all 10 layers in one graph: us per layer and rows per second,
 // for two forms of pick, one graph each, launched A B B A in one process: A every row with the older gathers (the
-// threshold above every row's groups), B the threshold g_wave_min (with NIBBLER_AB=parts: A g_wave_min without
+// threshold above every row's groups), B the threshold g_wave_min (with HYPERPAN_AB=parts: A g_wave_min without
 // partitions, B with g_parts). Then both forms' bounds and candidates (layer 9, every 32nd row of the last tile) and,
 // layer by layer, their selections and outputs for every row of the chunk: they must be the same bits.
 void time_prompt(Gpu& G, int ctx, int np, int tile) {
@@ -2419,12 +2419,12 @@ void time_prep(Gpu& G, int rows, Tweak tw, const char* name) {
 
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "all";
-    if (const char* e = std::getenv("NIBBLER_STAGE2")) g_kv8 = ("," + std::string(e) + ",").find(",kv8,") != std::string::npos;
-    if (const char* e = std::getenv("NIBBLER_PICK_WAVE_MIN")) g_wave_min = std::max(0, std::atoi(e));
+    if (const char* e = std::getenv("HYPERPAN_STAGE2")) g_kv8 = ("," + std::string(e) + ",").find(",kv8,") != std::string::npos;
+    if (const char* e = std::getenv("HYPERPAN_PICK_WAVE_MIN")) g_wave_min = std::max(0, std::atoi(e));
     qsa::set_pick_wave_min(g_wave_min);
-    if (const char* e = std::getenv("NIBBLER_PICK_PARTS")) g_parts = std::atoi(e);
+    if (const char* e = std::getenv("HYPERPAN_PICK_PARTS")) g_parts = std::atoi(e);
     qsa::set_pick_parts(g_parts);
-    if (const char* e = std::getenv("NIBBLER_AB"); e && std::strcmp(e, "parts") == 0) g_ab_parts = true;
+    if (const char* e = std::getenv("HYPERPAN_AB"); e && std::strcmp(e, "parts") == 0) g_ab_parts = true;
     std::printf("pick parts: %s%s\n", g_parts < 0 ? "default policy" : std::to_string(g_parts).c_str(),
                 g_ab_parts ? " (tprompt / tdecode: A without, B with)" : "");
     std::printf("pick: one-pass gather above %d groups\n", g_wave_min);
@@ -2488,8 +2488,8 @@ int main(int argc, char** argv) {
         test_prompt(G, "packed full-score ties", 46, 131073, 71, 64, 0, 2);
         test_prompt(G, "packed nonfinite width", 47, 131073, 71, 64, 0, 4);
     }
-    if (mode == "prompt16") {   // the prompt cases with Layer::a16 (kv8 only: NIBBLER_STAGE2=kv8)
-        if (!g_kv8) check(false, "prompt16 needs kv8 pages (NIBBLER_STAGE2=kv8)");
+    if (mode == "prompt16") {   // the prompt cases with Layer::a16 (kv8 only: HYPERPAN_STAGE2=kv8)
+        if (!g_kv8) check(false, "prompt16 needs kv8 pages (HYPERPAN_STAGE2=kv8)");
         g_a16 = true, g_u_bound = 0x1p-7;
         test_prompt(G, "a16 prompt 0..299, tile 64", 31, 0, 300, 64);
         test_prompt(G, "a16 prompt 2047..2058, tile 5", 33, 2047, 12, 5);

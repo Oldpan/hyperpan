@@ -1,4 +1,4 @@
-// held.h - what a nibbler process holds of the GPU's memory by its own count (gpu::held in gpu.h), and that count read
+// held.h - what a hyperpan process holds of the GPU's memory by its own count (gpu::held in gpu.h), and that count read
 // back from its GET /health answer ("memory"), for a --plan beside a running server on Linux (gpu.h server_on_port).
 // Header only, no CUDA: the server component (which does not link src/gpu) writes it, its tests read it.
 #pragma once

@@ -1,4 +1,4 @@
-# aia_tls_server.py - a helper of fetch_guard_tests.cpp (the same file in Nibbler and its Mistral 5 Nano fork): a TLS
+# aia_tls_server.py - a helper of fetch_guard_tests.cpp (the same file in Hyperpan and its Mistral 5 Nano fork): a TLS
 # server whose certificate was issued by a CA that does not exist and names it by URL (AIA caIssuers and OCSP, a CRL
 # distribution point), all on the test's own loopback picture server. A client whose certificate check fetches such
 # URLs (Windows' chain building does unless told otherwise) asks that server; the test counts what it is asked.
@@ -96,7 +96,7 @@ def make_files(folder, address, logger_port, name):
     now = datetime.datetime.now(datetime.timezone.utc)
     when = lambda t: der(0x17, t.strftime("%y%m%d%H%M%SZ").encode())
     public_key = seq(seq(oid("1.2.840.113549.1.1.1"), b"\x05\x00"), der(0x03, b"\x00" + seq(uint(n), uint(e))))
-    to_be_signed = seq(der(0xA0, uint(2)), uint(secrets.randbits(63)), sha256_rsa, common_name("Nibbler test CA " + tag),
+    to_be_signed = seq(der(0xA0, uint(2)), uint(secrets.randbits(63)), sha256_rsa, common_name("Hyperpan test CA " + tag),
                        seq(when(now - datetime.timedelta(days=1)), when(now + datetime.timedelta(days=7))),
                        common_name(name), public_key, der(0xA3, extensions))
     # Signed by nobody: the issuer's key does not exist, so only its certificate (by URL) could tell.

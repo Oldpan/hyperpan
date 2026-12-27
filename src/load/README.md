@@ -124,14 +124,14 @@ piece); the two after it did not meet one. Nothing here ran on a DGX Spark.
 
 **Pinning on Linux** (issues #6/#7: on a DGX Spark one `cudaHostAlloc` of the 20.3 GiB mapped regions took 6.5 s of a
 9.9 s load, the reads 3.5 s). `Arena::mapped` maps anonymous memory there, faults its pages in on up to 16 threads
-and pins it with one `cudaHostRegister` (src/gpu/arena.h; `NIBBLER_PIN_MODE=alloc` brings back `cudaHostAlloc`).
+and pins it with one `cudaHostRegister` (src/gpu/arena.h; `HYPERPAN_PIN_MODE=alloc` brings back `cudaHostAlloc`).
 lab/pin, 20 GiB under WSL, A B B A: 1.7-1.9 s against 7.0-10.0 s, and the GPU reads the memory as fast. By
-default (since 0.4.8; `NIBBLER_PIN_OVERLAP=0` turns it off) a helper thread pins while the loop reads the chunks that fill only device
+default (since 0.4.8; `HYPERPAN_PIN_OVERLAP=0` turns it off) a helper thread pins while the loop reads the chunks that fill only device
 regions; the chunks with a piece in a mapped region come after them and wait for it (`LoadStats::pin_wait_s`). Only
 the faulting-in overlaps: `cudaHostRegister` holds the process's other CUDA calls while it runs (lab/pin `overlap`).
 The load report has a line `pinning:` (`LoadStats::pin_how`). Measured under WSL (2026-12-20, other jobs holding much
 of Windows' RAM at times): pinning the 20.26 GiB took 7.24 s (`load_tensors`, right after a build), 2.30 s
-(`load_placement`), 3.66 s beside the reads (`load_tensors` with `NIBBLER_PIN_OVERLAP=1`, the reads waited 0 s for it)
+(`load_placement`), 3.66 s beside the reads (`load_tensors` with `HYPERPAN_PIN_OVERLAP=1`, the reads waited 0 s for it)
 and 11.77 s (a server start); the VM gets every fresh page from Windows, so the figure moves with Windows' memory.
 Every check of `load_tensors` passed in both orders of the chunks, and `load_placement` found every mapped region to
 be pinned host memory. Those tests do not pin their main thread; the server does (`pin_launch_thread`, one core,

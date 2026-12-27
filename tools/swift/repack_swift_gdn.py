@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Losslessly repack Swift-Qwen4-35B-A3B NVFP4 shards so all 30 GDN layers satisfy
-Nibbler's canonical contiguous [in_proj_a; in_proj_b; in_proj_qkv; in_proj_z] layout.
+Hyperpan's canonical contiguous [in_proj_a; in_proj_b; in_proj_qkv; in_proj_z] layout.
 
 Why this is needed:
-  In Nibbler's `src/engine/core.cpp`, each Gated DeltaNet (GDN) layer is marked `g.fused`
+  In Hyperpan's `src/engine/core.cpp`, each Gated DeltaNet (GDN) layer is marked `g.fused`
   only when its four input projection weights `[in_proj_a, in_proj_b, in_proj_qkv, in_proj_z]`
   are contiguous in memory, and `kStageGdn` is disabled for ALL 30 GDN layers if even a
   single layer is split across safetensors shards (`all_fused` guard).
@@ -265,7 +265,7 @@ def repack_checkpoint(src_dir: Path, dst_dir: Path) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Verify or losslessly repack Swift-Qwen4 GDN shards for Nibbler.")
+    ap = argparse.ArgumentParser(description="Verify or losslessly repack Swift-Qwen4 GDN shards for Hyperpan.")
     ap.add_argument("--verify", type=Path, help="Read-only check of an existing checkpoint directory")
     ap.add_argument("--src", type=Path, help="Source Swift-Qwen4 NVFP4 checkpoint directory")
     ap.add_argument("--dst", type=Path, help="Destination repacked checkpoint directory")

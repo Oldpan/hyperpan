@@ -32,8 +32,8 @@ BF16 weights, FP16 for the experts); used once to measure how far the engine may
 form it also rounds the rotated K and V of the 10 attention layers to BF16, as the engine's KV cells hold them (image
 rows are far more sensitive to that rounding than text: design vision.md 7, T5); without media the emulation is the
 one the text fixtures (*_a1forced) were made with, bit for bit.
-Option --model-dir DIR: the checkpoint folder; without it NIBBLER_MODEL_DIR (a checkpoint folder), else
-NIBBLER_MODELS/qwen4-nvfp4 (a models root in the installed layout, as src/model/devdirs.h), else the old development
+Option --model-dir DIR: the checkpoint folder; without it HYPERPAN_MODEL_DIR (a checkpoint folder), else
+HYPERPAN_MODELS/qwen4-nvfp4 (a models root in the installed layout, as src/model/devdirs.h), else the old development
 folder. Modules that import this one set MODEL_DIR before making a Model.
 """
 from __future__ import annotations
@@ -50,8 +50,8 @@ from pathlib import Path
 
 import numpy as np
 
-MODEL_DIR = Path(os.environ.get("NIBBLER_MODEL_DIR")
-                 or (os.environ.get("NIBBLER_MODELS") and str(Path(os.environ["NIBBLER_MODELS"]) / "qwen4-nvfp4"))
+MODEL_DIR = Path(os.environ.get("HYPERPAN_MODEL_DIR")
+                 or (os.environ.get("HYPERPAN_MODELS") and str(Path(os.environ["HYPERPAN_MODELS"]) / "qwen4-nvfp4"))
                  or r"<models>/RadixArk-Qwen4-35B-A3B-NVFP4")
 REPO = Path(__file__).resolve().parents[2]
 TSV = REPO / "docs" / "spec" / "tensors-main.tsv"

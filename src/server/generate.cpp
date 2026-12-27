@@ -51,29 +51,29 @@ struct Fail {
     std::string param;
 };
 
-// Lever 47 (src/server/README.md "Cache divergence"): NIBBLER_CACHE_TRACE=1 logs a line for every engine pass whose
+// Lever 47 (src/server/README.md "Cache divergence"): HYPERPAN_CACHE_TRACE=1 logs a line for every engine pass whose
 // prompt left the cached conversation it continues before the point the model's own text reached. Off by default:
 // the snippets are conversation text, for the local log only.
 bool cache_trace_on() {
     static const bool on = [] {
-        const char* e = std::getenv("NIBBLER_CACHE_TRACE");
+        const char* e = std::getenv("HYPERPAN_CACHE_TRACE");
         return e && *e && e[0] != '0';
     }();
     return on;
 }
 
-// Levers 85 and 86 (src/engine/README.md "Diff and JSON views"): drafts only, so on; NIBBLER_DIFF_VIEW=0 and
-// NIBBLER_JSON_VIEW=0 turn them off (tests, replays).
+// Levers 85 and 86 (src/engine/README.md "Diff and JSON views"): drafts only, so on; HYPERPAN_DIFF_VIEW=0 and
+// HYPERPAN_JSON_VIEW=0 turn them off (tests, replays).
 bool view_on(const char* name) {
     const char* e = std::getenv(name);
     return !(e && e[0] == '0');
 }
 bool diff_view_on() {
-    static const bool on = view_on("NIBBLER_DIFF_VIEW");
+    static const bool on = view_on("HYPERPAN_DIFF_VIEW");
     return on;
 }
 bool json_view_on() {
-    static const bool on = view_on("NIBBLER_JSON_VIEW");
+    static const bool on = view_on("HYPERPAN_JSON_VIEW");
     return on;
 }
 
@@ -124,7 +124,7 @@ void log_divergence(const text::Tokenizer& tok, std::string_view request, SlotId
     const std::string was = log_snippet(tok, cached.subspan(std::min(b, cached.size())), 40, false);
     const std::string now = log_snippet(tok, fresh.subspan(std::min(b, fresh.size())), 40, false);
     std::fprintf(stderr,
-                 "nibbler: cache divergence: request %.*s pass %d (engine id %llu, slot %d): ideal %d, differs at %d "
+                 "hyperpan: cache divergence: request %.*s pass %d (engine id %llu, slot %d): ideal %d, differs at %d "
                  "(%s, conversation prompt %d), resumes at %d, cached text ends at %d in the new prompt: %d tokens read "
                  "again; at \"%s|\": cached \"%s\" new \"%s\" (ids %d / %d)\n",
                  static_cast<int>(request.size()), request.data(), pass, static_cast<unsigned long long>(sid), f.slot,
@@ -588,9 +588,9 @@ public:
         // the answer must go on with "\n<function=NAME>"; when the model's next id is not "\n", the server writes
         // "\n<function" itself (one more pass, like a forced call) instead of a call the parser cannot read. Not the
         // "=": the model writes it fused with the name ("=read"), and a lone "=" pushes it to other names.
-        // NIBBLER_CALL_GUARD=0 switches it off. Not with a grammar: one that covers calls writes them right itself, and
+        // HYPERPAN_CALL_GUARD=0 switches it off. Not with a grammar: one that covers calls writes them right itself, and
         // the guard's pass would start a trigger's grammar in the prompt, where the engine never sees it written.
-        const char* g = std::getenv("NIBBLER_CALL_GUARD");
+        const char* g = std::getenv("HYPERPAN_CALL_GUARD");
         call_guard_ = !tools.empty() && !(g && g[0] == '0') && !base_.grammar.program;
         if (call_guard_) {
             s_.tok.encode("\n<function", call_rest_);
@@ -1843,7 +1843,7 @@ void ApiServer::Impl::generate(net::Request& req, net::Response& res, Api api) {
         if (!got.hit) {
             const ProgramCache::Stats cs = grammars.stats();
             std::fprintf(stderr,
-                         "nibbler: grammar (%.*s, %s): %zu bytes of GBNF written or found in %.2f ms, compiled in %.1f ms (%d rules, "
+                         "hyperpan: grammar (%.*s, %s): %zu bytes of GBNF written or found in %.2f ms, compiled in %.1f ms (%d rules, "
                          "%d states, %.1f KiB); %zu grammars cached, %.1f MiB\n",
                          static_cast<int>(shape_name(gplan.shape).size()), shape_name(gplan.shape).data(), what.c_str(),
                          gbnf.size(), written, got.ms, got.stats.rules, got.stats.states,

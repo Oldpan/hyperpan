@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# spark-check.py - the first-run check for a DGX Spark (docs/linux-spark-tests.md): asks a running Nibbler for text, a
+# spark-check.py - the first-run check for a DGX Spark (docs/linux-spark-tests.md): asks a running Hyperpan for text, a
 # picture, a long read and four answers at once, notes a kernel setting of this machine, and prints a report to paste
 # back. Python's standard library only.
 #   python3 -I spark-check.py [--port 8085] [--api-key KEY] [--out report.json] [--quick]
 import argparse, base64, json, random, struct, sys, threading, time, urllib.error, urllib.request, zlib
 
-ap = argparse.ArgumentParser(description="Checks a running Nibbler server and prints a report.")
+ap = argparse.ArgumentParser(description="Checks a running Hyperpan server and prints a report.")
 ap.add_argument("--port", type=int, default=8085)
 ap.add_argument("--api-key", default="")
 ap.add_argument("--out", default="spark-check.json", help="the full report as JSON (default spark-check.json)")
@@ -111,13 +111,13 @@ def code_text(tokens):
 try:
     status, _ = http("GET", "/health", timeout=10)
 except OSError as e:
-    print("No server on port %d (%s). Start it first: start-nibbler.sh" % (args.port, e))
+    print("No server on port %d (%s). Start it first: start-hyperpan.sh" % (args.port, e))
     sys.exit(1)
 check("health", status == 200, "HTTP %d" % status)
 status, payload = http("GET", "/props")
 props = json.loads(payload) if status == 200 else {}
 report["props"] = {k: props.get(k) for k in ("build_info", "modalities", "default_generation_settings") if k in props}
-report["props"]["nibbler"] = props.get("nibbler")
+report["props"]["hyperpan"] = props.get("hyperpan")
 # The settings the speeds were measured with: requests at once and context length
 report["total_slots"] = props.get("total_slots")
 report["n_ctx"] = props.get("default_generation_settings", {}).get("n_ctx")

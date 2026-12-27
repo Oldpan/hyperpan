@@ -1,4 +1,4 @@
-"""Writes installer/nibbler.ico, the shortcuts' icon: the nibble grid (the user's pick of 2026-12-17), white on
+"""Writes installer/hyperpan.ico, the shortcuts' icon: the nibble grid (the user's pick of 2026-12-17), white on
 transparent, at 16, 24, 32, 48, 64, 128 and 256 pixels. Four rounded squares in a 2 x 2 grid, the bottom-right one
 hollow: a nibble, 4 bits. Every size is drawn at its own size with the grid snapped to whole pixels, so the cells and
 gaps stay crisp, and the rounded corners anti-aliased by coverage; each is stored as PNG inside the ICO (Windows
@@ -70,7 +70,7 @@ def png(size):
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'installer', 'nibbler.ico')
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'installer', 'hyperpan.ico')
     images = [png(s) for s in SIZES]
     head = struct.pack('<HHH', 0, 1, len(images))
     offset = len(head) + 16 * len(images)

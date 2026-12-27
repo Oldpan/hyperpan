@@ -6,7 +6,7 @@
 //   engine_wide_tests [single] [batch]   single: Generator::round; batch: one request through engine::Batch
 //   engine_wide_tests profile            a measurement, no checks: GPU ms of a greedy decode window of 32 / 64 / 128
 //                                        rows (copy/01's reply) and of each kernel family alone (Core::profile)
-//   ... approx                           with the server's approximate head (NIBBLER_HEAD_APPROX, default 128) in
+//   ... approx                           with the server's approximate head (HYPERPAN_HEAD_APPROX, default 128) in
 //                                        place of the exact head: wide rounds then screen all rows at once
 //                                        (head2_screen_rows), narrow rounds per window
 //   ... w64                              a core with rounds of up to 64 rows (default 128)
@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
                         c.max_tokens, wide.tokens.size(), narrow.rounds, n * 1000 / narrow.ms, wide.rounds,
                         wide.wide_rounds, wide.max_rows, n * 1000 / wide.ms,
                         equal ? "" : std::format("; DIFFER at token {}", same).c_str());
-            // the wide run's whole state, the DFlash ring included: runs with NIBBLER_RING_PASS=0 and without (the
+            // the wide run's whole state, the DFlash ring included: runs with HYPERPAN_RING_PASS=0 and without (the
             // 128-row rounds' commit as 32-row slices or one pass, lever 68d) must print the same line
             std::printf("       wide state: %s draft %016llx\n", fp_str(wide.fp).c_str(),
                         static_cast<unsigned long long>(wide.fp.draft));

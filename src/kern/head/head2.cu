@@ -727,11 +727,11 @@ struct ScreenTileMax {
     }
 };
 
-// NIBBLER_SCREEN_EPI=0 (tests only): head2_screen_rows and head2 ignore pmax (the chunk maxima from y again), for
+// HYPERPAN_SCREEN_EPI=0 (tests only): head2_screen_rows and head2 ignore pmax (the chunk maxima from y again), for
 // lever 20h's A/B in the engine.
 bool pmax_on() {
     static const bool on = [] {
-        const char* e = std::getenv("NIBBLER_SCREEN_EPI");
+        const char* e = std::getenv("HYPERPAN_SCREEN_EPI");
         return !(e && e[0] == '0');
     }();
     return on;

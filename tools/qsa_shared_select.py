@@ -1,6 +1,6 @@
 # qsa_shared_select.py - offline study: how much does ONE QSA selection shared by a block of prompt rows (another
 # engine's idea: per group the max of the block's scores, then one top-512) change what each row attends, against the
-# row's own top-512? Reads the dump of NIBBLER_DUMP_QSA (Core::qsa_dump; tools/qsa_prune.py). Results:
+# row's own top-512? Reads the dump of HYPERPAN_DUMP_QSA (Core::qsa_dump; tools/qsa_prune.py). Results:
 # docs/research/qsa-shared-select.md.
 #
 #   python -I tools/qsa_shared_select.py <dump dir> [--layers 0,4,8] [--depths 32768,131072,524288,1000000]

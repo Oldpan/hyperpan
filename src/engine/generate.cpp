@@ -58,7 +58,7 @@ bool Generator::begin(std::span<const int32_t> prompt, const GenConfig& cfg, std
     dflash_ = cfg_.dflash && core_.has_drafter();
     int spec = cfg_.spec;
     if (spec < 0) {
-        const char* e = std::getenv("NIBBLER_SPEC");
+        const char* e = std::getenv("HYPERPAN_SPEC");
         spec = e && std::string_view(e) == "rs" ? 1 : 0;
     }
     rs_ = spec == 1 && dflash_ && cfg_.sampling.temperature > 0.0f;
@@ -68,12 +68,12 @@ bool Generator::begin(std::span<const int32_t> prompt, const GenConfig& cfg, std
     runs_.clear();
     run_age_ = 0;
     lookup_.clear();
-    // edit copy (edit_copy.h): on unless the request or NIBBLER_EDIT_COPY=0 turns it off; the copy corpus as the Batch
+    // edit copy (edit_copy.h): on unless the request or HYPERPAN_EDIT_COPY=0 turns it off; the copy corpus as the Batch
     // set it
     edit_.clear();
     edit_on_ = cfg_.edit_copy > 0;
     if (cfg_.edit_copy < 0) {
-        const char* e = std::getenv("NIBBLER_EDIT_COPY");
+        const char* e = std::getenv("HYPERPAN_EDIT_COPY");
         edit_on_ = !(e && e[0] == '0');
     }
     corpus_ = cfg_.corpus;
@@ -463,7 +463,7 @@ bool Generator::finish(const WindowOut& o, int row0, double ms, bool observe, bo
     write_source_trace(*out);
     if (observe) cost_.observe(out->rows, plan_.drafter, out->ms);
     if (const int32_t* xs = core_.expert_stats(); xs && stat_dstar_ >= 0 && source == kSourceDflash && row0 == 0) {
-        static FILE* f = [] { return std::fopen(std::getenv("NIBBLER_TRIM_STATS"), "a"); }();
+        static FILE* f = [] { return std::fopen(std::getenv("HYPERPAN_TRIM_STATS"), "a"); }();
         if (f) {   // R dstar drafts accepted ms | c_1..c_d | q_1..q_d | per row, per layer 8 experts
             std::fprintf(f, "R %d %d %d %.4f |", stat_dstar_, d, o.taken ? 0 : out->accepted, out->ms);
             double c = 1.0;
@@ -526,7 +526,7 @@ bool Generator::finish(const WindowOut& o, int row0, double ms, bool observe, bo
     return true;
 }
 
-// NIBBLER_SOURCE_TRACE=<file> (measurement, off by default; README "Both draft sources in one round"): one line per
+// HYPERPAN_SOURCE_TRACE=<file> (measurement, off by default; README "Both draft sources in one round"): one line per
 // round with what both draft sources offered for its anchor and what the round emitted, so a replay can tell how often
 // the source not taken would have been right (the first emitted token is the target's own choice for row 0 whatever
 // the drafts were, and the tokens of the later rounds continue the text). Called before the round's outcome updates
@@ -537,7 +537,7 @@ bool Generator::finish(const WindowOut& o, int row0, double ms, bool observe, bo
 // A request starts with "B slot prompt_tokens sampled rs".
 void Generator::write_source_trace(const Round& out) {
     static FILE* f = [] {
-        const char* e = std::getenv("NIBBLER_SOURCE_TRACE");
+        const char* e = std::getenv("HYPERPAN_SOURCE_TRACE");
         return e && *e ? std::fopen(e, "a") : nullptr;
     }();
     if (!f) return;

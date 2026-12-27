@@ -88,7 +88,7 @@ public:
     // rounds). Without the host tier prepare() is always ready and nothing changes.
     bool host_enabled() const { return host_on_; }
     // The batch waits for the copies at once (default): beside writers they share the memory with the rounds, and
-    // waiting gives them the whole of it (lever 36). NIBBLER_HOST_WAIT=0: copies beside the rounds, as before.
+    // waiting gives them the whole of it (lever 36). HYPERPAN_HOST_WAIT=0: copies beside the rounds, as before.
     bool host_waits() const { return host_wait_; }
     void set_host(bool on);   // tests: a core with the host tier, the cache without it (on needs the core's tier)
     // ids, limit: as find(); read_pages: the KV pages the slot will hold for the read (prompt and first rounds).

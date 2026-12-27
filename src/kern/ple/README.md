@@ -62,11 +62,11 @@ per 8,192 rows, 3 for a chunk up to 1,024.
   (decode, snapshots and the test hashes read it as before).
 - Needs one sequence per call with consecutive positions and `pring_rows >= ring_rows` (else
   `cudaErrorInvalidValue`); the engine's chunks are one slot's consecutive rows.
-- Engine: every prompt chunk takes the prompt ring (`NIBBLER_PLE_RING=0`, no prompt ring and the old sub-chunks, was
+- Engine: every prompt chunk takes the prompt ring (`HYPERPAN_PLE_RING=0`, no prompt ring and the old sub-chunks, was
   removed on 2026-12-22; decode's wide windows still go through the slot's ring).
 - Expected gain (research note estimate): ~2-5 ms per 8,192-row chunk, +0.2-0.4 % on reads; a 4,096-row chunk
   goes from 212 to 9 kernels, so 4K, 32K and 128K reads should gain about alike per token. Not measured A B B A
-  against `NIBBLER_PLE_RING=0`; readgap7 passed `forward_tests prompt identity short long` (57), and the readgap8
+  against `HYPERPAN_PLE_RING=0`; readgap7 passed `forward_tests prompt identity short long` (57), and the readgap8
   profile gives the PLE mix 1.0 us per token of exclusive time (docs/research/basalt-0.8-plan.md).
 
 ## Arithmetic (f32, design A5; rows independent of the window)
@@ -117,9 +117,9 @@ Byte model: the products are 41,943,040 B = 149.8 us at 280 GB/s. The gather is 
 about 3.3 us per 16 rows at this table size, and 128 rows take 15 us. The mix reads 0.36 MB at 1 row (1.3 us of
 bandwidth); it is latency-bound (two reductions, a grid barrier, the ring reads).
 
-**Linux, both ways of pinning the table** (docs/LEVERS.md 77, 2026-12-23, WSL 2): `NIBBLER_PIN_MODE=register
+**Linux, both ways of pinning the table** (docs/LEVERS.md 77, 2026-12-23, WSL 2): `HYPERPAN_PIN_MODE=register
 kern_ple_tests quick` pins the test's table as the server's arena does on Linux (mmap, 16 threads fault the pages in,
-`cudaHostRegister`; `NIBBLER_PIN_HUGE=1` adds huge pages), the default is `cudaHostAlloc`. Under WSL: gather 1 / 8 /
+`cudaHostRegister`; `HYPERPAN_PIN_HUGE=1` adds huge pages), the default is `cudaHostAlloc`. Under WSL: gather 1 / 8 /
 32 rows 2.50 / 14.26 / 54.28 us (cudaHostAlloc) and 2.38 / 13.92 / 53.89 us (registered), whole block 158.6 / 170.3 /
 227.5 and 161.0 / 170.6 / 228.0 us; pinning the 19 GiB took 11.39 and 1.83 s. WSL maps both as Windows pinned memory;
 on a DGX Spark the registered memory is reached through the CPU's page tables (ATS), so run both there.

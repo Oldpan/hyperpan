@@ -16,8 +16,8 @@ bits. Every row's routing is stored too: tests/forward/vision forces it (score m
                                                          reference for the image rows and the text after them;
                                                          vision 340 s, vision_long 830 s); the other tensors keep their bits
 The A1 emulation of the media form holds rotated K and V in BF16, as the engine's KV cells (forward_ref.py's doc).
-Every command but `positions` reads the checkpoint: --model-dir DIR, else forward_ref.py's MODEL_DIR (NIBBLER_MODEL_DIR,
-else NIBBLER_MODELS/qwen4-nvfp4, e.g. an installation's %LOCALAPPDATA%/Nibbler/models).
+Every command but `positions` reads the checkpoint: --model-dir DIR, else forward_ref.py's MODEL_DIR (HYPERPAN_MODEL_DIR,
+else HYPERPAN_MODELS/qwen4-nvfp4, e.g. an installation's %LOCALAPPDATA%/Hyperpan/models).
 """
 from __future__ import annotations
 
@@ -487,7 +487,7 @@ def main(argv: list[str]) -> int:
         fr.MODEL_DIR = Path(argv[i + 1])
         argv = argv[:i] + argv[i + 2:]
     if argv and argv[0] != "positions" and not (fr.MODEL_DIR / "config.json").is_file():
-        print(f"ERROR: no checkpoint at {fr.MODEL_DIR}: pass --model-dir DIR or set NIBBLER_MODELS")
+        print(f"ERROR: no checkpoint at {fr.MODEL_DIR}: pass --model-dir DIR or set HYPERPAN_MODELS")
         return 2
     if not argv or argv[0] not in ("positions", "check", "vision", "vision_long", "t2", "spread", "a1"):
         print(__doc__)

@@ -1,6 +1,6 @@
 // probe.h - bound probes (docs/LEVERS.md 62, src/engine README "Bound probes"): deliberately broken forms of the
 // decode round that bound what a part could ever give (weights from L2 or not loaded, products without their maths,
-// kernels skipped by name). Compiled in only by a probe build (src/gpu/probe.cmake defines NIBBLER_PROBE); in any
+// kernels skipped by name). Compiled in only by a probe build (src/gpu/probe.cmake defines HYPERPAN_PROBE); in any
 // other build the registry stays empty, apply() refuses and nothing of it reaches a kernel. Output is garbage.
 #pragma once
 

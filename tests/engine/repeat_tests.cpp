@@ -6,7 +6,7 @@
 // the prompt with its last id changed resumes there too and equals its own cold read; the prompt less its last id does
 // not resume there. With the lever off (BatchConfig::repeat 0) a repeat resumes at the end of the last turn and reads
 // the rest again, as before. Prints the time to the first token of every repeat, on and off. Loads the model: run
-// through tools\gpu.ps1 (NIBBLER_MODELS set).
+// through tools\gpu.ps1 (HYPERPAN_MODELS set).
 //
 //   engine_repeat_tests [quick]   quick: the short prompt only
 #include <algorithm>

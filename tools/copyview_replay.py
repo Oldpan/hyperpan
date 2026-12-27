@@ -1,17 +1,17 @@
 # copyview_replay.py - levers 85 and 86 (docs/LEVERS.md): an agent's edit written as a diff (a unified diff, an
 # apply_patch patch) and a JSON answer that quotes the file (response_format json_schema), from a prompt that shows the
-# file. Prints the drafts offered and kept, the tokens per round (NIBBLER_TRACE's request lines) and the speed as a
-# by-product, per server run, and whether every run wrote the same text. It starts nibbler on port 8096 (never 8085)
+# file. Prints the drafts offered and kept, the tokens per round (HYPERPAN_TRACE's request lines) and the speed as a
+# by-product, per server run, and whether every run wrote the same text. It starts hyperpan on port 8096 (never 8085)
 # once per run in modes=, runs every case, and stops it.
 # GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 900 <python> -Is tools\copyview_replay.py
-#        build\<name>\bin\nibbler.exe [modes=off,on] [only=<text>,..] [rounds=<folder>]
-# modes (comma list, default off,on): off = NIBBLER_DIFF_VIEW=0 and NIBBLER_JSON_VIEW=0 (the views off), on = the
+#        build\<name>\bin\hyperpan.exe [modes=off,on] [only=<text>,..] [rounds=<folder>]
+# modes (comma list, default off,on): off = HYPERPAN_DIFF_VIEW=0 and HYPERPAN_JSON_VIEW=0 (the views off), on = the
 # server as it is, emu = off plus the views sent as OpenAI's `prediction` field (the side text the views would be, to
 # measure before they exist); emu:<forms> the diff views in those forms, oldest first (S ' ', M '-', P '+', X each line
 # after '-' and again after '+'; emu is emu:PMS). only=<text>[,<text>..]: the cases whose name holds one of them.
-# REPLAY_ARGS: nibbler's arguments (default "--ctx 65536 --slots 8": the model files from NIBBLER_MODELS and
-# NIBBLER_MODEL_DIR, src/model/devdirs.h);
+# REPLAY_ARGS: hyperpan's arguments (default "--ctx 65536 --slots 8": the model files from HYPERPAN_MODELS and
+# HYPERPAN_MODEL_DIR, src/model/devdirs.h);
 # REPLAY_PORT: the port (default 8096). rounds=<folder>: one file per case and run with every round (rows offered,
 # tokens written, the text) and the reply.
 # The file is src/engine/policy.cpp as of master 7ba1965 (git show, as tools/numbered_replay.py), 257 lines.
@@ -73,7 +73,7 @@ def port_free():
 
 
 def start(exe, extra, trace, env_extra):
-    env = dict(os.environ, NIBBLER_TRACE=trace, **env_extra)
+    env = dict(os.environ, HYPERPAN_TRACE=trace, **env_extra)
     log_path = trace + ".log"   # the server's own output, shown when it does not come up
     log = open(log_path, "w", encoding="utf-8", errors="replace")
     server = subprocess.Popen([exe, "--host", "127.0.0.1", "--port", str(PORT)] + extra, env=env, stdout=log,
@@ -84,7 +84,7 @@ def start(exe, extra, trace, env_extra):
             log.close()
             with open(log_path, encoding="utf-8", errors="replace") as f:
                 print("".join(f.readlines()[-20:]))
-            raise SystemExit(f"nibbler exited ({server.returncode})")
+            raise SystemExit(f"hyperpan exited ({server.returncode})")
         try:
             if http("/health", timeout=1)[0] == 200:
                 break
@@ -92,9 +92,9 @@ def start(exe, extra, trace, env_extra):
             pass
         if time.perf_counter() - t0 > 180:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 180 s")
+            raise SystemExit("hyperpan did not answer /health in 180 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra)}; {env_extra or 'views as built'})",
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra)}; {env_extra or 'views as built'})",
           flush=True)
     return server
 
@@ -233,7 +233,7 @@ def main():
     for mode in modes:
         emu = mode.startswith("emu")
         forms = mode.split(":", 1)[1] if ":" in mode else "PMS"
-        env_extra = {"NIBBLER_DIFF_VIEW": "0", "NIBBLER_JSON_VIEW": "0"} if mode == "off" or emu else {}
+        env_extra = {"HYPERPAN_DIFF_VIEW": "0", "HYPERPAN_JSON_VIEW": "0"} if mode == "off" or emu else {}
         trace = os.path.join(tempfile.gettempdir(), f"copyview_replay_{os.getpid()}_{mode}.trace")
         server = start(exe, extra, trace, env_extra)
         try:

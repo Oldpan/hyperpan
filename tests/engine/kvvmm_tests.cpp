@@ -8,7 +8,7 @@
 //      again; then C's prompt once more, cold, into the memory kv_trim left and memory mapped anew.
 //   2. the fixed pool (the default): the same five requests give the same tokens, the same cached counts and the
 //      same state after each prompt read (fingerprints: GDN states, KV cells, TAIL, PLE and drafter rings) bit for bit.
-// NIBBLER_KV_VMM is cleared: the options decide. Loads the model: run through tools\gpu.ps1 (NIBBLER_MODELS set).
+// HYPERPAN_KV_VMM is cleared: the options decide. Loads the model: run through tools\gpu.ps1 (HYPERPAN_MODELS set).
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -247,7 +247,7 @@ int main() {
     std::string err;
     if (!tok.load(::fp4::model::dev_model_dir(), &err)) return std::printf("ERROR: tokenizer: %s\n", err.c_str()), 1;
     Checks ck;
-    set_env("NIBBLER_KV_VMM", "");   // the options decide
+    set_env("HYPERPAN_KV_VMM", "");   // the options decide
     std::printf("on demand (CoreOptions::kv_on_demand):\n");
     const Run a = run_all(tok, true, ck);
     if (!a.ok) return 1;

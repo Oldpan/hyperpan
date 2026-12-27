@@ -136,7 +136,7 @@ void net_init() {
     WSAStartup(MAKEWORD(2, 2), &w);
 }
 #else
-// The servers under test run in this process: as nibbler's main() does, a write to a connection the other side
+// The servers under test run in this process: as hyperpan's main() does, a write to a connection the other side
 // closed must fail with an error, not end the process.
 void net_init() { std::signal(SIGPIPE, SIG_IGN); }
 #endif

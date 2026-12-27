@@ -312,7 +312,7 @@ void ApiServer::Impl::health(net::Response& res) {
     JsonOut j(s);
     j.obj().kv("status", "ok").kv_int("max_context", n_ctx).kv("model", cfg.model_id).kv_bool("images", vision.images());
     j.kv_bool("image_fetch", vision.image_fetch());
-    j.kv_bool("api_key", !cfg.api_key.empty()).kv_bool("loaded", true).kv_bool("loading", false).kv("service", "nibbler");
+    j.kv_bool("api_key", !cfg.api_key.empty()).kv_bool("loaded", true).kv_bool("loading", false).kv("service", "hyperpan");
     j.kv_null("percent").kv_null("swap");
     if (cfg.held_memory) {
         const gpu::Held m = cfg.held_memory();
@@ -337,7 +337,7 @@ void ApiServer::Impl::props(net::Response& res) {
     j.kv_bool("supports_reasoning_effort", true).kv_bool("supports_system_role", true);
     j.kv_bool("supports_preserve_reasoning", true).end_obj();
     j.kv("model_path", cfg.model_path).kv("build_info", cfg.build_info);
-    j.key("nibbler").obj().kv("version", kVersion).kv_bool("dense_w4", st.dense_w4).key("capabilities").arr().str("logprobs");
+    j.key("hyperpan").obj().kv("version", kVersion).kv_bool("dense_w4", st.dense_w4).key("capabilities").arr().str("logprobs");
     if (vision.images()) j.str("vision");
     if (vision.video()) j.str("video");
     j.end_arr().end_obj();
@@ -391,7 +391,7 @@ void ApiServer::Impl::slots(net::Response& res) {
 void ApiServer::Impl::models(net::Response& res, std::string_view id) {
     std::string row;
     JsonOut r(row);
-    r.obj().kv("id", cfg.model_id).kv("object", "model").kv_int("created", static_cast<int64_t>(since)).kv("owned_by", "nibbler");
+    r.obj().kv("id", cfg.model_id).kv("object", "model").kv_int("created", static_cast<int64_t>(since)).kv("owned_by", "hyperpan");
     r.key("status").obj().kv("value", "loaded").end_obj().kv_bool("asleep", false);
     r.key("meta").obj().kv_int("n_ctx", n_ctx).end_obj();
     r.key("architecture").obj().key("input_modalities").arr().str("text");
@@ -435,7 +435,7 @@ void ApiServer::Impl::status_route(net::Response& res) {
     const int64_t queued = in_engine - running + preparing_n;
     std::string s;
     JsonOut j(s);
-    j.obj().kv("engine", std::string("nibbler ") + kVersion).kv("model", cfg.model_id);
+    j.obj().kv("engine", std::string("hyperpan ") + kVersion).kv("model", cfg.model_id);
     if (cfg.checkpoint.empty()) j.kv_null("checkpoint");
     else j.kv("checkpoint", cfg.checkpoint);
     j.key("concurrency").obj().kv_int("running", running).kv_int("queued", queued).kv_int("serving", st.total_slots);

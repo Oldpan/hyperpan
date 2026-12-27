@@ -1,6 +1,6 @@
 # abtest.py: a paired A/B speed test with a stopping rule
 
-`tools/abtest.py` (docs/LEVERS.md lever 63) compares two Nibbler servers: two builds, or one build with two option
+`tools/abtest.py` (docs/LEVERS.md lever 63) compares two Hyperpan servers: two builds, or one build with two option
 sets. Levers 3, 25 and 31 ended unresolved because an A B B A by hand could not tell 1-3 % from the noise; this tool
 is stricter in four ways.
 
@@ -27,7 +27,7 @@ is stricter in four ways.
    median over its repeats (`--repeats`, default 3, so one disturbed burst does not move the leg). The metrics:
    `write1` (the server's own `predicted_per_second`), `write4` and `write8` (all tokens over the burst's wall time;
    the connections are opened before the clock starts), `read` (the server's `prompt_per_second`), `all` (the mean of
-   those), and `steps`: round times from `NIBBLER_TRACE` for the 1-request bursts whose replies match, round k of A
+   those), and `steps`: round times from `HYPERPAN_TRACE` for the 1-request bursts whose replies match, round k of A
    against round k of B (the same tokens, so the same work) as the median of log(time A / time B), or, where the
    drafts made the round counts differ by a few, the log of the two median round times; the median over the bursts. The report gives each metric's mean with a 95 % t interval, the per-pair spread, the sequential verdict,
    and the order effect (how much faster the first leg of a pair ran).
@@ -60,8 +60,8 @@ check that it holds well enough here.
 ## Usage
 
 ```
-set NIBBLER_MODELS=%LOCALAPPDATA%\Nibbler\models
-python -I tools\abtest.py run <state.json> --a build\x\bin\nibbler.exe [--a-args "..."] [--b build\y\bin\nibbler.exe]
+set HYPERPAN_MODELS=%LOCALAPPDATA%\Hyperpan\models
+python -I tools\abtest.py run <state.json> --a build\x\bin\hyperpan.exe [--a-args "..."] [--b build\y\bin\hyperpan.exe]
        [--b-args=--no-qsa-key16] --server-args "--model-dir D:\Models\nvidia-Qwen4-35B-NVFP4"
        [--levels 1,4,8] [--tokens 256] [--repeats 2] [--read 8192] [--stat all] [--minutes 30] [--max-pairs 80]
 python -I tools\abtest.py run <state.json> --minutes 30      continue the same test (new pairs, same arms)
@@ -81,7 +81,7 @@ noise measured here.
 
 ## Validation (2026-12-21)
 
-The master tree's `build\mergecheck\bin\nibbler.exe` (built 15:27; rebuilt by the orchestrator at 19:08, used by
+The master tree's `build\mergecheck\bin\hyperpan.exe` (built 15:27; rebuilt by the orchestrator at 19:08, used by
 the evening A/A only), NVIDIA checkpoint, `--ctx 32768 --slots 8`, a busy day: two lever-62 agents took the GPU lock
 between pairs and other agents built most of the time (the gate waited 0-6 minutes before most pairs; legs refused
 under the lock: 3). A pair took 75-100 s of GPU time and 3-5 minutes of wall time.

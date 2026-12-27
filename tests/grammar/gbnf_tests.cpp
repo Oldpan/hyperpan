@@ -2,7 +2,7 @@
 // full-match and prefix recognition (hand-written JSON, a JSON-schema-shaped grammar, recursion, UTF-8, special
 // tokens), fill against the reference matcher (gbnf_ref.h) over all 248,320 ids at states reached by random walks in
 // list and bit mode, rollback consistency, rejected tokens leaving the state alone, and the speed of compile / fill /
-// accept / rollback. Usage: gbnf_tests [model dir] (default: NIBBLER_MODEL_DIR or NIBBLER_MODELS, src/model/devdirs.h).
+// accept / rollback. Usage: gbnf_tests [model dir] (default: HYPERPAN_MODEL_DIR or HYPERPAN_MODELS, src/model/devdirs.h).
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -960,7 +960,7 @@ void test_speed(const Env& env) {
         }
     }
     std::vector<std::string> json_docs = {
-        R"({"id": 12345, "name": "Nibbler", "tags": ["fast", "local", "qwen"], "nested": {"a": [1, 2, 3.5, -4e2], "b": null, "ok": true}, "text": "The quick brown fox jumps over the lazy dog. Ünïcödé 日本語 ✓"})",
+        R"({"id": 12345, "name": "Hyperpan", "tags": ["fast", "local", "qwen"], "nested": {"a": [1, 2, 3.5, -4e2], "b": null, "ok": true}, "text": "The quick brown fox jumps over the lazy dog. Ünïcödé 日本語 ✓"})",
         "{\n  \"files\": [\n    {\"path\": \"src/grammar/gbnf.cpp\", \"lines\": 120, \"changed\": true},\n    {\"path\": \"tests/grammar/gbnf_tests.cpp\", \"lines\": 640, \"changed\": false}\n  ],\n  \"summary\": \"Two files; the engine and its tests.\"\n}",
     };
     std::vector<std::string> schema_docs = {

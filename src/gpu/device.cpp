@@ -62,7 +62,7 @@ uint64_t ballast_bytes() { return g_ballast; }
 
 uint64_t dev_share_free() {
 #ifdef _WIN32
-    const char* e = std::getenv("NIBBLER_DEV_SHARE_FREE_GIB");
+    const char* e = std::getenv("HYPERPAN_DEV_SHARE_FREE_GIB");
     if (!e || !*e) return 0;
     const double g = std::strtod(e, nullptr);
     return g > 0 ? static_cast<uint64_t>(g * 1024.0 * 1024.0 * 1024.0) : 0;
@@ -193,7 +193,7 @@ Result<DeviceInfo> start(const StartOptions& options) {
     auto used = adapter_dedicated_used();
     if (!used) return std::unexpected(used.error());
     d.share_used = *used;
-    // NIBBLER_DEV_SHARE_FREE_GIB (gpu.h): the ballast, before anything else takes device memory; a second start in
+    // HYPERPAN_DEV_SHARE_FREE_GIB (gpu.h): the ballast, before anything else takes device memory; a second start in
     // the process (the server's retry) keeps the one it has
     if (g_ballast > 0) d.share_bytes -= g_ballast;
     if (const uint64_t want = dev_share_free(); want > 0 && g_ballast == 0) {
@@ -208,9 +208,9 @@ Result<DeviceInfo> start(const StartOptions& options) {
             d.share_bytes -= ballast;
             constexpr double gib = 1024.0 * 1024.0 * 1024.0;
             std::fprintf(stderr,
-                         "DEVELOPMENT: NIBBLER_DEV_SHARE_FREE_GIB=%s: a %.2f GiB ballast holds the share, which now looks "
+                         "DEVELOPMENT: HYPERPAN_DEV_SHARE_FREE_GIB=%s: a %.2f GiB ballast holds the share, which now looks "
                          "like %.2f GiB with %.2f GiB free (%.2f GiB used by all processes)\n",
-                         std::getenv("NIBBLER_DEV_SHARE_FREE_GIB"), ballast / gib, d.share_bytes / gib, want / gib,
+                         std::getenv("HYPERPAN_DEV_SHARE_FREE_GIB"), ballast / gib, d.share_bytes / gib, want / gib,
                          d.share_used / gib);
         }
     }

@@ -1,5 +1,5 @@
 // w4_calib.cpp - dense_w4 calibration statistics (debug; 2026-12-09, branch pr-w4cal): reads a text corpus through
-// the engine's prompt chunks with NIBBLER_W4_HESS set, so the engine accumulates H = X^T X of every dense_w4 matrix
+// the engine's prompt chunks with HYPERPAN_W4_HESS set, so the engine accumulates H = X^T X of every dense_w4 matrix
 // input (engine hess_init / hess_dump), and writes them. The solver (tools/w4cal/w4cal.py) makes the NVFP4 side file.
 // Loads the model: run through tools\gpu.ps1.
 //
@@ -8,7 +8,7 @@
 // corpus: UTF-8 documents separated by a line holding only the byte 0x1E; the chat markup's special tokens are read
 // as special tokens. Each document is read on a fresh slot, cut into pieces of at most --seq tokens (default 8192;
 // each piece from a fresh slot). --docs a-b: documents a..b only (0-based); --tokens n: stop after n tokens.
-// --stage: NIBBLER_STAGE2 groups (default the serving set without dense_w4).
+// --stage: HYPERPAN_STAGE2 groups (default the serving set without dense_w4).
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -63,11 +63,11 @@ int main(int argc, char** argv) {
         p = e + 3;
     }
 #ifdef _MSC_VER
-    _putenv_s("NIBBLER_STAGE2", stage.c_str());
-    _putenv_s("NIBBLER_W4_HESS", out_dir.c_str());
+    _putenv_s("HYPERPAN_STAGE2", stage.c_str());
+    _putenv_s("HYPERPAN_W4_HESS", out_dir.c_str());
 #else
-    setenv("NIBBLER_STAGE2", stage.c_str(), 1);
-    setenv("NIBBLER_W4_HESS", out_dir.c_str(), 1);
+    setenv("HYPERPAN_STAGE2", stage.c_str(), 1);
+    setenv("HYPERPAN_W4_HESS", out_dir.c_str(), 1);
 #endif
     engine::CoreOptions o;
     text::Tokenizer tok;

@@ -11,9 +11,9 @@
 #                                       against a running server; base: 30 named prompts, grid: 96 (4 system prompts x
 #                                       2 tool lists x 12 tasks)
 #   toolgate.py run "<config>[;<config>...]" --out F [same options] [--latency p02,p01] [--exe E] [--model-dir D]
-#                                       starts build\main\bin\nibbler.exe (or --exe) per configuration, measures,
+#                                       starts build\main\bin\hyperpan.exe (or --exe) per configuration, measures,
 #                                       stops it: run it through tools\gpu.ps1 (a .cmd wrapper: gpu.ps1 does not pass
-#                                       dash arguments). Configurations: default, stage1, kv8 (= NIBBLER_STAGE2=kv8,
+#                                       dash arguments). Configurations: default, stage1, kv8 (= HYPERPAN_STAGE2=kv8,
 #                                       issue #14's "shortcuts off"), user (the installed settings' prompt options),
 #                                       no-<group>[+<group>], only-<groups>, k8all, nok8, env:NAME=value,...
 #   toolgate.py report <F> [<F> ...]    the table of saved runs
@@ -231,7 +231,7 @@ def post(url, path, body, timeout=300):
 
 def chat_body(pid, p, **kw):
     what, route, tools, msgs = p
-    b = {"model": "nibbler", "messages": msgs, "tools": tools if route == "chat" else as_openai(tools)}
+    b = {"model": "hyperpan", "messages": msgs, "tools": tools if route == "chat" else as_openai(tools)}
     if not pid.startswith("t"): b["chat_template_kwargs"] = {"enable_thinking": False}
     b.update(kw)
     return b
@@ -248,7 +248,7 @@ def messages_body(pid, p, max_tokens):
             out.append({"role": "assistant", "content": [{"type": "tool_use", "id": c["id"], "name": c["function"]["name"], "input": json.loads(c["function"]["arguments"])}]})
         elif m["role"] == "assistant": out.append({"role": "assistant", "content": m["content"]})
         elif m["role"] == "tool": out.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": m["tool_call_id"], "content": m["content"]}]})
-    b = {"model": "nibbler", "max_tokens": max_tokens, "system": system, "messages": out, "tools": tools}
+    b = {"model": "hyperpan", "max_tokens": max_tokens, "system": system, "messages": out, "tools": tools}
     if not pid.startswith("t"): b["thinking"] = {"type": "disabled"}
     return b
 
@@ -282,7 +282,7 @@ def first_token(url, pid, p):
     # the call's second token: after <tool_call> the format wants "\n" (then "<function="); /v1/completions with the
     # rendered prompt plus <tool_call> and logprobs (the server's completions take them since lever 46)
     text = post(url, "/apply-template", chat_body(pid, p))["prompt"]
-    r2 = post(url, "/v1/completions", {"model": "nibbler", "prompt": text + "<tool_call>", "max_tokens": 1,
+    r2 = post(url, "/v1/completions", {"model": "hyperpan", "prompt": text + "<tool_call>", "max_tokens": 1,
                                        "temperature": 0, "logprobs": True, "top_logprobs": 20})
     e2 = first_entry(r2["choices"][0].get("logprobs"))
     top2 = [(t["token"], t["logprob"]) for t in e2["top_logprobs"]] if e2 else []
@@ -398,15 +398,15 @@ def config(name):
     nok8, exact-head, or env:<NAME=value,...>."""
     if name == "default": return {}, []
     if name == "user": return {}, USER_FLAGS          # the installed settings.json's prompt and cache options
-    if name == "stage1": return {"NIBBLER_STAGE": "1"}, []
-    if name == "kv8": return {"NIBBLER_STAGE2": "kv8"}, []
-    if name == "k8all": return {"NIBBLER_PROMPT_K8_MIN": "0"}, []
-    if name == "nok8": return {"NIBBLER_PROMPT_K8": "0"}, []
+    if name == "stage1": return {"HYPERPAN_STAGE": "1"}, []
+    if name == "kv8": return {"HYPERPAN_STAGE2": "kv8"}, []
+    if name == "k8all": return {"HYPERPAN_PROMPT_K8_MIN": "0"}, []
+    if name == "nok8": return {"HYPERPAN_PROMPT_K8": "0"}, []
     if name.startswith("no-"):
         g = name[3:].split("+")
-        return {"NIBBLER_STAGE2": ",".join(x for x in SERVE if x not in g)}, []
+        return {"HYPERPAN_STAGE2": ",".join(x for x in SERVE if x not in g)}, []
     if name.startswith("only-"):
-        return {"NIBBLER_STAGE2": name[5:].replace("+", ",")}, []
+        return {"HYPERPAN_STAGE2": name[5:].replace("+", ",")}, []
     if name.startswith("env:"):
         return dict(kv.split("=", 1) for kv in name[4:].split(",")), []
     raise SystemExit(f"unknown configuration {name}")
@@ -512,10 +512,10 @@ def main():
     ap.add_argument("--dump", action="store_true")
     ap.add_argument("--set", default="base", choices=["base", "grid", "all"])
     ap.add_argument("--latency", default="")
-    ap.add_argument("--exe", default=str(ROOT / "build" / "main" / "bin" / "nibbler.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "main" / "bin" / "hyperpan.exe"))
     ap.add_argument("--port", type=int, default=8146)
-    ap.add_argument("--model-dir", default=os.environ.get("NIBBLER_MODEL_DIR", r"D:\Models\nvidia-Qwen4-35B-NVFP4"))
-    ap.add_argument("--models", default=os.environ.get("NIBBLER_MODELS", os.path.expandvars(r"%LOCALAPPDATA%\Nibbler\models")))
+    ap.add_argument("--model-dir", default=os.environ.get("HYPERPAN_MODEL_DIR", r"D:\Models\nvidia-Qwen4-35B-NVFP4"))
+    ap.add_argument("--models", default=os.environ.get("HYPERPAN_MODELS", os.path.expandvars(r"%LOCALAPPDATA%\Hyperpan\models")))
     a = ap.parse_args()
     global DUMP, PROMPT_SET
     DUMP = a.dump

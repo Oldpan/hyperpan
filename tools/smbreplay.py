@@ -14,7 +14,7 @@
 # - prefill: exact token-id prompts from /tokenize (a nonce line, then the corpus' unit repeated) at 8K .. 256K, 3 pairs
 #   of a cold read with a fresh random cache_salt and its immediate replay; rate = prompt tokens / TTFT. Beside it the
 #   server's own prompt clock (timings.prompt_per_second), the difference between a TTFT figure and a server-timed one.
-#   A cold read must reuse nothing: usage.prompt_tokens_details.cached_tokens, else timings.cache_n. Nibbler's raw
+#   A cold read must reuse nothing: usage.prompt_tokens_details.cached_tokens, else timings.cache_n. Hyperpan's raw
 #   completions report neither (their usage keeps Basalt's form, their stream has no timings): its reads show "not
 #   reported" here, and RigMark itself would call them unverified.
 # - concurrency: 1 / 2 / 4 / 8 code requests released through a barrier, distinct nonces, 256 tokens, 3 rounds;

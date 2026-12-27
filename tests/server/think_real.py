@@ -1,15 +1,15 @@
 # think_real.py - the server's thinking cases (tests/server think, there against the FakeEngine) against the REAL engine,
 # whose ThinkControl (M8) ends the thinking in the same pass; and the before/after measurement of a thinking request
-# that reaches a small budget. It starts nibbler (port 8098, never 8085), waits for /health, runs, and stops it (also
+# that reaches a small budget. It starts hyperpan (port 8098, never 8085), waits for /health, runs, and stops it (also
 # on failure). GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 90 <basalt>\.venv\Scripts\python.exe -Is tests\server\think_real.py
-#        build\<name>\bin\nibbler.exe check
-#   ... think_real.py build\<name>\bin\nibbler.exe measure on|off [N] [budget]
+#        build\<name>\bin\hyperpan.exe check
+#   ... think_real.py build\<name>\bin\hyperpan.exe measure on|off [N] [budget]
 # check: answer room, explicit budget, Messages budget_tokens, Responses reasoning tokens, forced named call after the
 #   wrap-up, forced required call after the model's own </think>, a loop of one token (--thinking-loop 32): reply
-#   shape as the FakeEngine cases check it, and every request is ONE engine pass (NIBBLER_TRACE request lines).
+#   shape as the FakeEngine cases check it, and every request is ONE engine pass (HYPERPAN_TRACE request lines).
 # measure: N (3) requests "think, then C++" with thinking_budget_tokens (300) and max_tokens 700, each with its own
-#   prompt (no cache hits), seed 42; off = NIBBLER_THINK_CONTROL=0 (the server's second pass, as before M8). Prints per
+#   prompt (no cache hits), seed 42; off = HYPERPAN_THINK_CONTROL=0 (the server's second pass, as before M8). Prints per
 #   request: client time to the last byte, engine passes, tokens the engine wrote after the budget that were dropped,
 #   whole rounds after the budget point (wasted), and prompt tokens read again by the second pass. THINK_REAL_DUMP=<path>
 #   writes each reply and its trace rows to <path>-<mode>-<k>.json (the two modes give the same replies).
@@ -65,16 +65,16 @@ def http(method, path, body=None, timeout=120):
 
 
 def start(env_extra, args):
-    trace = tempfile.NamedTemporaryFile(prefix="nibbler-trace-", suffix=".txt", delete=False)
+    trace = tempfile.NamedTemporaryFile(prefix="hyperpan-trace-", suffix=".txt", delete=False)
     trace.close()
     os.remove(trace.name)
-    env = dict(os.environ, NIBBLER_TRACE=trace.name, **env_extra)
+    env = dict(os.environ, HYPERPAN_TRACE=trace.name, **env_extra)
     server = subprocess.Popen([EXE, "--host", "127.0.0.1", "--port", str(PORT), "--ctx", "16384", "--slots", "2"] + args,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     t0 = time.perf_counter()
     while True:
         if server.poll() is not None:
-            raise SystemExit("nibbler exited")
+            raise SystemExit("hyperpan exited")
         try:
             if http("GET", "/health", timeout=1)[0] == 200:
                 break
@@ -82,9 +82,9 @@ def start(env_extra, args):
             pass
         if time.perf_counter() - t0 > 40:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 40 s")
+            raise SystemExit("hyperpan did not answer /health in 40 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(f'{k}={v}' for k, v in env_extra.items()) or 'default'})",
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(f'{k}={v}' for k, v in env_extra.items()) or 'default'})",
           flush=True)
     return server, trace.name
 
@@ -221,7 +221,7 @@ def check():
 
 
 def measure(mode, n, budget):
-    env = {"NIBBLER_THINK_CONTROL": "0"} if mode == "off" else {}
+    env = {"HYPERPAN_THINK_CONTROL": "0"} if mode == "off" else {}
     server, trace = start(env, [])
     rows = []
     try:
@@ -278,7 +278,7 @@ def main():
     global EXE
     args = sys.argv[1:]
     if not args:
-        print(__doc__ if __doc__ else "usage: think_real.py nibbler.exe check | measure on|off [N] [budget]")
+        print(__doc__ if __doc__ else "usage: think_real.py hyperpan.exe check | measure on|off [N] [budget]")
         return 2
     EXE = args[0]
     what = args[1] if len(args) > 1 else "check"

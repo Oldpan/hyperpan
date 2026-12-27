@@ -1,9 +1,9 @@
-# installed_layout.py - nibbler.exe started from an installed layout, as on another laptop: <tmp>\bin\nibbler.exe and
+# installed_layout.py - hyperpan.exe started from an installed layout, as on another laptop: <tmp>\bin\hyperpan.exe and
 # <tmp>\models\qwen4-nvfp4\ with only the tokenizer's two files (the fake engine reads nothing else). Checks that it
 # finds <exe dir>\..\models without --models, that --models overrides it, the plain missing-file and missing-folder
 # messages, that without a models folder this machine's own folders are used, and that the switches removed 2026-12-23
 # (--k8-tma, --qfuse, --pick-parts, --sc5 and their --no- forms) still start it, each ignored. CPU only (--fake, no GPU):
-#   <basalt>\.venv\Scripts\python.exe -I tests\server\installed_layout.py build\<name>\bin\nibbler.exe
+#   <basalt>\.venv\Scripts\python.exe -I tests\server\installed_layout.py build\<name>\bin\hyperpan.exe
 # Prints what it checked; exit 0 when everything passed, 1 otherwise.
 import json
 import os
@@ -16,14 +16,14 @@ import time
 import urllib.request
 
 DEV_MODEL = r"<models>\RadixArk-Qwen4-35B-A3B-NVFP4"   # src/model/paths.h kDevModelDir
-# Where the tokenizer's two files are copied from: the checkpoint folder NIBBLER_MODEL_DIR names, else
-# NIBBLER_MODELS's qwen4-nvfp4 (the old folder is gone since 2026-12-11)
-TOKENIZER_SRC = (os.environ.get("NIBBLER_MODEL_DIR")
-                 or (os.path.join(os.environ["NIBBLER_MODELS"], "qwen4-nvfp4") if os.environ.get("NIBBLER_MODELS")
+# Where the tokenizer's two files are copied from: the checkpoint folder HYPERPAN_MODEL_DIR names, else
+# HYPERPAN_MODELS's qwen4-nvfp4 (the old folder is gone since 2026-12-11)
+TOKENIZER_SRC = (os.environ.get("HYPERPAN_MODEL_DIR")
+                 or (os.path.join(os.environ["HYPERPAN_MODELS"], "qwen4-nvfp4") if os.environ.get("HYPERPAN_MODELS")
                      else DEV_MODEL))
 # the servers started here must not find them: they test the plain layouts
-os.environ.pop("NIBBLER_MODELS", None)
-os.environ.pop("NIBBLER_MODEL_DIR", None)
+os.environ.pop("HYPERPAN_MODELS", None)
+os.environ.pop("HYPERPAN_MODEL_DIR", None)
 TOKENIZER_FILES = ("tiktoken.model", "tokenizer_config.json")
 
 failures = 0
@@ -93,20 +93,20 @@ def place(src_dir, dst_dir):
 
 def main():
     if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
-        print("usage: installed_layout.py <path of nibbler.exe>")
+        print("usage: installed_layout.py <path of hyperpan.exe>")
         return 2
-    root = tempfile.mkdtemp(prefix="nibbler-install-")
+    root = tempfile.mkdtemp(prefix="hyperpan-install-")
     try:
         bin_dir, models = os.path.join(root, "bin"), os.path.join(root, "models")
         os.makedirs(bin_dir)
-        exe = os.path.join(bin_dir, "nibbler.exe")
+        exe = os.path.join(bin_dir, "hyperpan.exe")
         shutil.copyfile(sys.argv[1], exe)
         ckpt = os.path.join(models, "qwen4-nvfp4")
         place(TOKENIZER_SRC, ckpt)
         os.makedirs(os.path.join(models, "dflash2"))
         os.makedirs(os.path.join(models, "w4"))
         elsewhere = tempfile.gettempdir()   # the working folder must not matter
-        print(f"layout: {root}\\bin\\nibbler.exe, {root}\\models\\qwen4-nvfp4\\ ({', '.join(TOKENIZER_FILES)})")
+        print(f"layout: {root}\\bin\\hyperpan.exe, {root}\\models\\qwen4-nvfp4\\ ({', '.join(TOKENIZER_FILES)})")
 
         h = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=10)
         check(h.returncode == 0 and all(f in h.stdout for f in ("--models", "--model-dir", "--drafter-dir", "--w4-file")),
@@ -161,11 +161,11 @@ def main():
                   "without a models folder and without the development folder: a plain message", err)
         os.rename(models + ".away", models)
 
-        # 6. the switches removed 2026-12-23, which an older Nibbler app still passes: taken and ignored, one line each
+        # 6. the switches removed 2026-12-23, which an older Hyperpan app still passes: taken and ignored, one line each
         gone = ["--k8-tma", "--no-k8-tma", "--qfuse", "--no-qfuse", "--pick-parts", "--no-pick-parts", "--sc5", "--no-sc5"]
         props, _, out, err = serve(exe, gone, elsewhere)
         check(props is not None, "the removed switches still start the server: " + " ".join(gone), out + err)
-        check(all(f"nibbler: ignored {g}: " in err for g in gone), "each has its \"ignored\" line in the start log", err)
+        check(all(f"hyperpan: ignored {g}: " in err for g in gone), "each has its \"ignored\" line in the start log", err)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("PASS" if failures == 0 else f"FAIL ({failures} checks)")

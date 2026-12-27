@@ -1,12 +1,12 @@
-# install.ps1 - installs Nibbler for this Windows user: checks the PC, copies the program, fetches the model files
+# install.ps1 - installs Hyperpan for this Windows user: checks the PC, copies the program, fetches the model files
 # (from Hugging Face, or from a folder with -Source) and checks every file's sha256, then adds Start Menu shortcuts.
-# Rerun it to repair or update: files that are already right are kept. "Install Nibbler.cmd" runs it with a
+# Rerun it to repair or update: files that are already right are kept. "Install Hyperpan.cmd" runs it with a
 # double-click. Plain ASCII source; runs in Windows PowerShell 5.1 and pwsh 7.
 # A file is right when its sha256 is the one models.json pins or one of its "sha256Also" (another known version of
 # the same file); downloads always fetch the pinned one. A file is replaced only by one that is complete and checked:
 # it comes as <file>.part and is renamed over the old file, so a failed download leaves the old file as it was.
-#   install.ps1                          to %LOCALAPPDATA%\Nibbler, the model files from Hugging Face (45 GB)
-#   install.ps1 -Target D:\Nibbler       another folder
+#   install.ps1                          to %LOCALAPPDATA%\Hyperpan, the model files from Hugging Face (45 GB)
+#   install.ps1 -Target D:\Hyperpan       another folder
 #   install.ps1 -Source E:\LLM [-Link]   model files from a folder (found by file name, checked by sha256);
 #                                        -Link: hard links instead of copies when the folder is on the same drive
 #   install.ps1 -ModelDir D:\Models\Qwen4   the model folder: keep the checkpoint (43.7 GB of the 45) in this folder
@@ -15,7 +15,7 @@
 #                                        install folder is removed. A file there that is not right is left as it is:
 #                                        it is named, and the install ends incomplete (exit 1). Nothing else in the
 #                                        folder is ever deleted. Kept
-#                                        in settings.json ("modelDir", which the Nibbler app's setup writes too), so
+#                                        in settings.json ("modelDir", which the Hyperpan app's setup writes too), so
 #                                        a rerun keeps it; -NoModelDir puts the checkpoint back in the install folder
 #                                        (taken from the model folder, whose files stay)
 #   install.ps1 -ReplaceModelFiles       replace a wrong file in the model folder too (as in the install folder)
@@ -30,14 +30,14 @@
 #                                        either the setting is kept (absent: on); asked once when it is not set yet
 #   install.ps1 -Port 8086               the server's port (kept in settings.json)
 #   install.ps1 -NoShortcuts             no Start Menu or desktop shortcuts; -DesktopShortcuts: Start/Stop on the desktop
-#   install.ps1 -Autostart               start Nibbler (minimized) when this user signs in to Windows; asked otherwise
+#   install.ps1 -Autostart               start Hyperpan (minimized) when this user signs in to Windows; asked otherwise
 #   install.ps1 -Unattended              ask nothing, take the defaults
 #   install.ps1 -Verify                  hash every model file again (a rerun trusts files it checked before)
 #   install.ps1 -Force                   install even when a check of this PC fails
 #   -MinRamGB / -MinShareGB / -MinDiskGB / -MinDriver   the limits of the checks (for tests)
-#   NIBBLER_HF_BASE (environment)        another host for the downloads than https://huggingface.co (for tests)
+#   HYPERPAN_HF_BASE (environment)        another host for the downloads than https://huggingface.co (for tests)
 # A GPU share too large for the RAM it leaves Windows is a warning, not a failure (the share can be changed after the
-# install): the check uses the server's own rule (src/engine/memplan.cpp), and at the end the installed nibbler.exe
+# install): the check uses the server's own rule (src/engine/memplan.cpp), and at the end the installed hyperpan.exe
 # --plan checks again with the settings. tests/installer/install_memory_tests.ps1 tests that arithmetic.
 param(
     [string]$Target = '',
@@ -63,24 +63,24 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $Here = $PSScriptRoot
-$HfBase = if ($env:NIBBLER_HF_BASE) { $env:NIBBLER_HF_BASE.TrimEnd('/') } else { 'https://huggingface.co' }
+$HfBase = if ($env:HYPERPAN_HF_BASE) { $env:HYPERPAN_HF_BASE.TrimEnd('/') } else { 'https://huggingface.co' }
 $VcRedistUrl = 'https://aka.ms/vc14/vc_redist.arm64.exe'
 $Defaults = [ordered]@{ port = 8085; ctx = 196608; slots = 8; listen = '127.0.0.1'; apiKey = '' }
 # Copied to the install folder (uninstall.ps1 removes the same list). The first ones must be in the package.
-$Required = @('start-nibbler.ps1', 'stop-nibbler.ps1', 'banner.ps1', 'Start Nibbler.cmd', 'Stop Nibbler.cmd',
-              'uninstall.ps1', 'Uninstall Nibbler.cmd', 'models.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
-$Optional = @('package.json', 'INSTALL.txt', 'nibbler.ico')
+$Required = @('start-hyperpan.ps1', 'stop-hyperpan.ps1', 'banner.ps1', 'Start Hyperpan.cmd', 'Stop Hyperpan.cmd',
+              'uninstall.ps1', 'Uninstall Hyperpan.cmd', 'models.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
+$Optional = @('package.json', 'INSTALL.txt', 'hyperpan.ico')
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 function GB([double]$Bytes) { '{0:N1} GB' -f ($Bytes / 1GB) }
 function Stop-Install([string]$Text) { Say $Text Red; exit 1 }
-# The listen address as the host of a URL on this machine, as start-nibbler.ps1's $pollHost: the loopback for the
+# The listen address as the host of a URL on this machine, as start-hyperpan.ps1's $pollHost: the loopback for the
 # addresses that take every interface (0.0.0.0, "::") and for localhost; any other address is the only one the server
 # answers on, so it is used itself
 function Get-UrlHost([string]$Listen) {
     if ($Listen -in '', '0.0.0.0', '::', 'localhost') { '127.0.0.1' } elseif ($Listen -like '*:*') { "[$Listen]" } else { $Listen }
 }
-# This machine's address for other machines, as start-nibbler.ps1's Get-LanAddress: the first IPv4 address of an
+# This machine's address for other machines, as start-hyperpan.ps1's Get-LanAddress: the first IPv4 address of an
 # adapter that is up and not the loopback, one with a default gateway before virtual ones without
 function Get-LanAddress {
     $found = @()
@@ -113,7 +113,7 @@ function Ask([string]$Question, [bool]$Default) {
 $NativeSource = @'
 using System;
 using System.Runtime.InteropServices;
-namespace NibblerSetup {
+namespace HyperpanSetup {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   public struct AdapterDesc1 {
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
@@ -174,15 +174,15 @@ namespace NibblerSetup {
 '@
 function Initialize-Native {
     # an older installer run in the same session may have defined the type without the memory calls
-    $t = 'NibblerSetup.Native' -as [type]
+    $t = 'HyperpanSetup.Native' -as [type]
     if ($t) { return [bool]$t.GetMethod('RamStatus') }
     try { Add-Type -TypeDefinition $NativeSource -ErrorAction Stop; return $true } catch { return $false }
 }
 
 # ---- The memory plan: the GPU share against the RAM it leaves Windows ---------------------------------------------
 # The same rule and numbers as the server's plan (src/engine/memplan.cpp: share_advice, share_advice_text), for the
-# check before anything is installed; afterwards the installed nibbler.exe --plan answers with the settings.
-# What a start with the installer's defaults needs (192K context, 8 slots, 32 snapshots; nibbler.exe --plan,
+# check before anything is installed; afterwards the installed hyperpan.exe --plan answers with the settings.
+# What a start with the installer's defaults needs (192K context, 8 slots, 32 snapshots; hyperpan.exe --plan,
 # 2026-12-18): the device block with the vision tower and the smallest KV pool ~27 GiB (so a share of at least 32 GB),
 # and 22.75 GiB of pinned Windows RAM (tables 20.26, snapshots 2.33, buffers 0.16). Since 2026-12-20 wide copy rounds
 # are on by default: +0.56 GiB in the block, snapshots of 77.2 MiB (32: 2.41 GiB).
@@ -190,11 +190,11 @@ $DeviceNeedGiB = 27.6
 $PinnedNeedGiB = 22.83
 
 # The numbers Windows gives (as src/gpu/counters.cpp system_memory reads them), in bytes, 0 where unknown: $Share and
-# $Installed as the checks found them, $Adapter from [NibblerSetup.Native]::AdapterMemory.
+# $Installed as the checks found them, $Adapter from [HyperpanSetup.Native]::AdapterMemory.
 function Get-SystemMemory([double]$Share, [double]$Installed, $Adapter) {
     $m = [pscustomobject]@{ Share = $Share; SharedSegment = 0.0; SharedUsed = 0.0; RamTotal = 0.0; RamFree = 0.0; RamInstalled = $Installed }
     if ((Initialize-Native)) {
-        $r = [NibblerSetup.Native]::RamStatus()
+        $r = [HyperpanSetup.Native]::RamStatus()
         $m.RamTotal = [double]$r[0]; $m.RamFree = [double]$r[1]
     }
     if ($m.RamTotal -le 0) {
@@ -266,7 +266,7 @@ function Get-MemoryVerdict($Mem, $Advice, [string]$Text) {
     return [pscustomobject]@{ Warn = [bool]$warn; Value = $value; Fix = $fix }
 }
 
-# nibbler.exe's options from settings.json that change what a start takes (as start-nibbler.ps1 passes them)
+# hyperpan.exe's options from settings.json that change what a start takes (as start-hyperpan.ps1 passes them)
 function Get-PlanArguments($Settings, [string]$Models) {
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $a = '--plan --models "{0}" --ctx {1} --slots {2}' -f $Models, [int]$Settings['ctx'], [int]$Settings['slots']
@@ -301,9 +301,9 @@ function Get-PlanArguments($Settings, [string]$Models) {
     return $a
 }
 
-# Runs nibbler.exe --plan (src/server/README.md: no GPU work, reads the model files' headers, ~2 s). Plan: its JSON,
-# or $null with Why when it gives none (an older nibbler.exe, no answer in time).
-function Invoke-NibblerPlan([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 60) {
+# Runs hyperpan.exe --plan (src/server/README.md: no GPU work, reads the model files' headers, ~2 s). Plan: its JSON,
+# or $null with Why when it gives none (an older hyperpan.exe, no answer in time).
+function Invoke-HyperpanPlan([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 60) {
     $psi = New-Object Diagnostics.ProcessStartInfo $Exe, $Arguments
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -395,34 +395,34 @@ function Test-SameVolume([string]$A, [string]$B) {
     [IO.Path]::GetPathRoot((Get-FullPath $A)).TrimEnd('\') -eq [IO.Path]::GetPathRoot((Get-FullPath $B)).TrimEnd('\')
 }
 function New-HardLink([string]$NewLink, [string]$Existing) {
-    if (Initialize-Native) { return [NibblerSetup.Native]::HardLink($NewLink, $Existing) }
+    if (Initialize-Native) { return [HyperpanSetup.Native]::HardLink($NewLink, $Existing) }
     try { New-Item -ItemType HardLink -Path $NewLink -Value $Existing -ErrorAction Stop | Out-Null; return $true } catch { return $false }
 }
 function Write-Text([string]$Path, [string]$Text) { [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false)) }
 
 # ---- The package ---------------------------------------------------------------------------------------------------
 Say ''
-Say 'Nibbler setup' White
+Say 'Hyperpan setup' White
 $Package = $null
 if (Test-Path -LiteralPath (Join-Path $Here 'package.json')) {
     try { $Package = Get-Content -Raw -LiteralPath (Join-Path $Here 'package.json') | ConvertFrom-Json } catch { }
 }
-# bin\: nibbler.exe and any DLL it needs (package.json's bin; none today); without one of them Windows does not start
-# nibbler.exe at all
-$BinFiles = @('nibbler.exe')
-if ($Package -and $Package.bin) { $BinFiles += @($Package.bin | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^[^\\/:*?"<>|]+$' -and $_ -ne 'nibbler.exe' }) }
+# bin\: hyperpan.exe and any DLL it needs (package.json's bin; none today); without one of them Windows does not start
+# hyperpan.exe at all
+$BinFiles = @('hyperpan.exe')
+if ($Package -and $Package.bin) { $BinFiles += @($Package.bin | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^[^\\/:*?"<>|]+$' -and $_ -ne 'hyperpan.exe' }) }
 $missing = @($Required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Here $_)) })
 $missing += @($BinFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Here "bin\$_")) } | ForEach-Object { "bin\$_" })
 if ($missing.Count) {
-    Stop-Install ("This folder is not a complete Nibbler package; missing: {0}. Unpack the whole zip and run Install Nibbler.cmd from it." -f ($missing -join ', '))
+    Stop-Install ("This folder is not a complete Hyperpan package; missing: {0}. Unpack the whole zip and run Install Hyperpan.cmd from it." -f ($missing -join ', '))
 }
 try { $Manifest = Get-Content -Raw -LiteralPath (Join-Path $Here 'models.json') | ConvertFrom-Json } catch { Stop-Install "models.json: $($_.Exception.Message)" }
 $Files = @($Manifest.files)
-if (-not $Target) { $Target = Join-Path $env:LOCALAPPDATA 'Nibbler' }
+if (-not $Target) { $Target = Join-Path $env:LOCALAPPDATA 'Hyperpan' }
 $TargetFull = (Get-FullPath $Target).TrimEnd('\')
 $ModelsDir = Join-Path $TargetFull 'models'
 # The model folder: where the files of the checkpoint (models.json's checkpoints.dir) are kept when not in the install
-# folder: -ModelDir, else the "modelDir" an earlier run or the Nibbler app's setup left in settings.json. Its files are
+# folder: -ModelDir, else the "modelDir" an earlier run or the Hyperpan app's setup left in settings.json. Its files are
 # kept when right and fetched when missing, but the folder is the user's: a wrong file there is left as it is (and the
 # install fails it) unless -ReplaceModelFiles, and nothing else in it is ever deleted. The drafter and the side file
 # stay in the install folder.
@@ -498,7 +498,7 @@ if ($Manifest.checkpoints) {
             ($_.Name -like '*.safetensors' -or $_.Name -like '*.safetensors.part') -and
                 -not $mine.ContainsKey(($_.Name -replace '\.part$', '').ToLowerInvariant()) })
         if ((Get-OldShards $ModelFolder).Count) {
-            Stop-Install ('The model folder {0} holds RadixArk''s checkpoint (11 shards, model-00001-of-00011.safetensors ...), which this version of Nibbler no longer supports: it runs NVIDIA''s checkpoint ({1}). Nothing was changed, and the files in {0} are yours: Nibbler never deletes them. Give an empty folder for NVIDIA''s checkpoint (-ModelDir <folder>), or -NoModelDir for the install folder.' -f
+            Stop-Install ('The model folder {0} holds RadixArk''s checkpoint (11 shards, model-00001-of-00011.safetensors ...), which this version of Hyperpan no longer supports: it runs NVIDIA''s checkpoint ({1}). Nothing was changed, and the files in {0} are yours: Hyperpan never deletes them. Give an empty folder for NVIDIA''s checkpoint (-ModelDir <folder>), or -NoModelDir for the install folder.' -f
                 $ModelFolder, (GB ($Choice.files | Measure-Object -Property size -Sum).Sum))
         }
         if ($foreign.Count) {
@@ -511,14 +511,14 @@ if ($Manifest.checkpoints) {
     $oldShards = @(Get-OldShards $OwnCpDir)
     if ($oldShards.Count -and $Choice -and -not $complete.Count) {
         $oldBytes = [int64]0; foreach ($x in $oldShards) { $oldBytes += $x.Length }
-        Say ('RadixArk''s checkpoint in {0} ({1} files, {2}) is no longer supported: this version of Nibbler runs NVIDIA''s checkpoint ({3}).' -f
+        Say ('RadixArk''s checkpoint in {0} ({1} files, {2}) is no longer supported: this version of Hyperpan runs NVIDIA''s checkpoint ({3}).' -f
             $OwnCpDir, $oldShards.Count, (GB $oldBytes), (GB ($Choice.files | Measure-Object -Property size -Sum).Sum)) Yellow
         if (-not (Ask '  Fetch NVIDIA''s checkpoint now? RadixArk''s files are removed once it is complete.' $true)) {
             Stop-Install 'Nothing was changed. Run the installer again to switch to NVIDIA''s checkpoint.'
         }
     }
 }
-# The dense W4 side file (models.json's file in "w4"): settings.json "w4", which the Nibbler app's setup writes too.
+# The dense W4 side file (models.json's file in "w4"): settings.json "w4", which the Hyperpan app's setup writes too.
 # -W4 / -NoW4 set it; without either the setting is kept (absent: on), and when it is not set yet and the file is not
 # there, the user is asked once (the answer is kept). Off: the file is not fetched, one already there is left where it
 # is (turning it on again needs no download; the server does not read it with --no-w4), and the totals leave it out.
@@ -589,7 +589,7 @@ Say 'Checking this PC' White
 $archNames = @{ 0 = 'x86'; 5 = 'ARM'; 9 = 'x64'; 12 = 'ARM64' }
 $arch = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Architecture
 $archText = if ($null -ne $arch -and $archNames.ContainsKey([int]$arch)) { $archNames[[int]$arch] } else { "unknown ($arch)" }
-Add-Check 'Windows on Arm' ($archText -eq 'ARM64') $archText 'Nibbler runs only on Windows 11 on Arm laptops with the NVIDIA N1X (RTX Spark) GPU.'
+Add-Check 'Windows on Arm' ($archText -eq 'ARM64') $archText 'Hyperpan runs only on Windows 11 on Arm laptops with the NVIDIA N1X (RTX Spark) GPU.'
 
 # The GPU and its driver, from nvidia-smi (it also lists an "NVIDIA NPU" without a compute capability)
 $smi = (Get-Command nvidia-smi -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -610,7 +610,7 @@ if (-not $smi) {
     Add-Check 'NVIDIA GPU' $false 'nvidia-smi not found' $driverFix
 } elseif (-not $gpu) {
     $v = if ($seen.Count) { 'found: ' + ($seen -join '; ') } else { 'nvidia-smi lists no GPU' }
-    Add-Check 'NVIDIA GPU' $false $v 'Nibbler needs the NVIDIA N1X GPU (compute capability 12.1).'
+    Add-Check 'NVIDIA GPU' $false $v 'Hyperpan needs the NVIDIA N1X GPU (compute capability 12.1).'
 } else {
     Add-Check 'NVIDIA GPU' $true "$($gpu.Name), compute capability $($gpu.Cap)" ''
     $dv = $null
@@ -620,24 +620,24 @@ if (-not $smi) {
 
 # The GPU's memory share: DXGI's dedicated video memory of the NVIDIA adapter; nvidia-smi's memory.total agrees
 $share = [double]0; $shareFrom = ''; $adapter = $null
-if (Initialize-Native) { $adapter = [NibblerSetup.Native]::AdapterMemory(0x10de); $share = [double]$adapter[0]; $shareFrom = 'DXGI' }
+if (Initialize-Native) { $adapter = [HyperpanSetup.Native]::AdapterMemory(0x10de); $share = [double]$adapter[0]; $shareFrom = 'DXGI' }
 if ($share -le 0 -and $gpu -and $gpu.MiB -match '^\d+$') { $share = [double]$gpu.MiB * 1MB; $shareFrom = 'nvidia-smi' }
 # installed memory: the modules (Windows itself sees only what the GPU share leaves)
 $ram = [double](Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue | Measure-Object -Property Capacity -Sum).Sum
 if ($ram -le 0) { $ram = [double](Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory + $share }
 Add-Check 'Memory' ($ram -ge $MinRamGB * 1GB) ("{0} installed (needs {1:N0} GB)" -f (GB $ram), $MinRamGB) `
-    ("Nibbler needs at least {0:N0} GB of memory (the 128 GB model of the laptop); this one has {1}." -f $MinRamGB, (GB $ram))
+    ("Hyperpan needs at least {0:N0} GB of memory (the 128 GB model of the laptop); this one has {1}." -f $MinRamGB, (GB $ram))
 # DXGI reports a few MB less than the share set in the NVIDIA app
 Add-Check 'GPU memory share' ($share + 256MB -ge $MinShareGB * 1GB) ("{0} (needs {1:N0} GB; from {2})" -f (GB $share), $MinShareGB, $(if ($shareFrom) { $shareFrom } else { 'nowhere' })) `
     ("Give the GPU at least {0:N0} GB: NVIDIA app > System > Advanced > GPU memory, then restart Windows if it asks." -f $MinShareGB)
 # Not too large a share either: the RAM it leaves Windows has to hold the server's ~23 GB of pinned memory, and the
-# part of that RAM the GPU can map (shared GPU memory) too. A running Nibbler holds that memory itself, so the numbers
+# part of that RAM the GPU can map (shared GPU memory) too. A running Hyperpan holds that memory itself, so the numbers
 # would be wrong; the server checks again at every start.
 $MemoryCheck = $null
 if ($share -gt 0) {
-    $nibblers = @(Get-Process nibbler -ErrorAction SilentlyContinue)
-    if ($nibblers.Count) {
-        Add-Check 'Memory left to Windows' $true ("not checked while Nibbler runs (PID {0}): it holds part of that memory; the server checks it at every start" -f $nibblers[0].Id) ''
+    $hyperpans = @(Get-Process hyperpan -ErrorAction SilentlyContinue)
+    if ($hyperpans.Count) {
+        Add-Check 'Memory left to Windows' $true ("not checked while Hyperpan runs (PID {0}): it holds part of that memory; the server checks it at every start" -f $hyperpans[0].Id) ''
     } else {
         $mem = Get-SystemMemory $share $ram $adapter
         $adv = Get-ShareAdvice $mem ($DeviceNeedGiB * 1GB) ($PinnedNeedGiB * 1GB)
@@ -647,7 +647,7 @@ if ($share -gt 0) {
     }
 }
 
-# The Visual C++ runtime, if this build of nibbler.exe needs it (package.json says so)
+# The Visual C++ runtime, if this build of hyperpan.exe needs it (package.json says so)
 if ($Package -and $Package.vcRuntime) {
     $need = [version]([string]$Package.vcRuntime)
     $rt = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\ARM64' -ErrorAction SilentlyContinue
@@ -689,7 +689,7 @@ try {
     $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($TargetFull))
     $free = [double]$drive.AvailableFreeSpace
     Add-Check 'Free disk space' ($free -ge $needBytes) ("{0} free on {1} (needs {2}; {3} of model files already there)" -f (GB $free), $drive.Name, (GB $needBytes), (GB $present)) `
-        ("Free {0} on {1}, or install to another drive: install.ps1 -Target D:\Nibbler" -f (GB ($needBytes - $free)), $drive.Name)
+        ("Free {0} on {1}, or install to another drive: install.ps1 -Target D:\Hyperpan" -f (GB ($needBytes - $free)), $drive.Name)
 } catch {
     Add-Check 'Free disk space' $true "could not read the free space of $TargetFull" ''
 }
@@ -710,16 +710,16 @@ if ($failed.Count) {
     if (-not $Force) { Stop-Install ("{0} check(s) failed; nothing was changed. (-Force installs anyway.)" -f $failed.Count) }
     Say ("{0} check(s) failed; going on because of -Force." -f $failed.Count) Yellow
 }
-if ($warned.Count) { Say 'The install goes on; Nibbler may not start until the warning above is fixed (the installer checks again at the end).' Yellow }
+if ($warned.Count) { Say 'The install goes on; Hyperpan may not start until the warning above is fixed (the installer checks again at the end).' Yellow }
 
 # ---- The program --------------------------------------------------------------------------------------------------
 Say ''
 Say 'Program' White
 $binTo = Join-Path $TargetFull 'bin'
-$exeTo = Join-Path $binTo 'nibbler.exe'
-# bin\ in this order: the DLLs, then nibbler.exe, so a server started meanwhile never lacks one
-$binFrom = @(Get-ChildItem -LiteralPath (Join-Path $Here 'bin') -File | Sort-Object @{ Expression = { $_.Name -eq 'nibbler.exe' } }, Name)
-$running = @(Get-Process nibbler -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -eq $exeTo })
+$exeTo = Join-Path $binTo 'hyperpan.exe'
+# bin\ in this order: the DLLs, then hyperpan.exe, so a server started meanwhile never lacks one
+$binFrom = @(Get-ChildItem -LiteralPath (Join-Path $Here 'bin') -File | Sort-Object @{ Expression = { $_.Name -eq 'hyperpan.exe' } }, Name)
+$running = @(Get-Process hyperpan -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -eq $exeTo })
 if ($running.Count -and (Test-Path -LiteralPath $exeTo)) {
     # Windows keeps a running program's exe and the DLLs it loaded from being replaced: a rerun over a running server
     # goes on only when every file of bin\ is this version's already
@@ -728,11 +728,11 @@ if ($running.Count -and (Test-Path -LiteralPath $exeTo)) {
         -not $t -or $t.Length -ne $_.Length -or
             (Invoke-HashCopy $_.FullName '' "Comparing $($_.Name)") -ne (Invoke-HashCopy $t.FullName '' "Comparing $($_.Name)")
     })
-    if ($differ.Count) { Stop-Install "Nibbler is running from $TargetFull (PID $($running[0].Id)). Stop it first (Start Menu > Nibbler > Stop Nibbler), then run the installer again." }
+    if ($differ.Count) { Stop-Install "Hyperpan is running from $TargetFull (PID $($running[0].Id)). Stop it first (Start Menu > Hyperpan > Stop Hyperpan), then run the installer again." }
 }
 # the model's folder changes: the files the running server was started on are about to be removed
 if ($running.Count -and $ModelFolderChanged) {
-    Stop-Install "Nibbler is running from $TargetFull (PID $($running[0].Id)). Stop it first (Start Menu > Nibbler > Stop Nibbler): the model's folder changes."
+    Stop-Install "Hyperpan is running from $TargetFull (PID $($running[0].Id)). Stop it first (Start Menu > Hyperpan > Stop Hyperpan): the model's folder changes."
 }
 foreach ($d in @($TargetFull, $binTo, $ModelsDir, (Join-Path $TargetFull 'logs'))) {
     New-Item -ItemType Directory -Force -Path $d -ErrorAction Stop | Out-Null
@@ -767,7 +767,7 @@ foreach ($n in $Required + $Optional) {
 }
 Say "  $copied files in $TargetFull"
 
-# settings.json: the server's defaults for start-nibbler.ps1; a rerun keeps what is there and adds what is missing
+# settings.json: the server's defaults for start-hyperpan.ps1; a rerun keeps what is there and adds what is missing
 $settingsFile = Join-Path $TargetFull 'settings.json'
 $settings = [ordered]@{}
 foreach ($k in $Defaults.Keys) { $settings[$k] = $Defaults[$k] }
@@ -781,9 +781,9 @@ if (Test-Path -LiteralPath $settingsFile) {
     }
 }
 if ($Port -gt 0) { $settings['port'] = $Port }
-# the model folder, for start-nibbler.ps1 (--model-dir), the Nibbler app and the next run of this installer
+# the model folder, for start-hyperpan.ps1 (--model-dir), the Hyperpan app and the next run of this installer
 if ($ModelFolder) { $settings['modelDir'] = $ModelFolder } elseif ($settings.Contains('modelDir')) { $settings.Remove('modelDir') }
-# the dense W4 side file on or off, for start-nibbler.ps1 (--no-w4), the Nibbler app and the next run of this installer
+# the dense W4 side file on or off, for start-hyperpan.ps1 (--no-w4), the Hyperpan app and the next run of this installer
 $settings['w4'] = [bool]$UseW4
 Write-Text $settingsFile (($settings | ConvertTo-Json) + "`r`n")
 $listen = [string]$settings.listen
@@ -883,7 +883,7 @@ function Invoke-Download([string]$Url, [string]$Part, [string]$Key, [int64]$Size
     if ($pi -and $pi.Length -lt $Size) { return (Invoke-Curl $Url $Part $Key $Size) }   # curl's partial file
     if ($pi) { Remove-Item -LiteralPath $Part -Force }
     if (-not (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue)) { return (Invoke-Curl $Url $Part $Key $Size) }
-    $name = "Nibbler $Key"
+    $name = "Hyperpan $Key"
     $job = $null
     foreach ($j in @(Get-BitsTransfer -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $name })) {
         $mine = @($j.FileList | Where-Object { $_.LocalName -eq $Part -and $_.RemoteName -eq $Url }).Count -gt 0
@@ -1013,7 +1013,7 @@ if ($Bad.Count -eq 0) {
 Save-Cache
 
 # ---- Shortcuts ----------------------------------------------------------------------------------------------------
-$Icon = Join-Path $TargetFull 'nibbler.ico'
+$Icon = Join-Path $TargetFull 'hyperpan.ico'
 function New-Shortcut([string]$Path, [string]$To, [string]$Description, [string]$Arguments = '', [int]$WindowStyle = 1) {
     $sh = New-Object -ComObject WScript.Shell
     $l = $sh.CreateShortcut($Path)
@@ -1028,34 +1028,34 @@ function New-Shortcut([string]$Path, [string]$To, [string]$Description, [string]
 if (-not $NoShortcuts) {
     Say ''
     Say 'Shortcuts' White
-    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Nibbler'
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Hyperpan'
     New-Item -ItemType Directory -Force -Path $menu | Out-Null
-    New-Shortcut (Join-Path $menu 'Start Nibbler.lnk') (Join-Path $TargetFull 'Start Nibbler.cmd') 'Start the Nibbler server'
-    New-Shortcut (Join-Path $menu 'Stop Nibbler.lnk') (Join-Path $TargetFull 'Stop Nibbler.cmd') 'Stop the Nibbler server'
-    New-Shortcut (Join-Path $menu 'Uninstall Nibbler.lnk') (Join-Path $TargetFull 'Uninstall Nibbler.cmd') 'Remove Nibbler'
+    New-Shortcut (Join-Path $menu 'Start Hyperpan.lnk') (Join-Path $TargetFull 'Start Hyperpan.cmd') 'Start the Hyperpan server'
+    New-Shortcut (Join-Path $menu 'Stop Hyperpan.lnk') (Join-Path $TargetFull 'Stop Hyperpan.cmd') 'Stop the Hyperpan server'
+    New-Shortcut (Join-Path $menu 'Uninstall Hyperpan.lnk') (Join-Path $TargetFull 'Uninstall Hyperpan.cmd') 'Remove Hyperpan'
     $urlIcon = if (Test-Path -LiteralPath $Icon) { "IconFile=$Icon`r`nIconIndex=0`r`n" } else { '' }
-    Write-Text (Join-Path $menu 'Nibbler Dashboard.url') (("[InternetShortcut]`r`nURL={0}`r`n" -f $dashboard) + $urlIcon)
-    Say "  Start Menu > Nibbler: Start Nibbler, Stop Nibbler, Nibbler Dashboard, Uninstall Nibbler"
-    if ($DesktopShortcuts -or (Ask '  Put Start Nibbler and Stop Nibbler on the desktop?' $false)) {
+    Write-Text (Join-Path $menu 'Hyperpan Dashboard.url') (("[InternetShortcut]`r`nURL={0}`r`n" -f $dashboard) + $urlIcon)
+    Say "  Start Menu > Hyperpan: Start Hyperpan, Stop Hyperpan, Hyperpan Dashboard, Uninstall Hyperpan"
+    if ($DesktopShortcuts -or (Ask '  Put Start Hyperpan and Stop Hyperpan on the desktop?' $false)) {
         $desk = [Environment]::GetFolderPath('Desktop')
-        New-Shortcut (Join-Path $desk 'Start Nibbler.lnk') (Join-Path $TargetFull 'Start Nibbler.cmd') 'Start the Nibbler server'
-        New-Shortcut (Join-Path $desk 'Stop Nibbler.lnk') (Join-Path $TargetFull 'Stop Nibbler.cmd') 'Stop the Nibbler server'
-        Say "  Desktop: Start Nibbler, Stop Nibbler"
+        New-Shortcut (Join-Path $desk 'Start Hyperpan.lnk') (Join-Path $TargetFull 'Start Hyperpan.cmd') 'Start the Hyperpan server'
+        New-Shortcut (Join-Path $desk 'Stop Hyperpan.lnk') (Join-Path $TargetFull 'Stop Hyperpan.cmd') 'Stop the Hyperpan server'
+        Say "  Desktop: Start Hyperpan, Stop Hyperpan"
     }
 }
-# Start at sign-in: Windows PowerShell (always there) runs start-nibbler.ps1 without a window of its own; the server's
-# window opens minimized. Not "Start Nibbler.cmd": it waits for a key at the end. A rerun keeps what was chosen before;
+# Start at sign-in: Windows PowerShell (always there) runs start-hyperpan.ps1 without a window of its own; the server's
+# window opens minimized. Not "Start Hyperpan.cmd": it waits for a key at the end. A rerun keeps what was chosen before;
 # -NoShortcuts leaves it as it is.
-$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Start Nibbler.lnk'
-$startScript = Join-Path $TargetFull 'start-nibbler.ps1'
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Start Hyperpan.lnk'
+$startScript = Join-Path $TargetFull 'start-hyperpan.ps1'
 # only a shortcut that starts this installation counts (one of another installation is replaced only when the user
 # says yes or gives -Autostart)
 $hadAutostart = (Test-Path -LiteralPath $startup) -and
     ((New-Object -ComObject WScript.Shell).CreateShortcut($startup).Arguments.IndexOf("`"$startScript`"", [StringComparison]::OrdinalIgnoreCase) -ge 0)
 $autostartOn = $hadAutostart
-if ($Autostart -or (-not $NoShortcuts -and (Ask '  Start Nibbler when you sign in to Windows? It then holds about 29 GB of GPU memory.' $hadAutostart))) {
+if ($Autostart -or (-not $NoShortcuts -and (Ask '  Start Hyperpan when you sign in to Windows? It then holds about 29 GB of GPU memory.' $hadAutostart))) {
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    New-Shortcut $startup $ps 'Start the Nibbler server at sign-in' `
+    New-Shortcut $startup $ps 'Start the Hyperpan server at sign-in' `
         ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Minimized' -f $startScript) 7
     $autostartOn = $true
     Say "  Starts when you sign in (minimized): $startup"
@@ -1066,21 +1066,21 @@ if ($Autostart -or (-not $NoShortcuts -and (Ask '  Start Nibbler when you sign i
 }
 
 # ---- Memory: the server's own plan ----------------------------------------------------------------------------------
-# The installed nibbler.exe --plan with the settings: the check of the GPU share against the RAM left to Windows again,
-# with what this installation needs; without an answer the check's estimate stands. Not while a Nibbler runs: it
+# The installed hyperpan.exe --plan with the settings: the check of the GPU share against the RAM left to Windows again,
+# with what this installation needs; without an answer the check's estimate stands. Not while a Hyperpan runs: it
 # holds that memory itself.
 $MemoryWarn = $false
 if ($Bad.Count -eq 0) {
     Say ''
     Say 'Memory' White
-    $nibblers = @(Get-Process nibbler -ErrorAction SilentlyContinue)
-    if ($nibblers.Count) {
-        Say ("  [ok]   not checked while Nibbler runs (PID {0}); the server checks it at every start" -f $nibblers[0].Id) Green
+    $hyperpans = @(Get-Process hyperpan -ErrorAction SilentlyContinue)
+    if ($hyperpans.Count) {
+        Say ("  [ok]   not checked while Hyperpan runs (PID {0}); the server checks it at every start" -f $hyperpans[0].Id) Green
     } else {
-        $r = Invoke-NibblerPlan $exeTo (Get-PlanArguments $settings $ModelsDir)
-        $from = 'nibbler.exe --plan'
+        $r = Invoke-HyperpanPlan $exeTo (Get-PlanArguments $settings $ModelsDir)
+        $from = 'hyperpan.exe --plan'
         if ($r.Plan) { $verdict = Get-PlanVerdict $r.Plan }
-        else { $from = "estimate (nibbler.exe --plan: $($r.Why))"; $verdict = $MemoryCheck }
+        else { $from = "estimate (hyperpan.exe --plan: $($r.Why))"; $verdict = $MemoryCheck }
         if ($verdict -and $verdict.Warn) {
             Say ("  [warn] {0}: {1}" -f $from, $verdict.Value) Yellow
             Say ("         fix: {0}" -f $verdict.Fix) Yellow
@@ -1103,9 +1103,9 @@ if ($Bad.Count) {
     if ($ModelFolderChanged -and $ModelFolder) { Say ('The model folder {0} is kept in settings.json; the copy in the install folder was not removed.' -f $ModelFolder) Yellow }
     exit 1
 }
-Say ("Nibbler is installed in {0} ({1} model files kept, {2} fetched)." -f $TargetFull, $counts.kept, $counts.got) Green
+Say ("Hyperpan is installed in {0} ({1} model files kept, {2} fetched)." -f $TargetFull, $counts.kept, $counts.got) Green
 if ($ModelFolder) { Say ("The checkpoint is read from {0}." -f $ModelFolder) Green }
-Say ("Start it: Start Menu > Nibbler > Start Nibbler, or `"{0}`". Dashboard: {1}" -f (Join-Path $TargetFull 'Start Nibbler.cmd'), $dashboard)
+Say ("Start it: Start Menu > Hyperpan > Start Hyperpan, or `"{0}`". Dashboard: {1}" -f (Join-Path $TargetFull 'Start Hyperpan.cmd'), $dashboard)
 if ($listen -in '0.0.0.0', '::') {
     $lan = Get-LanAddress
     if ($lan) { Say ("From other machines: http://{0}:{1}/" -f $lan, $settings.port) }
@@ -1114,5 +1114,5 @@ if (-not $settings.apiKey -and $listen -notin '', 'localhost', '::1' -and -not $
     Say 'No API key is set: anyone on your network can use this server. Set "apiKey" in settings.json.' Yellow
 }
 if ($autostartOn) { Say 'It also starts by itself when you sign in to Windows (its window opens minimized).' }
-if ($MemoryWarn) { Say 'Before you start it: fix the memory warning above (the GPU share in the NVIDIA app), or Nibbler may not start.' Yellow }
+if ($MemoryWarn) { Say 'Before you start it: fix the memory warning above (the GPU share in the NVIDIA app), or Hyperpan may not start.' Yellow }
 exit 0

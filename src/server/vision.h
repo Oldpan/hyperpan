@@ -2,8 +2,8 @@
 // sources and http(s) URLs (fetch.h), pictures a client's fetch tool read as text in tool results (tool_images.h),
 // src/media's decoding and preprocessing, the widened prompt (chat::expand_media), the embedding cache of tower rows
 // (LRU by bytes, refcounted blocks of one arena), and the tower on a worker thread of its own. The tower is behind
-// TowerBackend: src/vision on the GPU (gpu_tower.h, linked into nibbler.exe only) or a CPU fake for the tests and
-// `nibbler --fake`.
+// TowerBackend: src/vision on the GPU (gpu_tower.h, linked into hyperpan.exe only) or a CPU fake for the tests and
+// `hyperpan --fake`.
 #pragma once
 
 #include <cstdint>
@@ -58,7 +58,7 @@ public:
     virtual std::string describe() const = 0;
 };
 
-// A tower without a GPU (tests, `nibbler --fake`): host memory, and rows made from the patches by a fixed formula,
+// A tower without a GPU (tests, `hyperpan --fake`): host memory, and rows made from the patches by a fixed formula,
 // so the same picture always gives the same rows and different pictures different ones.
 std::unique_ptr<TowerBackend> make_fake_tower(int64_t arena_rows, int64_t max_patch_rows = 16384);
 

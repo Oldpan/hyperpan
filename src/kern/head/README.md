@@ -144,7 +144,7 @@ exact seeds, a high-plane fallback above ~8K) would save at most ~0.65 ms of a ~
 risk and nothing for sampled rows; not built. Tightening today's threshold with exact seeds gains nothing either:
 pass 1's read is the cost, the rescore of 3-421 ids is < 2 MB.
 
-## Approximate head (`Head2::approx`, engine `NIBBLER_HEAD_APPROX=C`, 2026-12-09, branch pr-headapprox)
+## Approximate head (`Head2::approx`, engine `HYPERPAN_HEAD_APPROX=C`, 2026-12-09, branch pr-headapprox)
 
 **Engine default (2026-12-09): C = 128**, with `Head2::exact_full`: the rows flagged full (`head2`'s `full_rows`,
 `head2_full`'s optional `full_rows`) skip the screen and tau and keep every exact logit, and score mode passes a copy
@@ -176,7 +176,7 @@ dropped. Logprob requests report log-probabilities over the C (higher by -log(ma
 
 **Recall** (`head2_study approx [rows.f32 [stride]]`, CPU: NVFP4 as the drafter's quantiser, exact two-plane values in
 double, rows rounded to f16; 11,654 rows = the 34 real h of spec 07 + every 3rd of the 34,860 gate positions, written
-by `gate_run` with `NIBBLER_DUMP_H=<file>` (score mode appends each chunk's f32 rows h)):
+by `gate_run` with `HYPERPAN_DUMP_H=<file>` (score mode appends each chunk's f32 rows h)):
 
 | C | exact argmax in C | exact top-20 all in C | top-20 ids missed | softmax mass outside C (T 1), mean / p99 | default sampler (T 1, k 20, p .95), TV mean / max |
 |---|---|---|---|---|---|
@@ -212,7 +212,7 @@ the truncated head. Prompt positions with the next token outside C: 16.8 % (C = 
 **Speed.** Kernel (`kern_head2_tests approx`, graph of 6 calls, best of 5): head2 exact k = 20 / approx C = 128,
 us per call: N = 1 1,922 / 1,058 (the screen reads 286 MB at ~271 GB/s), 4 1,919 / 1,075, 8 1,942 / 1,102,
 16 2,101 / 1,295, 32 2,188 / 1,508: 0.86 ms saved per round at 1-8 rows, 0.68 ms at 32. Engine (`batch_probe`,
-serving set via NIBBLER_STAGE2, A = off, B = C 128, order A B B A, 15 s pauses, GPU 52-61 C, 2,340 MHz):
+serving set via HYPERPAN_STAGE2, A = off, B = C 128, order A B B A, 15 s pauses, GPU 52-61 C, 2,340 MHz):
 
 | probe | A ms / round | B ms / round | A tokens / round | B tokens / round | A tok/s | B tok/s |
 |---|---|---|---|---|---|---|
@@ -230,14 +230,14 @@ rows; 128 none, at the same speed: the rescore of 128 ids is ~0.5 MB).
 
 ### C = 64 instead of 128 (Ultra lever U12, 2026-12-22): dropped, no gain
 
-The Nibbler-Ultra fork lowered C to 64 together with its hot-vocabulary screen (`NIBBLER_ULTRA_HEAD_HOT`, lever U6).
+The Hyperpan-Ultra fork lowered C to 64 together with its hot-vocabulary screen (`HYPERPAN_ULTRA_HEAD_HOT`, lever U6).
 There, at C = 128, the exact full pass (4.6 ms) ran in 78 % of the rounds, so C mattered. Master has no hot screen.
 C only sets how many ids are rescored (about 0.25 MB at 64 against 0.5 MB at 128 per row) and the width of tau / collect.
 - Exactness: not exact by construction. The recall table above has one row in 11,654 with an exact top-20 id
-  outside 64 (none at 128), and the argmax was inside C in every row at both. Greedy runs with `NIBBLER_HEAD_APPROX=64`
-  against 128 (nibbler-run, served set with kv8, nvidia checkpoint, 400 tokens each, C++ prompt and a German story):
+  outside 64 (none at 128), and the argmax was inside C in every row at both. Greedy runs with `HYPERPAN_HEAD_APPROX=64`
+  against 128 (hyperpan-run, served set with kv8, nvidia checkpoint, 400 tokens each, C++ prompt and a German story):
   the same state fingerprints (GDN, KV, PLE ring, DFlash ring), so the same tokens.
-- Speed: nibbler-run on the German story (1.45 tokens per round, the head's share of the round at its largest), round
+- Speed: hyperpan-run on the German story (1.45 tokens per round, the head's share of the round at its largest), round
   medians, A B B A A B (A = 128): 12.87 (first run, warm-up) / 12.25 / 12.40 / 12.39 / 12.27 / 12.25 ms. That is 12.33
   against 12.30 without the warm-up run, i.e. noise. `batch_probe rounds 60 slots=1,4 w=1,8,16` A B B A was noise too
   (1 x 1: 10.02 / 10.30 / 10.13 / 11.28 ms, a hot second half).
@@ -311,7 +311,7 @@ sign of a zero maximum (a NaN drops out of both), which compares the same, and t
 the qualifying chunks, collect's skip), as for `ScreenMax`. `kern_head2_tests approx` ("many-row head"): y with pmax
 == y without at 40, 50 and 64 of 64, 100 of 112 and 128 rows, pmax == the maxima of y, and every slice's results,
 full-pass flags, tau and candidate counts bit for bit (382 of 382 rows); `engine_wide_tests single approx` (128-row
-rounds) and `single approx w64`, `batch_probe serve identity 16 32`. `NIBBLER_SCREEN_EPI=0` (tests only) ignores pmax.
+rounds) and `single approx w64`, `batch_probe serve identity 16 32`. `HYPERPAN_SCREEN_EPI=0` (tests only) ignores pmax.
 
 `kern_head2_tests approx 512`, median of 7 graphs of 3, without -> with pmax: 64 rows screen 1,404 -> 1,386 us, screen
 + 2 slices 1,910 -> 1,769; 128 rows screen 2,434 -> 2,103, + 4 slices 7,091 -> 6,546; 100 of 128 rows 2,232 -> 1,938,
@@ -326,7 +326,7 @@ limit). Lossy whenever an id of the exact top-20 is not among the C, so it would
 
 **Recall first** (`head2_study approx <rows> 3`, CPU, 30 min). Rows: the 34 real h of spec 07 + every 3rd of the 34,860
 gate positions with the serving groups and kv8 (`gate_run <out> --ref tests\gate\ref --stage
-gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4,kv8` with `NIBBLER_DUMP_H=<file>`), 11,654
+gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4,kv8` with `HYPERPAN_DUMP_H=<file>`), 11,654
 rows, rounded to f16. Copies: uniform symmetric levels (k - (L-1)/2) d per group of 16 with an E4M3 scale per group and
 one f32 scale (as NVFP4 stores its scales), d by least squared error over 64 candidates. "aw": the squared error
 weighted by the mean x_i^2 of the 34 spec-07 rows; "o64": the 64 dims of largest mean x^2 (33 % of sum x^2) kept

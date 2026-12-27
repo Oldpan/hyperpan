@@ -25,22 +25,22 @@
   "rows": 1136535
  },
  "calibration": {
-  "corpus": "dense_w4 calibration corpus, text that may be published (Nibbler tools/w4cal/corpus.py)",
+  "corpus": "dense_w4 calibration corpus, text that may be published (Hyperpan tools/w4cal/corpus.py)",
   "date": "2026-12-10",
   "format": "UTF-8 documents separated by a line holding only 0x1E; tests/gate/w4_calib reads each in pieces of at most 8192 tokens, special tokens parsed",
-  "tokens_counted_by": "Nibbler /tokenize (Qwen4 tokenizer)",
+  "tokens_counted_by": "Hyperpan /tokenize (Qwen4 tokenizer)",
   "max_doc_chars": 24000,
   "seed": 20261222,
   "excluded": [
-   "Nibbler tests/golden and tests/gate/ref (the quality gate's held-out set)",
+   "Hyperpan tests/golden and tests/gate/ref (the quality gate's held-out set)",
    "any transcript, user document or repository other than those listed under sources"
   ],
   "scrub": "repository files and generated text: home folder paths -> <home>, private IPv4 addresses -> <lan-address>, e-mail addresses -> <email>",
   "generation": {
-   "server": "Nibbler (dense_w4 off)",
+   "server": "Hyperpan (dense_w4 off)",
    "model": "Qwen4-35B-A3B NVFP4",
    "date": "2026-12-10",
-   "tool": "Nibbler tools/w4cal/generate.py",
+   "tool": "Hyperpan tools/w4cal/generate.py",
    "seed": 20261222,
    "counts": {
     "code": 210,
@@ -153,8 +153,8 @@
     "chars": 305665,
     "tokens": 75253
    },
-   "nibbler_code": {
-    "what": "Nibbler source code, files tracked by git, home paths / LAN addresses / e-mail addresses scrubbed",
+   "hyperpan_code": {
+    "what": "Hyperpan source code, files tracked by git, home paths / LAN addresses / e-mail addresses scrubbed",
     "license": "MIT",
     "commit": "1c78adb3f9f59d90eba9a87af57d33f00a1b1418",
     "files": [
@@ -190,8 +190,8 @@
     "chars": 457109,
     "tokens": 145444
    },
-   "nibbler_docs": {
-    "what": "Nibbler documentation (Markdown), files tracked by git, home paths / LAN addresses / e-mail addresses scrubbed",
+   "hyperpan_docs": {
+    "what": "Hyperpan documentation (Markdown), files tracked by git, home paths / LAN addresses / e-mail addresses scrubbed",
     "license": "MIT",
     "commit": "1c78adb3f9f59d90eba9a87af57d33f00a1b1418",
     "files": [
@@ -387,12 +387,12 @@
       "chars": 52035,
       "tokens": 19592
      },
-     "nibbler_code": {
+     "hyperpan_code": {
       "docs": 16,
       "chars": 222527,
       "tokens": 70819
      },
-     "nibbler_docs": {
+     "hyperpan_docs": {
       "docs": 7,
       "chars": 166091,
       "tokens": 52611
@@ -452,12 +452,12 @@
       "chars": 55577,
       "tokens": 20067
      },
-     "nibbler_code": {
+     "hyperpan_code": {
       "docs": 19,
       "chars": 234582,
       "tokens": 74625
      },
-     "nibbler_docs": {
+     "hyperpan_docs": {
       "docs": 7,
       "chars": 134110,
       "tokens": 49484
@@ -481,7 +481,7 @@
   "tokens": 1136535
  },
  "source": "Swift-Qwen4-35B-A3B-NVFP4-Fused",
- "tool": "Nibbler tools/w4cal/w4cal.py",
+ "tool": "Hyperpan tools/w4cal/w4cal.py",
  "matrices": [
   {
    "type": "gdn_in",

@@ -30,8 +30,8 @@ std::unique_ptr<engine::Core> open_core(int max_context, int tma) {
     o.ngram_ssd = true;   // two pinned n-gram tables do not fit beside two copies of the weights
     o.verbose = false;
     // the server's defaults (engine.cpp core_options): the served groups with kv8, the gated prompt options on
-    // (without NIBBLER_STAGE2 a Core runs the head alone, and no product reaches the W8A8 tiles)
-    if (!std::getenv("NIBBLER_STAGE2")) o.stage2 = static_cast<int>(engine::serve_stage2() | engine::kStageKv8);
+    // (without HYPERPAN_STAGE2 a Core runs the head alone, and no product reaches the W8A8 tiles)
+    if (!std::getenv("HYPERPAN_STAGE2")) o.stage2 = static_cast<int>(engine::serve_stage2() | engine::kStageKv8);
     o.prompt_r16 = o.prompt_hc2 = o.prompt_gdnc = o.prompt_a16 = 1;
     o.wide = 128;
     o.qsa_key16 = 1;

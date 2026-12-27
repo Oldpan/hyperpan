@@ -281,8 +281,8 @@ barriers are initialised before a cluster barrier at the start of the kernel.
   `forward_tests prompt identity short long` (PASS 57) showed no difference (docs/research/basalt-0.8-plan.md).
 - Expected gain: one of the three conv + L2 producer jobs per CTA is gone (producers ~16.5 % of the scan's issue
   slots, research note estimate 0.3-1 us per token). Not measured on its own: an A B B A against
-  `NIBBLER_GDN_KSHARE=0` is not recorded.
-- The only chunk form since 2026-12-22: `NIBBLER_GDN_KSHARE=0` and the old form it launched were removed.
+  `HYPERPAN_GDN_KSHARE=0` is not recorded.
+- The only chunk form since 2026-12-22: `HYPERPAN_GDN_KSHARE=0` and the old form it launched were removed.
 
 ## Chunked form on tensor cores (2026-12-16, built in 1e158b5, measured; engine `prompt_gdnc`, default off)
 
@@ -315,7 +315,7 @@ through DRAM but m, z in and r out.
   into temporaries, once per chunk; its hist as in `chunk()`.
 - Why f16, not BF16: the same mma rate, 10 instead of 7 mantissa bits. Ranges: |S| <= ~1.2, q and k are normalised, R
   and D are of the size of v (spec 02 4.7). The state operand is one f16 half. A second form that added the rounding
-  rest of S0 as a second f16 operand (hi + lo, `NIBBLER_GDNC_SPLIT=1`: nearly f32-exact reads of the state for 32
+  rest of S0 as a second f16 operand (hi + lo, `HYPERPAN_GDNC_SPLIT=1`: nearly f32-exact reads of the state for 32
   more mma per run and warp) was never served, as the gate never needed it (removed 2026-12-22).
 - Not exact: a read with it is no longer bit-identical to `chunk()` or to decoding, and differs from a read cut into
   other chunks (the run grid starts at each chunk's first row). The same launch gives the same bits (fixed fragment
@@ -547,7 +547,7 @@ measurements and verdict: src/engine README "16-bit GDN state".
 
 ## The scan writes the out_proj input in decode windows (Ultra lever U11, 2026-12-22): dropped, no gain
 
-The Nibbler-Ultra fork (78387d2) let the window scan write out_proj's 16-bit input rows itself, as `f16(bf16(r))` into
+The Hyperpan-Ultra fork (78387d2) let the window scan write out_proj's 16-bit input rows itself, as `f16(bf16(r))` into
 Z16 (`Layer::out16`, `out16_h`). That replaced `round_z` / `prod_round_rows_bh`, 30 kernels per round. The fork's
 out_proj was NVFP4 (dense_w4). On master the default skip list (`kW4DefaultSkip`) keeps gdn_out in K8 with W8A8
 activations. There `round_z` is already skipped (the quantization reads the f32 r), so the ported change never acts
@@ -556,7 +556,7 @@ in the served set.
 The served-set equivalent was built and measured: the window scan writes out_proj's int8 group codes and scales into
 Q8 / QS (`store_q8`, the `prompt_qfuse` path of the chunks, enabled for `kWindowMode`). The engine then calls `prod8g` /
 `prod8g_rows` directly instead of `prod8g_quantize` + `prod8g`, which is 30 kernels fewer per round.
-- Bits: exact. `nibbler-run --fingerprint` over 400 drafted tokens of a C++ prompt gave the same state (GDN, KV, PLE
+- Bits: exact. `hyperpan-run --fingerprint` over 400 drafted tokens of a C++ prompt gave the same state (GDN, KV, PLE
   ring, DFlash ring) with and without it. `forward_tests drafted m5` passed 4 checks, golden 439/439, served set.
 - Speed: `batch_probe rounds 60 slots=1,4 w=1,8,16`, A B B A (A = without), ms per round: 1 x 1 10.08 / 10.03 /
   10.03 / 10.02, 1 x 8 17.55 / 17.67 / 17.53 / 17.51, 4 x 1 16.35 / 16.37 / 16.19 / 16.22, 4 x 8 36.31 / 37.60 /
@@ -605,7 +605,7 @@ spans (34.96 / 33.01 / 31.85 / 32.57 ms) drift too much with heat and the other 
 fit in one wave, so 1-4 at once are unchanged.
 
 Identity (RadixArk checkpoint), all passed: `kern_gdn_tests check` 4,062, `forward_tests golden` 3, `parallel identity`
-22, `drafted code` 1, `cache identity` 43, `window short` 13,238, `engine_wide_tests single` 22; with NIBBLER_GDN16=1
+22, `drafted code` 1, `cache identity` 43, `window short` 13,238, `engine_wide_tests single` 22; with HYPERPAN_GDN16=1
 `drafted m5` 4 and `parallel identity` 22.
 
 Not done (measured, no gain worth the risk): the drafter's attn_merge loads all chunks' o up front (~2 us per layer,

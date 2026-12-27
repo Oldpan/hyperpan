@@ -19,8 +19,8 @@ from pathlib import Path
 
 import regex
 
-# NIBBLER_MODEL_DIR: the checkpoint folder elsewhere (tools/release/export.ps1 rebuilds tests/text/golden.bin with it).
-MODEL_DIR = Path(os.environ.get("NIBBLER_MODEL_DIR") or r"<models>/RadixArk-Qwen4-35B-A3B-NVFP4")
+# HYPERPAN_MODEL_DIR: the checkpoint folder elsewhere (tools/release/export.ps1 rebuilds tests/text/golden.bin with it).
+MODEL_DIR = Path(os.environ.get("HYPERPAN_MODEL_DIR") or r"<models>/RadixArk-Qwen4-35B-A3B-NVFP4")
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "tests" / "golden" / "basalt"
 

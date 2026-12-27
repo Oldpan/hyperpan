@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<!-- dashboard.html - the live dashboard nibbler.exe serves at / and /dashboard (compiled in by embed.cmake): the
+<!-- dashboard.html - the live dashboard hyperpan.exe serves at / and /dashboard (compiled in by embed.cmake): the
      server's speeds, slots, finished requests and the agents using it, from the status routes, polled once a second
      or so. Plain HTML, CSS and JS in one file; it loads nothing from anywhere else. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="nibbler-dashboard">
+<meta name="generator" content="hyperpan-dashboard">
 <meta name="color-scheme" content="dark">
-<title>Nibbler</title>
+<title>Hyperpan</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%3E%3Crect%20width=%2216%22%20height=%2216%22%20rx=%223%22%20fill=%22%23111111%22/%3E%3Cg%20fill=%22%23ffffff%22%3E%3Crect%20x=%222%22%20y=%222%22%20width=%225%22%20height=%225%22%20rx=%221.2%22/%3E%3Crect%20x=%229%22%20y=%222%22%20width=%225%22%20height=%225%22%20rx=%221.2%22/%3E%3Crect%20x=%222%22%20y=%229%22%20width=%225%22%20height=%225%22%20rx=%221.2%22/%3E%3C/g%3E%3Crect%20x=%229.5%22%20y=%229.5%22%20width=%224%22%20height=%224%22%20rx=%220.8%22%20fill=%22none%22%20stroke=%22%23ffffff%22%20stroke-width=%221%22/%3E%3C/svg%3E">
 <style>
 :root {
@@ -54,7 +54,7 @@ button { font: inherit; color: inherit; }
 header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding: 2px 0 12px; margin-bottom: 14px;
   border-bottom: 1px solid var(--border); }
 /* The title: the mark, the nibble grid, left of the name, both in the text colour. The mark's geometry is the app's
-   icon (Nibbler-App tools/make-icons.py, docs/readme/mark.py), cropped to the glyph and as tall as the name's capitals. */
+   icon (Hyperpan-App tools/make-icons.py, docs/readme/mark.py), cropped to the glyph and as tall as the name's capitals. */
 .brand { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; color: var(--ink); }
 .brand h1 { display: flex; align-items: center; gap: 9px; margin: 0; font: 600 21px/1 var(--sans); letter-spacing: 0.01em; }
 .brand .mark { width: 15px; height: 15px; flex: none; fill: currentColor; }
@@ -252,10 +252,10 @@ dialog .err { color: var(--critical-text); font-size: 12.5px; min-height: 18px; 
 </style>
 </head>
 <body>
-<div class="wrap" id="nibbler-dashboard">
+<div class="wrap" id="hyperpan-dashboard">
   <header class="top">
     <div class="brand">
-      <h1><svg class="mark" viewBox="120 120 784 784" aria-hidden="true"><rect x="120" y="120" width="332" height="332" rx="90"/><rect x="572" y="120" width="332" height="332" rx="90"/><rect x="120" y="572" width="332" height="332" rx="90"/><rect x="602" y="602" width="272" height="272" rx="60" fill="none" stroke="currentColor" stroke-width="60"/></svg>Nibbler</h1>
+      <h1><svg class="mark" viewBox="120 120 784 784" aria-hidden="true"><rect x="120" y="120" width="332" height="332" rx="90"/><rect x="572" y="120" width="332" height="332" rx="90"/><rect x="120" y="572" width="332" height="332" rx="90"/><rect x="602" y="602" width="272" height="272" rx="60" fill="none" stroke="currentColor" stroke-width="60"/></svg>Hyperpan</h1>
     </div>
     <div class="side">
       <div class="line">
@@ -273,7 +273,7 @@ dialog .err { color: var(--critical-text); font-size: 12.5px; min-height: 18px; 
   </header>
   <div class="banner" id="banner" role="alert"></div>
   <div class="banner note" id="w4note">Running without the dense W4 side file: writing is about 13&ndash;20&nbsp;% slower
-    and long prompts read more slowly (the prompt options need it). settings.json <code>"w4": true</code>, the Nibbler
+    and long prompts read more slowly (the prompt options need it). settings.json <code>"w4": true</code>, the Hyperpan
     app's setup, or <code>install.ps1 -W4</code> / <code>install.sh --w4</code> turns it on.</div>
 
   <section class="kpis" aria-label="Live figures">
@@ -351,7 +351,7 @@ dialog .err { color: var(--critical-text); font-size: 12.5px; min-height: 18px; 
   const WINDOW_S = 300;            // the charts' span
   const AGENT_WINDOW_S = 3 * 3600; // agents active in the last 3 hours
   const DONE_SHOW_MS = 6000;       // a finished request stays on its slot this long
-  const KEY_STORE = "nibbler.apiKey";
+  const KEY_STORE = "hyperpan.apiKey";
 
   const $ = (id) => document.getElementById(id);
 
@@ -630,8 +630,8 @@ dialog .err { color: var(--critical-text); font-size: 12.5px; min-height: 18px; 
       $("h-ctx").textContent = ctx ? int(ctx) : "–";
       $("h-slots").textContent = int(total);
       $("h-build").textContent = p.build_info || "";
-      $("w4note").classList.toggle("on", !!(S.up && p.nibbler && p.nibbler.dense_w4 === false));
-      document.title = "Nibbler · " + (busy ? busy + " running" : "ready");
+      $("w4note").classList.toggle("on", !!(S.up && p.hyperpan && p.hyperpan.dense_w4 === false));
+      document.title = "Hyperpan · " + (busy ? busy + " running" : "ready");
     }
     const since = S.metrics && S.metrics.totals && S.metrics.totals.since;
     $("h-up").textContent = since && S.up ? dur(serverNow() - since) : "–";

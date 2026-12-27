@@ -4,7 +4,7 @@ Sources, and nothing else:
   (a) Python's standard library sources and its pydoc topics (PSF-2.0): read as text from the Python installation
       behind the tools' venv, never imported or run. Not Lib/test, site-packages, ensurepip, _pyrepl (PyPy's),
       ctypes/macholib, test folders inside packages.
-  (b) Nibbler's own code and docs (MIT): the files git tracks in this repo, without tests/golden and tests/gate/ref
+  (b) Hyperpan's own code and docs (MIT): the files git tracks in this repo, without tests/golden and tests/gate/ref
       (the gate's held-out evaluation set), data and binary files, generated tables (*.inc) and LICENSE. Home folder
       paths become <home>, LAN addresses <lan-address>, e-mail addresses <email> (scrub()).
   (c) text the model wrote itself: generate.py's JSONL (conversations rendered by the server's /apply-template, the
@@ -25,21 +25,21 @@ into two halves A and B with the same mix (per source: shuffled, each document t
 source so far). Writes corpus_A.txt / corpus_B.txt (documents separated by a line holding only 0x1E, as
 tests/gate/w4_calib reads them) and corpus.manifest.json (public: sources, licences, relative file names, counts,
 characters and tokens per source and half, sha256 of both halves; no absolute paths). Tokens: counted by a running
-Nibbler server's /tokenize (--server, special tokens parsed as w4_calib does), else estimated (marked so).
+Hyperpan server's /tokenize (--server, special tokens parsed as w4_calib does), else estimated (marked so).
 
 usage: python -I corpus.py --gen gen.jsonl [gen2.jsonl ..] --out <dir> [--server http://127.0.0.1:8087]
-                           [--budget stdlib=650000,pydoc=300000,nibbler_code=450000,nibbler_docs=300000] [--seed 20261210]
+                           [--budget stdlib=650000,pydoc=300000,hyperpan_code=450000,hyperpan_docs=300000] [--seed 20261210]
   v2 (2026-12-10, 38 % generated; the w4-pub2-20261210 corpus):
        python -I corpus.py --gen gen.jsonl --out <dir> --server <url> --repo basalt=<path> --repo strata=<path>
-           --budget stdlib=700000,pydoc=290000,nibbler_code=165000,nibbler_docs=130000,basalt_code=165000,
+           --budget stdlib=700000,pydoc=290000,hyperpan_code=165000,hyperpan_docs=130000,basalt_code=165000,
                     basalt_docs=130000,strata_code=165000,strata_jsts=165000,strata_docs=130000
            --gen-chars agent=440000,code=200000,think=110000,snippet=75000,prose=65000   (de, zh: all)
   v3 (2026-12-20; src/kern/prod README "W4 side file from public text, v3"): two parts besides v1's corpus,
-       python -I corpus.py --out <pub dir> --pub-root <dir> --budget stdlib=0,pydoc=0,nibbler_code=0,nibbler_docs=0,
+       python -I corpus.py --out <pub dir> --pub-root <dir> --budget stdlib=0,pydoc=0,hyperpan_code=0,hyperpan_docs=0,
            pub_cs=400000,pub_js=250000,pub_ts=250000,pub_cpp=200000,pub_rs=150000,pub_go=120000,pub_java=150000,
            pub_md=250000,pub_de=200000,pub_zh=120000
        python -I corpus.py --out <gen3 dir> --gen gen3_pilot.jsonl gen3.jsonl --long-chars 48000
-           --budget stdlib=0,pydoc=0,nibbler_code=0,nibbler_docs=0
+           --budget stdlib=0,pydoc=0,hyperpan_code=0,hyperpan_docs=0
 """
 import argparse, ast, hashlib, http.client, json, os, random, re, subprocess, sys, time, urllib.parse, urllib.request
 
@@ -113,7 +113,7 @@ NIB_CODE = ('.cpp', '.h', '.cu', '.cuh', '.py', '.ps1', '.cmd', '.cmake', '.html
 NIB_SKIP = ('tests/golden/', 'tests/gate/ref/', 'build/')
 
 
-def nibbler_files(repo=REPO):
+def hyperpan_files(repo=REPO):
     """(code, docs): relative names of the tracked files we may use"""
     names = subprocess.run(['git', '-C', repo, 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n')
     code, docs = [], []
@@ -128,11 +128,11 @@ def nibbler_files(repo=REPO):
     return code, docs
 
 
-def read_nibbler(rel, repo=REPO):
+def read_hyperpan(rel, repo=REPO):
     return scrub(open(os.path.join(repo, rel), encoding='utf-8', errors='replace').read().replace('\r\n', '\n'))
 
 
-def nibbler_commit(repo=REPO):
+def hyperpan_commit(repo=REPO):
     return subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
 
 
@@ -391,8 +391,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', nargs='+', default=[], help="generate.py's JSONL files")
     ap.add_argument('--out', required=True)
-    ap.add_argument('--server', default='', help='a running Nibbler server for exact token counts')
-    ap.add_argument('--budget', default='stdlib=650000,pydoc=300000,nibbler_code=450000,nibbler_docs=300000',
+    ap.add_argument('--server', default='', help='a running Hyperpan server for exact token counts')
+    ap.add_argument('--budget', default='stdlib=650000,pydoc=300000,hyperpan_code=450000,hyperpan_docs=300000',
                     help='characters per source (a) / (b)')
     ap.add_argument('--gen-budget', default='', help='tokens per generated category, e.g. agent=330000 (default: all)')
     ap.add_argument('--gen-chars', default='', help='characters per generated category, e.g. agent=440000 (default: all)')
@@ -433,13 +433,13 @@ def main():
         tp.append(k)
     sources['python_pydoc_topics'] = {'what': "Python's pydoc topics (Lib/pydoc_data/topics.py, read as a literal)",
                                       'license': 'PSF-2.0', 'python': sys.version.split()[0], 'topics': sorted(tp)}
-    # (b) Nibbler's own code and docs
-    code, md = nibbler_files()
-    commit = nibbler_commit()
-    for label, names_, key, what in (('nibbler_code', code, 'nibbler_code', 'Nibbler source code'),
-                                     ('nibbler_docs', md, 'nibbler_docs', 'Nibbler documentation (Markdown)')):
+    # (b) Hyperpan's own code and docs
+    code, md = hyperpan_files()
+    commit = hyperpan_commit()
+    for label, names_, key, what in (('hyperpan_code', code, 'hyperpan_code', 'Hyperpan source code'),
+                                     ('hyperpan_docs', md, 'hyperpan_docs', 'Hyperpan documentation (Markdown)')):
         used = []
-        take_files(names_, read_nibbler, budget.get(key, 0), rng, label, docs, used)
+        take_files(names_, read_hyperpan, budget.get(key, 0), rng, label, docs, used)
         sources[label] = {'what': what + ', files tracked by git, home paths / LAN addresses / e-mail addresses scrubbed',
                           'license': 'MIT', 'commit': commit, 'files': sorted(used)}
     # (d) other MIT repositories (v2)
@@ -542,12 +542,12 @@ def main():
         m['docs'] = sum(1 for d in docs if d['source'] == s)
         m['chars'] = sum(len(d['text']) for d in docs if d['source'] == s)
         m['tokens'] = sum(d['tokens'] for d in docs if d['source'] == s)
-    man = {'corpus': 'dense_w4 calibration corpus, text that may be published (Nibbler tools/w4cal/corpus.py)',
+    man = {'corpus': 'dense_w4 calibration corpus, text that may be published (Hyperpan tools/w4cal/corpus.py)',
            'date': time.strftime('%Y-%m-%d'), 'format': 'UTF-8 documents separated by a line holding only 0x1E; tests/gate/w4_calib '
            'reads each in pieces of at most 8192 tokens, special tokens parsed',
-           'tokens_counted_by': 'Nibbler /tokenize (Qwen4 tokenizer)' if a.server else 'estimate: characters / 3.3',
+           'tokens_counted_by': 'Hyperpan /tokenize (Qwen4 tokenizer)' if a.server else 'estimate: characters / 3.3',
            'max_doc_chars': a.doc_chars, 'seed': a.seed,
-           'excluded': ["Nibbler tests/golden and tests/gate/ref (the quality gate's held-out set)",
+           'excluded': ["Hyperpan tests/golden and tests/gate/ref (the quality gate's held-out set)",
                         'any transcript, user document or repository other than those listed under sources'],
            'scrub': 'repository files and generated text: home folder paths -> <home>, private IPv4 addresses -> '
                     '<lan-address>, e-mail addresses -> <email>',

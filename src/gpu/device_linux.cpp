@@ -280,7 +280,7 @@ std::optional<ServerProcess> server_on_port(int port) {
     if (inodes.empty()) return std::nullopt;
     const uint32_t pid = socket_owner(inodes);
     if (pid == 0 || pid == static_cast<uint32_t>(::getpid())) return std::nullopt;
-    if (read_small(std::format("/proc/{}/comm", pid).c_str()) != "nibbler\n") return std::nullopt;
+    if (read_small(std::format("/proc/{}/comm", pid).c_str()) != "hyperpan\n") return std::nullopt;
     ServerProcess sp;
     sp.pid = pid;
     // 1 s per address: a loaded server answers /health at once (no engine call), a hung one must not hold

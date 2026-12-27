@@ -1,9 +1,9 @@
 // probe.cuh - the device side of the bound probes (src/gpu/probe.h): one __constant__ mode word per translation unit,
-// set by the setter its FP4_PROBE_FAMILY line registers. Without NIBBLER_PROBE (every build but a probe build)
+// set by the setter its FP4_PROBE_FAMILY line registers. Without HYPERPAN_PROBE (every build but a probe build)
 // FP4_PROBE(...) is the constant false and FP4_PROBE_FAMILY expands to nothing.
 #pragma once
 
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
 #include <cstdint>
 
 #include "src/gpu/probe.h"

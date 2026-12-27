@@ -28,7 +28,7 @@ Probe::~Probe() {
 Result<> Probe::open(const char* dir, int ld) {
     dir_ = std::string(dir) + "/";
     ld_ = ld;
-    const char* v = std::getenv("NIBBLER_PROBE_MODE");
+    const char* v = std::getenv("HYPERPAN_PROBE_MODE");
     const std::string_view mode = v ? v : "time";
     auto t = gpu::EventTimer::create();
     if (!t) return std::unexpected(t.error());
@@ -40,7 +40,7 @@ Result<> Probe::open(const char* dir, int ld) {
         if (!routes_) return fail("probe: cannot write routes");
         FP4_CUDA(cudaMalloc(&route_, kLayers * kMaxWide * 8 * sizeof(int)));
     } else if (mode == "qsa") {
-        const char* end = std::getenv("NIBBLER_PROBE_ENDS");
+        const char* end = std::getenv("HYPERPAN_PROBE_ENDS");
         std::istringstream input(end ? end : "49152 262144 1007616");
         int n;
         while (input >> n) {

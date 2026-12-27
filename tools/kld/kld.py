@@ -1,4 +1,4 @@
-# kld.py - Nibbler's output against the original BF16 model run by llama.cpp, in the measures llama.cpp's own
+# kld.py - Hyperpan's output against the original BF16 model run by llama.cpp, in the measures llama.cpp's own
 # `llama-perplexity --kl-divergence` reports (mean / percentile KLD, same top token, perplexity, delta p), so the
 # numbers can be set beside the ones people publish for other engines and quantizations. README.md has the steps.
 #

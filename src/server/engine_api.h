@@ -166,7 +166,7 @@ enum class FinishReason : uint8_t {
 // (docs/LEVERS.md 47, src/server/README.md "Cache divergence"): a client that sends earlier turns back changed, or a
 // template that renders them other than the model wrote them, makes the cache match only up to the first difference,
 // and the rest is read again. The engine fills it in for every request whose lookup found such a conversation; the
-// server logs it with NIBBLER_CACHE_TRACE=1 (the snippets are conversation text: the local log only).
+// server logs it with HYPERPAN_CACHE_TRACE=1 (the snippets are conversation text: the local log only).
 struct CacheDivergence {
     static constexpr int kBefore = 4, kSnip = 16;
     int32_t ideal = -1;           // < 0: none. The conversation's length: its prompt + the reply the model wrote (all
@@ -324,7 +324,7 @@ struct StatusSnapshot {
     std::array<SlotStatus, kMaxSlots> slots{};
     CacheStatus cache{};            // 2026-12-20: a trailing member with defaults (an engine that leaves it: zeros)
     bool dense_w4 = true;           // 2026-12-20: false when the dense W4 side file is not in use (--no-w4, or missing
-                                    // or wrong): /props nibbler.dense_w4, the dashboard says what it costs
+                                    // or wrong): /props hyperpan.dense_w4, the dashboard says what it costs
     // --ngram-ssd (all 0 without it): 4 KiB table pages requested, served from the page cache, read from the SSD,
     // and the host microseconds spent staging rows, since start
     bool ngram_ssd = false;
@@ -346,9 +346,9 @@ struct Settings {
     int32_t kv8 = -1;               // the conversation cache as 8-bit codes (kStageKv8, gate-passed): long prompts read
                                     // faster and 1.86x the context fits, writing speed about the same (2026-12-16); the
                                     // server's default since 2026-12-20 (docs/LEVERS.md 40): 1 on, 0 off (16-bit), -1: on
-                                    // unless NIBBLER_KV8 is set, which then decides (serve_stage2)
+                                    // unless HYPERPAN_KV8 is set, which then decides (serve_stage2)
     // The 8-bit prompt path's gated forms (CoreOptions::prompt_r16, prompt_hc2, prompt_gdnc, prompt_k4x2 and, with
-    // kv8, prompt_a16) are on in the server (docs/LEVERS.md 39; engine.cpp core_options) unless a NIBBLER_PROMPT_*
+    // kv8, prompt_a16) are on in the server (docs/LEVERS.md 39; engine.cpp core_options) unless a HYPERPAN_PROMPT_*
     // variable is set, which then decides that form (tests, the quality gate). Key16, wide copy rounds and snap_stride
     // are the server's defaults since 2026-12-20 (docs/LEVERS.md 41, 42): -1 means on (128 rows, 8,192 tokens), 0 off.
     int32_t copy_wide = -1;         // wide copy rounds (CoreOptions::wide): after a confirmed copy from the prompt a
@@ -367,14 +367,14 @@ struct Settings {
     int32_t snap_stride = -1;      // snapshots along long reads (BatchConfig::snap_stride, 2026-12-17): a snapshot
                                     // every this many tokens of a read and where a prompt leaves the cached prefix, so
                                     // a new question about the same long document resumes near its end (0 off);
-                                    // -1: NIBBLER_SNAP_STRIDE, else 8,192
+                                    // -1: HYPERPAN_SNAP_STRIDE, else 8,192
     double host_cache_gib = 0;      // the conversation cache's host tier (CoreOptions::host_cache_gib): GiB of pinned
                                     // Windows RAM for conversations evicted from the GPU pool, copied back instead of
                                     // read again, same tokens (2026-12-17); 0 off, the default
     int32_t qsa_key16 = -1;         // Key16 (CoreOptions::qsa_key16): an f16 copy of the attention index keys (660 B
                                     // per token inside the KV pool) from which decode selects the same keys with fewer
                                     // bytes: faster writing at long context, same tokens (2026-12-17); 1 on, 0 off,
-                                    // -1: on unless NIBBLER_QSA_KEY16 is set
+                                    // -1: on unless HYPERPAN_QSA_KEY16 is set
     // Lossy prompt paths, off by default. -1 inherits the environment. Only single-sequence K8 chunks qualify.
     int32_t prompt_fp4 = -1;
     int32_t prompt_fp4_dense = -1;
@@ -384,10 +384,10 @@ struct Settings {
     int32_t prompt_k8_min = -1;     // prompts of this many tokens and more read on the 8-bit path (CoreOptions::
                                     // prompt_k8_min; 0: every prompt): lower reads short prompts faster, writing speed
                                     // about the same (2026-12-16); -1: the engine's default (4,096, or
-                                    // NIBBLER_PROMPT_K8_MIN)
+                                    // HYPERPAN_PROMPT_K8_MIN)
     int32_t snapshots = -1;         // the snapshot pool's entries (CoreOptions::snapshots): resume points of the
                                     // conversation cache, 74.4 MiB of pinned RAM each; 0 none; -1: auto (memplan.h
-                                    // kSnapAuto*), or NIBBLER_SNAPSHOTS when set. The option wins over the variable
+                                    // kSnapAuto*), or HYPERPAN_SNAPSHOTS when set. The option wins over the variable
     bool tables_gpu = false;        // the gather tables (embedding, n-gram table, drafter codebooks, ~20.3 GiB) in the
                                     // GPU share instead of pinned Windows RAM (CoreOptions::tables_gpu): experimental, for 64 GB
                                     // machines, whose GPU maps too little of Windows' RAM; same tokens; off by default
@@ -398,7 +398,7 @@ struct Settings {
     int32_t ngram_cache_mib = 1024; // its page cache
     int32_t batch_ecap = 0, batch_ecap_outer = 4;   // opt-in lossy decode routing
     int32_t gdn16 = -1;             // 16-bit GDN state (engine::CoreOptions::gdn16; Ultra mode, lossy): 1 bf16, 2 f16,
-                                    // 0 off, -1: NIBBLER_GDN16, else off
+                                    // 0 off, -1: HYPERPAN_GDN16, else off
     // Ultra mode (src/engine/README.md "Ultra mode", docs/LEVERS.md U1, U10): lossy speed levers behind one master
     // switch, off by default (it also turns on gdn16 above). The tuning below acts only with ultra on (-1: Ultra's defaults, 0: that lever off).
     bool ultra = false;             // --ultra / settings.json "ultra"
@@ -445,11 +445,11 @@ public:
 
     // Loads, verifies placement, builds graphs (src/engine; not linked into the server yet).
     static Result<std::unique_ptr<Engine>> open(const Settings&);
-    // What a start with these settings would take on this machine as it is now, as one line of JSON (nibbler.exe
+    // What a start with these settings would take on this machine as it is now, as one line of JSON (hyperpan.exe
     // --plan, src/server/README.md "Memory plan"): Windows' numbers, the GPU and pinned bytes, the pools the start
     // would choose, and when it would not fit, why and the GPU share that would. No CUDA context, no weights read.
     // `device_before`: the device bytes the server takes before the engine (the vision tower). `port`: the port the
-    // start would listen on; a nibbler server there would be replaced, so its memory counts as free (system.
+    // start would listen on; a hyperpan server there would be replaced, so its memory counts as free (system.
     // runningServer; on Linux only a server that reports its memory in GET /health). src/engine only.
     static std::string plan(const Settings&, double device_before, int port);
 

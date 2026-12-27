@@ -428,10 +428,10 @@ Result<FetchedBytes> UrlFetcher::get(std::string_view url) {
         // script) as every other program here uses them; the tests' proxy instead when they name one (WinHTTP sends a
         // request for a loopback address direct even then, measured 2026-12-23, so the tests' proxied hosts are not).
         if (m.lim.test_proxy.empty())
-            m.session = WinHttpOpen(L"Nibbler", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+            m.session = WinHttpOpen(L"Hyperpan", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                     WINHTTP_NO_PROXY_BYPASS, 0);
         else
-            m.session = WinHttpOpen(L"Nibbler", WINHTTP_ACCESS_TYPE_NAMED_PROXY, widen(m.lim.test_proxy).c_str(),
+            m.session = WinHttpOpen(L"Hyperpan", WINHTTP_ACCESS_TYPE_NAMED_PROXY, widen(m.lim.test_proxy).c_str(),
                                     WINHTTP_NO_PROXY_BYPASS, 0);
         if (!m.session) m.open_error = GetLastError();
         m.guard = std::make_unique<AddressGuard>(m.lim);

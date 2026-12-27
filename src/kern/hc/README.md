@@ -196,14 +196,14 @@ sessions -3 to -4), even at 16 rows, +1.5-2 us at 1-8 rows. The engine never run
 (not served) gains less: the window is even at 16-32 rows and +2.5 us at 1-8.
 
 Engine. In the engine's own graph (`engine_wide_tests profile`, a 32-row greedy window, each kernel family alone,
-NIBBLER_STAGE2 as below), two sets: A B B A: hyper-connections 2.94 / 2.78 / 2.75 / (3.74) ms per pass, the pass
+HYPERPAN_STAGE2 as below), two sets: A B B A: hyper-connections 2.94 / 2.78 / 2.75 / (3.74) ms per pass, the pass
 30.99 / 30.72 / 30.00 / (35.84) ms (the last run slower in every family, GDN 5.26 against 4.31-4.47); A B A B: hc
 2.91 / 3.07 / 2.91 / (3.44), pass 30.70 / 32.89 / 30.75 / (30.97) (the last again with GDN 5.04). A is steady at
 2.91-2.94 ms; B lies at 2.75-2.78 in two runs (-0.15 ms, -2 us per read as in the kernel test) and above A in two,
-one of them disturbed. At one row (`nibbler-run --profile 50`, served stage set): hc 1.361 / 1.375 ms, pass 10.13 /
+one of them disturbed. At one row (`hyperpan-run --profile 50`, served stage set): hc 1.361 / 1.375 ms, pass 10.13 /
 10.02 ms: unchanged, as expected at 1 row.
 
-`batch_probe same 1 4 8 tokens=384`, served stage set (NIBBLER_STAGE2 = gdn, attn_q, attn_k, attn_o, shared, hc,
+`batch_probe same 1 4 8 tokens=384`, served stage set (HYPERPAN_STAGE2 = gdn, attn_q, attn_k, attn_o, shared, hc,
 head, moe_y, dense_a8, moe_a8, dense_w4, kv8), ms per round, three sessions on a GPU shared with other agents'
 runs (clocks 1,580-2,480 MHz at the start of a run, 62-80 C):
 
@@ -346,7 +346,7 @@ now carries DRAM time, not tensor time. chunkspeed A/B, 2 rounds alternating, me
 2,266-2,275 -> 2,032-2,035 us (-10 %) / 2,321-2,326 -> 2,068; BF16 2,519-2,526 -> 2,454-2,463 (-2.5 %) / 2,543-2,553
 -> 2,510-2,518.
 
-Engine (`forward_tests prompt speed 4096 32768`, NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y, master
+Engine (`forward_tests prompt speed 4096 32768`, HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y, master
 int22 alternating with this build, 2 rounds): 4K 5,684 / 5,678 -> 5,834 / 5,828 tok/s (+2.6 %), 32K 5,222 / 5,222 ->
 5,323 / 5,334 tok/s (+2.0 %). nsys of the 32K read (second repetition, exclusive time): hc 45.3 -> 41.0 us per token
 (down 14.3 -> 10.0, prep 14.2 -> 13.5, up 15.5 -> 15.6, lo 1.3 -> 1.9).
@@ -389,7 +389,7 @@ Instead down splits each chain parity once more: the tree over a parity's 8 chai
 the quarters Q0..Q3, and lo adds (Q0 + Q2) + (Q1 + Q3), the tree's last two adds in their order: the same bits
 (`down_kernel<E4, false, QC>`, `lo_kernel<E4, true>`). The 24 z slots (segment, piece, quarter) of 128 rows fill the
 12 slots' room, so the workspace is unchanged. `read_chunk` takes them for sub-chunks of at most 64 rows, over 64
-columns: 2 x 12 x 1 = 24 CTAs; `NIBBLER_HC_DNQ=0` (tests) keeps the parity tiles.
+columns: 2 x 12 x 1 = 24 CTAs; `HYPERPAN_HC_DNQ=0` (tests) keeps the parity tiles.
 
 `kern_hc_tests chunkspeed e4m3 rows=N`, us per read with PDL, parity -> quarters over 64 / 32 columns (one session):
 
@@ -428,7 +428,7 @@ CTA in full, also the second one at 40 rows, which holds 8 live rows.
 - `up_kernel<E4, false, 0, false, true>` (S): a tile stages, folds, multiplies and mixes only its n8 tiles with live
   rows. The skipped columns were dropped before; the others see the same operations.
 
-`read_chunk` takes both for a read of at most 64 rows without R16; `NIBBLER_HC_SMALL=0` (tests only) keeps prep and
+`read_chunk` takes both for a read of at most 64 rows without R16; `HYPERPAN_HC_SMALL=0` (tests only) keeps prep and
 up. Tried and dropped: the gains and injection words through an L1 prefetch instead of registers (62 registers, two
 CTAs per SM: 64 rows -150 us per round, but 40 rows +250; the 64-row graph serves both, so registers won), and both up
 tiles' loads issued at once (no gain).
@@ -462,7 +462,7 @@ bit-identical to the 8-row window, the window kernel at 32 rows and shuffled 13 
 `read_window`) equal to M1, and the chunk path at 320 rows (two sub-chunks) and 77 shuffled rows of a 128-row
 chunk equal to the window kernel (0 differ each); nrows = 0 writes nothing on all three paths.
 
-The checkpoint path: `--model-dir <dir>` overrides the fixture's default (2026-12-11: `D:/Nibbler/RadixArk-Qwen4-35B-A3B-NVFP4`).
+The checkpoint path: `--model-dir <dir>` overrides the fixture's default (2026-12-11: `D:/Hyperpan/RadixArk-Qwen4-35B-A3B-NVFP4`).
 Virtual ids (2026-12-11, BF16 and E4M3; M1 8 rows, window kernel 32 rows with x16, chunk 320 rows): 148 rows
 take `kVocab + k` from staged rows; against the same read with those rows placed at free ids of the table: R,
 mixed, w and x16 0 differ; text rows equal to a text-only read, a text-only read with `emb_x` set equal to one
@@ -615,7 +615,7 @@ its K8 prompt chunks with `CoreOptions::prompt_r16` (src/engine README "BF16 str
 - down / up prefetch half the bytes of R per row (`prefetch_rows`).
 - Bytes per row and read (estimate): R 32 + 32 -> 16 + 16 KB of the ~80; y stays 8 (until its producers store
   BF16). The sub-chunk stays at 256 rows (H3 below: 512 rows measured slower).
-- Engine check: the gate (`NIBBLER_SCORE_FORM=prompt`) passes against F, and the reads gain +4.9-5.2 % A B B A
+- Engine check: the gate (`HYPERPAN_SCORE_FORM=prompt`) passes against F, and the reads gain +4.9-5.2 % A B B A
   (docs/research/basalt-0.8-plan.md "Step 2 results").
 - Tests (2026-12-16, `kern_hc_tests`, every case): 640 rows in one chunk (two sub-chunks and a partial one) equal the
   same rows shuffled, 80 per call in 128-row chunks, bit for bit (R', mixed, bf16 / f16 rows, w); R' equals the
@@ -729,7 +729,7 @@ lever 28 (next section).
 ## Tensor copies in the chunk path: hc2 level 3 (lever 28, 2026-12-21, branch pr-lv28; measured: hc reads x 0.93-0.95, prompt reads +2.4-3.4 % at 8K, +1.7-2.2 % at 32K)
 
 `Read::hc2 = 3` (`kHc2Level` now, what `prompt_hc2` runs) gives level 2's bits from three changed kernels. Level 2
-stayed selectable (`NIBBLER_PROMPT_HC2=2`, `--hc2-level 2`) until 2026-12-22; then its kernel form (prep2 V 0) and
+stayed selectable (`HYPERPAN_PROMPT_HC2=2`, `--hc2-level 2`) until 2026-12-22; then its kernel form (prep2 V 0) and
 launch branch were removed, and `read_chunk` refuses `hc2 = 2`.
 
 - **prep2, V 1.** Level 2 gave each warp its row's four injection weights through lane 0 and `__shfl_sync`. The
@@ -782,8 +782,8 @@ down 26.22 -> 23.78 (load issue 5.51 and stage waits 3.85 gone; start 0.49 + 2.7
 4.43, mma 11.44 -> 8.50), lo 3.07 -> 3.05, up 25.23 -> 24.17 (load issue 2.35 -> 1.76, issue + prefetch 5.24 -> 4.75).
 
 Engine (`forward_tests prompt speed 8192 32768 ab=hc2:2:3` and `ab=hc2:3:2`: four openings per run in one process,
-best of 2 reads each; serving stage set, `NIBBLER_PROMPT_R16=1 NIBBLER_PROMPT_GDNC=1 NIBBLER_PROMPT_A16=1`,
-`NIBBLER_MODEL_DIR` = the NVIDIA checkpoint):
+best of 2 reads each; serving stage set, `HYPERPAN_PROMPT_R16=1 HYPERPAN_PROMPT_GDNC=1 HYPERPAN_PROMPT_A16=1`,
+`HYPERPAN_MODEL_DIR` = the NVIDIA checkpoint):
 
 | run (order) | 8K level 2 / 3 (mean of 2 openings) | change | 32K level 2 / 3 | change |
 |---|---|---|---|---|

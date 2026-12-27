@@ -26,7 +26,7 @@ if [ ! -x "$cuda/bin/nvcc" ]; then
     exit 1
 fi
 
-cxx=${HYPERPAN_CXX:-${NIBBLER_CXX:-}}
+cxx=${HYPERPAN_CXX:-}
 if [ -z "$cxx" ]; then
     for cand in g++-14 g++-13 g++; do
         if command -v "$cand" >/dev/null 2>&1; then
@@ -40,8 +40,8 @@ if [ -z "$cxx" ] || ! command -v "$cxx" >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ -n "${HYPERPAN_BUILD_ROOT:-${NIBBLER_BUILD_ROOT:-}}" ]; then
-    build_root=${HYPERPAN_BUILD_ROOT:-$NIBBLER_BUILD_ROOT}
+if [ -n "${HYPERPAN_BUILD_ROOT:-}" ]; then
+    build_root=$HYPERPAN_BUILD_ROOT
 elif [[ $root == /mnt/[a-z]/* ]]; then
     build_root=$HOME/hyperpan-build/$(basename "$root")
 else
@@ -57,8 +57,8 @@ fi
 jobs=${HYPERPAN_JOBS:-4}
 
 export CUDA_PATH=$cuda CUDAToolkit_ROOT=$cuda CUDACXX=$cuda/bin/nvcc CXX=$cxx PATH=$cuda/bin:$PATH
-# HYPERPAN_CMAKE_ARGS / NIBBLER_CMAKE_ARGS: extra cmake options, e.g. -DNIBBLER_RELEASE=ON
-extra_cmake="${HYPERPAN_CMAKE_ARGS:-${NIBBLER_CMAKE_ARGS:-}}"
+# HYPERPAN_CMAKE_ARGS: extra cmake options, e.g. -DHYPERPAN_RELEASE=ON
+extra_cmake="${HYPERPAN_CMAKE_ARGS:-}"
 # shellcheck disable=SC2086
 if ! cmake -S "$root" -B "$b" "${gen_args[@]}" -DCMAKE_BUILD_TYPE=Release \
         "-DFP4_COMPONENTS=$comp" \

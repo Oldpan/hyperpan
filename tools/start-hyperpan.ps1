@@ -1,79 +1,79 @@
-# Starts the Nibbler server in its own window and waits until it answers.
+# Starts the Hyperpan server in its own window and waits until it answers.
 # The window shows the server's output and stays open if the server ends (so an error stays
-# readable); stop-nibbler.ps1 closes it. Runs in Windows PowerShell 5.1 and pwsh.
-#   start-nibbler.ps1                  the newest build under build\, settings below
-#   start-nibbler.ps1 -Build int17     the build in build\int17
-#   start-nibbler.ps1 -Port 8086       another port (one server per port)
-#   start-nibbler.ps1 -PromptK8 off    prompt chunks on the 4-bit weights like decoding (faster writing after short
+# readable); stop-hyperpan.ps1 closes it. Runs in Windows PowerShell 5.1 and pwsh.
+#   start-hyperpan.ps1                  the newest build under build\, settings below
+#   start-hyperpan.ps1 -Build int17     the build in build\int17
+#   start-hyperpan.ps1 -Port 8086       another port (one server per port)
+#   start-hyperpan.ps1 -PromptK8 off    prompt chunks on the 4-bit weights like decoding (faster writing after short
 #                                      prompts, ~6 % slower reading); on: the 8-bit prompt path; empty: the build's default
-#   start-nibbler.ps1 -Minimized       the server window starts minimized (the installer's sign-in entry uses it)
-#   start-nibbler.ps1 -KvGib 4         memory for the conversation cache in GiB; 0 (default): auto, 4 GiB plus the free
+#   start-hyperpan.ps1 -Minimized       the server window starts minimized (the installer's sign-in entry uses it)
+#   start-hyperpan.ps1 -KvGib 4         memory for the conversation cache in GiB; 0 (default): auto, 4 GiB plus the free
 #                                      GPU share above the model and a reserve, at most 16 (64 GB share: 16); less than
 #                                      4 when even that does not fit (a 32 GB share with the image support: 3.7)
-#   start-nibbler.ps1 -ModelDir <dir>  another checkpoint folder (e.g. NVIDIA's 4 shards); drafter and W4 from the root;
+#   start-hyperpan.ps1 -ModelDir <dir>  another checkpoint folder (e.g. NVIDIA's 4 shards); drafter and W4 from the root;
 #                                      installed: settings.json "modelDir", the model folder the installer's -ModelDir
-#                                      or the Nibbler app's setup chose
-#   start-nibbler.ps1 -PrintOnly       prints nibbler.exe's arguments and starts nothing (for tests)
-#   start-nibbler.ps1 -W4File <path>   another dense W4 side file (dense-nvfp4.safetensors), e.g. this machine's own
-#   start-nibbler.ps1 -NoW4            without the dense W4 side file (--no-w4): the dense matrices in 8-bit, slower
+#                                      or the Hyperpan app's setup chose
+#   start-hyperpan.ps1 -PrintOnly       prints hyperpan.exe's arguments and starts nothing (for tests)
+#   start-hyperpan.ps1 -W4File <path>   another dense W4 side file (dense-nvfp4.safetensors), e.g. this machine's own
+#   start-hyperpan.ps1 -NoW4            without the dense W4 side file (--no-w4): the dense matrices in 8-bit, slower
 #                                      writing; the file is not read and need not be there. Wins over -W4File;
 #                                      installed: settings.json "w4": false
-#   start-nibbler.ps1 -PromptChunk 16384  long prompts in 16K chunks (maybe 1-2 % faster reading, ~1.2 GB more GPU memory)
-#   start-nibbler.ps1 -NoKv8           the conversation cache in 16-bit (--no-kv8; the server's default since 2026-12-20 is
+#   start-hyperpan.ps1 -PromptChunk 16384  long prompts in 16K chunks (maybe 1-2 % faster reading, ~1.2 GB more GPU memory)
+#   start-hyperpan.ps1 -NoKv8           the conversation cache in 16-bit (--no-kv8; the server's default since 2026-12-20 is
 #                                      8-bit codes: long prompts read faster, 1.86x the tokens, writing about the same)
-#   start-nibbler.ps1 -PromptK8Min 0   prompts of this many tokens and more read on the 8-bit path (--prompt-k8-min;
+#   start-hyperpan.ps1 -PromptK8Min 0   prompts of this many tokens and more read on the 8-bit path (--prompt-k8-min;
 #                                      default 4096, 0: every prompt): short prompts read 10-20 % faster, writing
 #                                      about the same
-#   start-nibbler.ps1 -CopyWide 0      after a confirmed copy from the prompt, one request's round may verify up to
+#   start-hyperpan.ps1 -CopyWide 0      after a confirmed copy from the prompt, one request's round may verify up to
 #                                      this many rows (--copy-wide; 0 off, 64, 128; the server's default since
 #                                      2026-12-20 is 128): with 128 rewrites and edits 8-61 % faster, other writing
 #                                      unchanged; greedy output the same; 0 saves 0.6 GB of the GPU share
-#   start-nibbler.ps1 -SnapStride 0    long reads also keep a snapshot every this many tokens and where a prompt
+#   start-hyperpan.ps1 -SnapStride 0    long reads also keep a snapshot every this many tokens and where a prompt
 #                                      leaves the cached prefix (--snap-stride; 0 off; the server's default since
 #                                      2026-12-20 is 8192): a new question about the same long document resumes near
 #                                      its end instead of reading it again
-#   start-nibbler.ps1 -PromptSliceMs 600  while other requests write, a prompt read goes on for up to this many ms
+#   start-hyperpan.ps1 -PromptSliceMs 600  while other requests write, a prompt read goes on for up to this many ms
 #                                      between two of their rounds (--prompt-slice-ms; 0: one chunk part per round, the
 #                                      default): many agents with long prompts get their first tokens sooner
-#   start-nibbler.ps1 -AgentSliceMs 600  the same, but only while no writing request is watched (--agent-slice-ms; off
+#   start-hyperpan.ps1 -AgentSliceMs 600  the same, but only while no writing request is watched (--agent-slice-ms; off
 #                                      by default, 600 recommended for machines that serve coding agents): agents'
 #                                      reads get it, a chat's stream never waits
-#   start-nibbler.ps1 -HostCacheGib 8  keep conversations the GPU cache evicts in this many GiB of Windows RAM (pinned,
+#   start-hyperpan.ps1 -HostCacheGib 8  keep conversations the GPU cache evicts in this many GiB of Windows RAM (pinned,
 #                                      taken at start; --host-cache-gib; 0 off): a later turn copies them back instead
 #                                      of reading the prompt again, the same tokens
-#   start-nibbler.ps1 -NoQsaKey16      decode selects the attention's keys from the 32-bit index keys alone
+#   start-hyperpan.ps1 -NoQsaKey16      decode selects the attention's keys from the 32-bit index keys alone
 #                                      (--no-qsa-key16; the server's default since 2026-12-20 is a 16-bit copy, +660 B
 #                                      per token inside the KV pool: faster writing at long context, the same tokens)
-#   start-nibbler.ps1 -TablesGpu       experimental, for 64 GB machines: the lookup tables (embedding, n-gram table, codebooks;
+#   start-hyperpan.ps1 -TablesGpu       experimental, for 64 GB machines: the lookup tables (embedding, n-gram table, codebooks;
 #                                      20.3 GiB) in the GPU share instead of pinned Windows RAM (--tables-gpu), for
 #                                      when Windows lets the GPU map too little of its RAM; the share needs ~20 GiB more
-#   start-nibbler.ps1 -NgramSsd        for 64 GB machines: the 19 GiB n-gram table stays in the checkpoint files on the
+#   start-hyperpan.ps1 -NgramSsd        for 64 GB machines: the 19 GiB n-gram table stays in the checkpoint files on the
 #                                      SSD behind a page cache (--ngram-ssd; -NgramCacheMib N, default 1024): about 18 GB
 #                                      less Windows RAM, writing about 9 % and long reads about 15 % slower, the same tokens
-#   start-nibbler.ps1 -KvOnDemand      the conversation cache takes GPU memory as conversations need it instead of its
+#   start-hyperpan.ps1 -KvOnDemand      the conversation cache takes GPU memory as conversations need it instead of its
 #                                      whole size at start (--kv-on-demand; default off): ~16 GiB less at start with
 #                                      the automatic cache, the same tokens; installed: settings.json "kvOnDemand": true
-#   start-nibbler.ps1 -Snapshots 8     the snapshot pool's entries (--snapshots; resume points of the conversation
+#   start-hyperpan.ps1 -Snapshots 8     the snapshot pool's entries (--snapshots; resume points of the conversation
 #                                      cache, 74.4 MiB of pinned RAM each; 0 none); -1: auto (the default)
-#   start-nibbler.ps1 -Ultra           Ultra mode (--ultra): speed levers that change the written text a little (lossy
+#   start-hyperpan.ps1 -Ultra           Ultra mode (--ultra): speed levers that change the written text a little (lossy
 #                                      draft acceptance on greedy requests); default off;
 #                                      installed: settings.json "ultra": true
-#   start-nibbler.ps1 -Ultra -UltraAccept 3,0.1 -UltraAcceptSampled 0  Ultra mode's acceptance, top K and probability
+#   start-hyperpan.ps1 -Ultra -UltraAccept 3,0.1 -UltraAcceptSampled 0  Ultra mode's acceptance, top K and probability
 #                                      ratio A, for greedy and for sampled requests (--ultra-accept,
 #                                      --ultra-accept-sampled; 0 off; the server's 3,0.1); installed: settings.json
 #                                      "ultraAccept": "3,0.1", "ultraAcceptSampled": "0"
-#   start-nibbler.ps1 -CopyCorpusMib 64  earlier requests' new prompt text and replies as lookup drafts for later ones
+#   start-hyperpan.ps1 -CopyCorpusMib 64  earlier requests' new prompt text and replies as lookup drafts for later ones
 #                                      (--copy-corpus N MiB, 1..4096; exact; default 0, off: a timing side channel
 #                                      between the server's users); installed: settings.json "copyCorpusMib": 64
-#   start-nibbler.ps1 -KvDiskDir "$env:LOCALAPPDATA\Nibbler\kv-cache"  keep the cached conversations across a
+#   start-hyperpan.ps1 -KvDiskDir "$env:LOCALAPPDATA\Hyperpan\kv-cache"  keep the cached conversations across a
 #                                      restart (--kv-disk-dir; off by default: it stores what users wrote; the folder is
 #                                      made readable by you alone): the stop writes them, the first turn after a start
 #                                      reads its conversation back instead of the whole prompt; -KvDiskGib N the most
 #                                      the folder holds (--kv-disk-gib; the server's 8); installed: settings.json
 #                                      "kvDiskDir", "kvDiskGib"
-# Installed by installer\install.ps1 (bin\nibbler.exe next to this script): that nibbler.exe, the model files in
-# models\, the defaults from settings.json (the options above still win), the log in logs\nibbler-<port>.log.
-# settings.json keys, as the Nibbler app's settings page writes them: port, ctx, slots, listen, apiKey, kvGib, w4File,
+# Installed by installer\install.ps1 (bin\hyperpan.exe next to this script): that hyperpan.exe, the model files in
+# models\, the defaults from settings.json (the options above still win), the log in logs\hyperpan-<port>.log.
+# settings.json keys, as the Hyperpan app's settings page writes them: port, ctx, slots, listen, apiKey, kvGib, w4File,
 # w4 (false: --no-w4, no side file; absent or true: the side file is used),
 # modelDir (the folder that holds the checkpoint's files when they are not in models\qwen4-nvfp4: --model-dir),
 # promptK8 ("on"/"off"), alias, images (false: --no-vision), imageMaxPixels, imageCacheMib, imageFetch (false:
@@ -94,18 +94,18 @@
 # options the server no longer has are ignored: promptR16, promptHc2, promptGdnc, promptK4x2, promptA16, k8Tma, qfuse,
 # pickParts and sc5 (those forms are always on), lateSystemAsUser, buildInfo, hc2Level, sel8 and blockVerify.
 param(
-    [string]$Build = '',        # a folder under build\; empty: the newest build that has bin\nibbler.exe
+    [string]$Build = '',        # a folder under build\; empty: the newest build that has bin\hyperpan.exe
     [int]$Port     = 8085,
     [int]$Ctx      = 196608,    # 192K: fits a 32 GB GPU share with 8 slots (about 28 GB)
     [int]$Slots    = 8,         # requests at once
     [double]$KvGib = 0,         # conversation cache (KV pool) in GiB; 0: auto from the free GPU share (4..16)
     [string]$Listen = '127.0.0.1',   # 0.0.0.0 for the LAN (then also set an API key below)
     [string]$ApiKey = '',       # empty: no key
-    [ValidateSet('', 'on', 'off')][string]$PromptK8 = '',  # NIBBLER_PROMPT_K8 for this server; empty: the build's default
+    [ValidateSet('', 'on', 'off')][string]$PromptK8 = '',  # HYPERPAN_PROMPT_K8 for this server; empty: the build's default
     [string]$Models = '',       # a models root (qwen4-nvfp4, dflash2, w4) for a repository build, e.g. an installation's
-                                # %LOCALAPPDATA%\Nibbler\models; empty: the build's development folders (src/model/paths.h)
+                                # %LOCALAPPDATA%\Hyperpan\models; empty: the build's development folders (src/model/paths.h)
     [string]$W4File = '',       # the dense W4 side file (dense-nvfp4.safetensors) instead of the models root's (--w4-file);
-                                # installed: settings.json "w4File", as the Nibbler app passes it
+                                # installed: settings.json "w4File", as the Hyperpan app passes it
     [switch]$NoW4,              # dense_w4 off (--no-w4): the side file is not read; installed: settings.json "w4": false
     [string]$ModelDir = '',     # another checkpoint folder (--model-dir) instead of the models root's qwen4-nvfp4
     [int]$PromptChunk = 0,      # largest prompt chunk (--prompt-chunk): 16384 reads long prompts faster for ~1.2 GB more GPU memory;
@@ -154,16 +154,16 @@ param(
     [double]$KvDiskGib = 0,     # the most it holds in GiB (--kv-disk-gib); 0: settings.json "kvDiskGib", else the server's 8
     [switch]$Fake,              # tests only: the fake engine (no GPU, no weights; it still reads the tokenizer)
     [switch]$Minimized,         # the server window starts minimized
-    [switch]$PrintOnly          # tests only: print nibbler.exe's arguments, start nothing
+    [switch]$PrintOnly          # tests only: print hyperpan.exe's arguments, start nothing
 )
 
 $Repo = Split-Path -Parent $PSScriptRoot
 $WaitSec = 90                   # the model loads in about 10-15 s
-$Installed = Test-Path (Join-Path $PSScriptRoot 'bin\nibbler.exe')
+$Installed = Test-Path (Join-Path $PSScriptRoot 'bin\hyperpan.exe')
 function Q([string]$Text) { "'" + $Text.Replace("'", "''") + "'" }   # a PowerShell string literal for the window's command
 
-# ---- Which nibbler.exe ------------------------------------------------------
-$more = ''   # settings.json's other options for nibbler.exe (installed only)
+# ---- Which hyperpan.exe ------------------------------------------------------
+$more = ''   # settings.json's other options for hyperpan.exe (installed only)
 if ($Installed) {
     # settings.json holds this installation's defaults; options given on the command line win
     $settingsFile = Join-Path $PSScriptRoot 'settings.json'
@@ -180,7 +180,7 @@ if ($Installed) {
         if (-not $PSBoundParameters.ContainsKey('NoW4') -and $s.w4 -eq $false) { $NoW4 = $true }
         if (-not $PSBoundParameters.ContainsKey('ModelDir') -and $s.modelDir) { $ModelDir = [string]$s.modelDir }
         if (-not $PSBoundParameters.ContainsKey('PromptK8') -and $s.promptK8 -in 'on', 'off') { $PromptK8 = [string]$s.promptK8 }
-        # The rest of nibbler.exe's options, under the names the Nibbler app's settings page writes; a key that is
+        # The rest of hyperpan.exe's options, under the names the Hyperpan app's settings page writes; a key that is
         # absent leaves the server's default (0 is a value: thinkingLoop 0 and answerRoom 0 turn those off)
         if ($s.alias) { $more += ' --alias ' + (Q ([string]$s.alias)) }
         if ($s.images -eq $false) { $more += ' --no-vision' }
@@ -219,27 +219,27 @@ if ($Installed) {
         if (-not $PSBoundParameters.ContainsKey('KvDiskGib') -and "$($s.kvDiskGib)".Trim() -ne '') { $KvDiskGib = [double]$s.kvDiskGib }
     }
     if ($Build) { Write-Host "-Build is for the repository; this is an installation ($PSScriptRoot)." -ForegroundColor Red; exit 1 }
-    $exe = Join-Path $PSScriptRoot 'bin\nibbler.exe'
+    $exe = Join-Path $PSScriptRoot 'bin\hyperpan.exe'
     $models = Join-Path $PSScriptRoot 'models'
     $logDir = Join-Path $PSScriptRoot 'logs'
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-    $log = Join-Path $logDir "nibbler-$Port.log"
+    $log = Join-Path $logDir "hyperpan-$Port.log"
     $buildName = 'installed'
     $pkg = Join-Path $PSScriptRoot 'package.json'
     if (Test-Path $pkg) { try { $buildName = 'version ' + (Get-Content -Raw $pkg | ConvertFrom-Json).version } catch { } }
 } elseif ($Build) {
-    $exe = Join-Path $Repo "build\$Build\bin\nibbler.exe"
-    if (-not (Test-Path $exe)) { Write-Host "No nibbler.exe in build\$Build\bin." -ForegroundColor Red; exit 1 }
+    $exe = Join-Path $Repo "build\$Build\bin\hyperpan.exe"
+    if (-not (Test-Path $exe)) { Write-Host "No hyperpan.exe in build\$Build\bin." -ForegroundColor Red; exit 1 }
 } else {
     $found = Get-ChildItem (Join-Path $Repo 'build') -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { Get-Item (Join-Path $_.FullName 'bin\nibbler.exe') -ErrorAction SilentlyContinue } |
+        ForEach-Object { Get-Item (Join-Path $_.FullName 'bin\hyperpan.exe') -ErrorAction SilentlyContinue } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $found) { Write-Host "No build with bin\nibbler.exe under $Repo\build." -ForegroundColor Red; exit 1 }
+    if (-not $found) { Write-Host "No build with bin\hyperpan.exe under $Repo\build." -ForegroundColor Red; exit 1 }
     $exe = $found.FullName
 }
 if (-not $Installed) {
     $buildDir = Split-Path -Parent (Split-Path -Parent $exe)
-    $log = Join-Path $buildDir "nibbler-$Port.log"
+    $log = Join-Path $buildDir "hyperpan-$Port.log"
     $buildName = 'build ' + (Split-Path -Leaf $buildDir)
 }
 
@@ -248,7 +248,7 @@ if (-not $Installed) {
 if ($ModelDir -and -not (Test-Path -LiteralPath $ModelDir -PathType Container)) {
     Write-Host "The model folder $ModelDir was not found." -ForegroundColor Red
     if ($Installed) {
-        Write-Host "Connect its drive, or choose the model's folder again: the Nibbler app's setup, or the installer with" -ForegroundColor Yellow
+        Write-Host "Connect its drive, or choose the model's folder again: the Hyperpan app's setup, or the installer with" -ForegroundColor Yellow
         Write-Host "-ModelDir <folder> (-NoModelDir puts the model back into $(Join-Path $PSScriptRoot 'models'))." -ForegroundColor Yellow
     }
     exit 1
@@ -258,15 +258,15 @@ if ($ModelDir -and -not (Test-Path -LiteralPath $ModelDir -PathType Container)) 
 $owner = if ($PrintOnly) { $null } else { Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1 }
 if ($owner) {
     $p = Get-Process -Id $owner.OwningProcess -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'nibbler') {
-        Write-Host "Nibbler is already running on port $Port (PID $($p.Id), $($p.Path))." -ForegroundColor Yellow
+    if ($p -and $p.ProcessName -eq 'hyperpan') {
+        Write-Host "Hyperpan is already running on port $Port (PID $($p.Id), $($p.Path))." -ForegroundColor Yellow
         exit 0
     }
     Write-Host "Port $Port is in use by $($p.ProcessName) (PID $($owner.OwningProcess))." -ForegroundColor Red
     exit 1
 }
-# Other LLM servers hold GPU memory that Nibbler needs: say so, the log shows if it failed.
-$others = if ($PrintOnly) { @() } else { @(Get-Process llama-server, basalt, nibbler -ErrorAction SilentlyContinue) }
+# Other LLM servers hold GPU memory that Hyperpan needs: say so, the log shows if it failed.
+$others = if ($PrintOnly) { @() } else { @(Get-Process llama-server, basalt, hyperpan -ErrorAction SilentlyContinue) }
 foreach ($o in $others) { Write-Host "Note: $($o.ProcessName) (PID $($o.Id)) is running and uses GPU memory." -ForegroundColor Yellow }
 
 # ---- Start it in its own window -----------------------------------------------
@@ -294,7 +294,7 @@ if ($Ultra -and -not $NoUltra) {
     if ($UltraAccept) { $serverArgs += ' --ultra-accept ' + $UltraAccept }
     if ($UltraAcceptSampled) { $serverArgs += ' --ultra-accept-sampled ' + $UltraAcceptSampled }
 }
-# off is the server's default: 0 passes nothing, as the Nibbler app does
+# off is the server's default: 0 passes nothing, as the Hyperpan app does
 if ($CopyCorpusMib -gt 0) { $serverArgs += ' --copy-corpus ' + $CopyCorpusMib }
 # off unless a folder is given (it stores what users wrote)
 if ($KvDiskDir -and -not $Fake) {
@@ -316,18 +316,18 @@ elseif ($Models) { $serverArgs += ' --models ' + (Q $Models) }
 if ($ModelDir -and -not $Fake) { $serverArgs += ' --model-dir ' + (Q $ModelDir) }
 # Without the side file on purpose: no --w4-file (--no-w4 would win anyway), and no note about a missing one
 if ($NoW4 -and -not $Fake) { $serverArgs += ' --no-w4' }
-# A missing side file is not fatal, as in the Nibbler app: the server then reads the models root's own W4 file
+# A missing side file is not fatal, as in the Hyperpan app: the server then reads the models root's own W4 file
 if ($W4File -and -not $Fake -and -not $NoW4) {
     if (Test-Path -LiteralPath $W4File -PathType Leaf) { $serverArgs += ' --w4-file ' + (Q $W4File) }
     else { Write-Host "Note: the W4 file $W4File does not exist; the server uses the one in its models folder." -ForegroundColor Yellow }
 }
 $serverArgs += $more
-if ($PrintOnly) { Write-Output "nibbler.exe $serverArgs"; exit 0 }
-$title = "Nibbler server :$Port"
+if ($PrintOnly) { Write-Output "hyperpan.exe $serverArgs"; exit 0 }
+$title = "Hyperpan server :$Port"
 # The window's command: its title, the server with its output also in the log
-# -PromptK8 sets NIBBLER_PROMPT_K8 in the server's window only; empty leaves whatever this shell has
-$envSet = switch ($PromptK8) { 'on' { "`$env:NIBBLER_PROMPT_K8 = '1'; " } 'off' { "`$env:NIBBLER_PROMPT_K8 = '0'; " } default { '' } }
-# On top of the window, like a login banner: the word NIBBLER and the tagline (banner.ps1, as the README's), then one
+# -PromptK8 sets HYPERPAN_PROMPT_K8 in the server's window only; empty leaves whatever this shell has
+$envSet = switch ($PromptK8) { 'on' { "`$env:HYPERPAN_PROMPT_K8 = '1'; " } 'off' { "`$env:HYPERPAN_PROMPT_K8 = '0'; " } default { '' } }
+# On top of the window, like a login banner: the word HYPERPAN and the tagline (banner.ps1, as the README's), then one
 # line about this server. Only on the screen, not in the log; a banner that fails does not stop the server.
 $ctxText = if ($Ctx % 1024 -eq 0) { "$($Ctx / 1024)K" } else { "$Ctx" }
 $info = "port $Port  |  $ctxText context  |  $Slots slots  |  $buildName  |  $env:COMPUTERNAME"
@@ -373,7 +373,7 @@ while (((Get-Date) - $t0).TotalSeconds -lt $WaitSec) {
     try {
         $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://${pollHost}:$Port/health"
         if ($r.StatusCode -eq 200) {
-            Write-Host ("Nibbler is ready on port {0} after {1:N0} s." -f $Port, ((Get-Date) - $t0).TotalSeconds) -ForegroundColor Green
+            Write-Host ("Hyperpan is ready on port {0} after {1:N0} s." -f $Port, ((Get-Date) - $t0).TotalSeconds) -ForegroundColor Green
             if ($NoW4 -and -not $Fake) { Write-Host 'Without the dense W4 side file: writing is about 13-20 % slower and long prompts read more slowly. settings.json "w4": true (or install.ps1 -W4) turns it on.' -ForegroundColor Yellow }
             Write-Host "Dashboard: http://${pollHost}:$Port/"
             if ($Listen -in '0.0.0.0', '::') {
@@ -389,12 +389,12 @@ while (((Get-Date) - $t0).TotalSeconds -lt $WaitSec) {
     } catch { }
     # the window stays open (-NoExit) when the server ends, so look for the server itself (after 15 s: a new
     # pwsh window can take several seconds to start the server when the machine is busy)
-    if (((Get-Date) - $t0).TotalSeconds -gt 15 -and -not (Get-Process nibbler -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
-        Write-Host "Nibbler ended while starting. The last lines of its log:" -ForegroundColor Red
+    if (((Get-Date) - $t0).TotalSeconds -gt 15 -and -not (Get-Process hyperpan -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
+        Write-Host "Hyperpan ended while starting. The last lines of its log:" -ForegroundColor Red
         Get-Content $log -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
         exit 1
     }
     if ($proc.HasExited) { Write-Host "The server window closed." -ForegroundColor Red; exit 1 }
 }
-Write-Host "Nibbler did not answer within $WaitSec s; see its window and $log." -ForegroundColor Red
+Write-Host "Hyperpan did not answer within $WaitSec s; see its window and $log." -ForegroundColor Red
 exit 1

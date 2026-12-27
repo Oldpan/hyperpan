@@ -13,7 +13,7 @@ GPU's error, not of the GPU itself.
                                     writes tests/vision/data/golden.safetensors; --debug adds the residual stream
                                     <case>.h0 / .h1 / .h27 (19 MB, keep it out of the repo)
     python -I tools/vision/vision_ref.py spread [--model-dir DIR]         exact against --emulate, per case
-The checkpoint: --model-dir, default D:/Nibbler/RadixArk-Qwen4-35B-A3B-NVFP4.
+The checkpoint: --model-dir, default D:/Hyperpan/RadixArk-Qwen4-35B-A3B-NVFP4.
 Input pixels: synthetic, deterministic (integer hash + smooth waves), so the golden file holds them as U8 and the
 test turns them into float32 rows the same way: x = (float32(p) - 127.5f) / 127.5f (the processor's mean and std
 0.5, fused as torchvision does; spec 17 section 4.3).
@@ -32,7 +32,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "tests" / "vision" / "data" / "golden.safetensors"
-MODEL_DIR = Path("D:/Nibbler/RadixArk-Qwen4-35B-A3B-NVFP4")
+MODEL_DIR = Path("D:/Hyperpan/RadixArk-Qwen4-35B-A3B-NVFP4")
 
 
 def _forward_ref():

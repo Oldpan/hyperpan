@@ -6,7 +6,7 @@
 // holds to its schema (schema_check.h), or for tool calls is read back by chat::Parser with arguments valid by the
 // strict tools' schemas. Then what each grammar costs: writing, compiling, the Program's bytes, fill times (README.md's
 // targets: compile < 100 ms, fill median < 50 us, p99 < 0.5 ms; misses are reported, not failed).
-// Usage: grammar_cross_tests [model folder] [--paths N] [--seconds S] [--only NAME] (default: NIBBLER_MODEL_DIR).
+// Usage: grammar_cross_tests [model folder] [--paths N] [--seconds S] [--only NAME] (default: HYPERPAN_MODEL_DIR).
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -489,7 +489,7 @@ int main(int argc, char** argv) {
     Env env;
     std::string err;
     if (!env.tok.load(model, &err)) {
-        std::printf("FAIL load the tokenizer from %s: %s\n(give the model folder as the argument or set NIBBLER_MODEL_DIR)\n",
+        std::printf("FAIL load the tokenizer from %s: %s\n(give the model folder as the argument or set HYPERPAN_MODEL_DIR)\n",
                     model.c_str(), err.c_str());
         return 1;
     }

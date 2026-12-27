@@ -228,7 +228,7 @@ void test_advice() {
 }
 
 // The smallest start of a 64 GB user's machine (server 0.4.4, 2026-12-19): --ctx 32768 --slots 1 --kv8 --kv-gib 0.45
-// --no-vision, NIBBLER_SNAPSHOTS=0, as --plan measured it on this laptop: weights 23,289,275,392 B in the block, the
+// --no-vision, HYPERPAN_SNAPSHOTS=0, as --plan measured it on this laptop: weights 23,289,275,392 B in the block, the
 // block 23.97 GiB with the pool, the tables 21,751,857,152 B (20.26 GiB) and buffers 167,903,232 B pinned. With
 // tables_gpu (CoreOptions::tables_gpu) the tables move from pinned_tables into device_fixed.
 PoolAsk small_start(bool tables_gpu) {
@@ -454,7 +454,7 @@ void test_memory_failure() {
     expect(!memory_failure("tensor x not loaded"), "anything else");
 }
 
-// --plan while a server runs on the same port (the Nibbler app's memory preview): the server's memory is given back
+// --plan while a server runs on the same port (the Hyperpan app's memory preview): the server's memory is given back
 // (without_server) and the plan is the one of the idle machine. The server as this machine's defaults load it
 // (docs/memory.md): 41.9 GiB in the share with the 16 GiB pool and the vision tower, 25.1 GiB of pinned Windows RAM.
 void test_running_server() {

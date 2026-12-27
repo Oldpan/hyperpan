@@ -44,7 +44,7 @@ cudaError_t enqueue_read(const void* p, size_t bytes, int sms, cudaStream_t stre
 
 }  // namespace fp4::gpu
 
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
 namespace fp4::gpu::probe {
 namespace {
 // Bound probes (src/gpu/probe.h, probe builds only): what a kernel node runs while it is "skipped": it lets its

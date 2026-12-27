@@ -1,7 +1,7 @@
 # readahead_real.py - lever 54 (src/engine README "Read ahead") on the REAL engine: after a reply with thinking the
 # engine reads it again while it idles, in the form a client that drops reasoning_content sends it back, so that
 # client's next turn reads only its own new turn. Two server runs with the same requests (temperature 0, logprobs),
-# NIBBLER_READ_AHEAD=0 and the default (on):
+# HYPERPAN_READ_AHEAD=0 and the default (on):
 #   1. contexts of ~1.5K and ~6K tokens: a prose answer, then the next turn without the reasoning. On: the next turn
 #      resumes after the reply (its uncached rest is the new user turn), /metrics ahead_hits counts it. Under 4,096
 #      tokens the whole prompt reads on the windows' bits either way, so the next turn must equal a cold read of the
@@ -13,10 +13,10 @@
 #      </tool_call>) are not read ahead: the tool's result comes back too soon.
 #   5. every request of the run with read ahead on equals the run with it off (replies and logprobs): the read ahead
 #      only moves where a read is cut, which changes no bit of the 4-bit reads.
-# It starts nibbler (port 8102, never 8085; it refuses a port that already answers), waits for /health, runs, and stops
+# It starts hyperpan (port 8102, never 8085; it refuses a port that already answers), waits for /health, runs, and stops
 # only that process; the server's stderr goes to readahead_real_<mode>.txt in the temp folder. GPU: through
 # tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
-#   pwsh -File tools\gpu.ps1 -TimeoutSec 300 python.exe -Is tests\server\readahead_real.py build\<name>\bin\nibbler.exe [model dir]
+#   pwsh -File tools\gpu.ps1 -TimeoutSec 300 python.exe -Is tests\server\readahead_real.py build\<name>\bin\hyperpan.exe [model dir]
 import json
 import os
 import socket
@@ -77,7 +77,7 @@ def start(mode, model_dir):
         raise SystemExit(f"port {PORT} already answers: stop that server first (this script stops only its own)")
     except OSError:
         pass
-    env = dict(os.environ, NIBBLER_READ_AHEAD="1" if mode == "on" else "0")
+    env = dict(os.environ, HYPERPAN_READ_AHEAD="1" if mode == "on" else "0")
     cmd = [EXE, "--host", "127.0.0.1", "--port", str(PORT), "--ctx", "16384", "--slots", "2", "--no-vision", "--ngram-ssd"]
     if model_dir:
         cmd += ["--model-dir", model_dir]
@@ -87,7 +87,7 @@ def start(mode, model_dir):
     t0 = time.perf_counter()
     while True:
         if server.poll() is not None:
-            raise SystemExit(f"nibbler exited (its log: {log_path})")
+            raise SystemExit(f"hyperpan exited (its log: {log_path})")
         try:
             if http("GET", "/health", timeout=1)[0] == 200:
                 break
@@ -95,9 +95,9 @@ def start(mode, model_dir):
             pass
         if time.perf_counter() - t0 > 180:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 180 s")
+            raise SystemExit("hyperpan did not answer /health in 180 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s (read ahead {mode})", flush=True)
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s (read ahead {mode})", flush=True)
     return server
 
 
@@ -121,7 +121,7 @@ def metrics():
 
 
 def chat(messages, salt, max_tokens, extra=None):
-    body = {"model": "nibbler", "messages": messages, "max_tokens": max_tokens, "temperature": 0,
+    body = {"model": "hyperpan", "messages": messages, "max_tokens": max_tokens, "temperature": 0,
             "reasoning_effort": "low", "cache_salt": salt, "logprobs": True, "top_logprobs": 3}
     body.update(extra or {})
     body = {k: v for k, v in body.items() if v is not None}   # extra may take a field out
@@ -251,7 +251,7 @@ def run(mode, model_dir):
 def main():
     global EXE
     if len(sys.argv) < 2:
-        print("usage: readahead_real.py nibbler.exe [model dir]")
+        print("usage: readahead_real.py hyperpan.exe [model dir]")
         return 2
     EXE = os.path.abspath(sys.argv[1])
     model_dir = sys.argv[2] if len(sys.argv) > 2 else ""

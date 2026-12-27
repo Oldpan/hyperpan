@@ -797,7 +797,7 @@ int main(int argc, char** argv) {
         const auto t = Clock::now();
         auto core = engine::Core::open(o, &err);
         if (!core) return std::printf("ERROR: %s\n", err.c_str()), 1;
-        std::printf("engine ready in %.1f s (%s, approximate head unless NIBBLER_HEAD_APPROX=0, wide rounds %d%s)\n", secs(t),
+        std::printf("engine ready in %.1f s (%s, approximate head unless HYPERPAN_HEAD_APPROX=0, wide rounds %d%s)\n", secs(t),
                     engine::stage_name(core->stage2()).c_str(), core->wide_rows(),
                     g_ultra ? ", Ultra's lossy acceptance and block verification" : "");
         if (g_ultra && std::find(groups.begin(), groups.end(), "batch") != groups.end())

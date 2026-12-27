@@ -95,7 +95,7 @@ void test_routes(const text::Tokenizer& tok, const std::string& repo) {
     expect(rig.get("/api/health").status == 200, "/api/health");
     expect(!h.root().find("memory") && !gpu::held_from_health(r.body), "health: no memory count without held_memory");
     {
-        // A nibbler with the engine reports what it holds (gpu::held); --plan beside it on Linux reads it back
+        // A hyperpan with the engine reports what it holds (gpu::held); --plan beside it on Linux reads it back
         // (gpu::held_from_health in server_on_port) and counts it as free.
         ServerConfig mc = cfg;
         mc.held_memory = [] { return gpu::Held{45'000'000'000ull, 25'100'000'123ull}; };
@@ -115,7 +115,7 @@ void test_routes(const text::Tokenizer& tok, const std::string& repo) {
     expect(r.status == 200 && p["build_info"].as_string().starts_with("basalt") && p["total_slots"].as_int64() == 8 &&
                p["model_alias"].as_string() == cfg.model_id && !p.root().find("role") &&
                p["default_generation_settings"]["n_ctx"].as_int64() == 524288 &&
-               p["nibbler"]["dense_w4"].is_bool() && p["nibbler"]["dense_w4"].as_bool(),
+               p["hyperpan"]["dense_w4"].is_bool() && p["hyperpan"]["dense_w4"].as_bool(),
            "props: %s", r.body.substr(0, 300).c_str());
 
     r = rig.get("/slots");
@@ -229,7 +229,7 @@ void test_routes(const text::Tokenizer& tok, const std::string& repo) {
         expect(r.status == 200 && join(keys(st.root())) == "engine,model,checkpoint,concurrency,activity,context,dialects" &&
                    join(keys(c)) == "running,queued,serving" && join(keys(a)) == "requests,in_flight" &&
                    join(keys(st["context"])) == "native,max_positions" &&
-                   st["engine"].as_string() == std::string("nibbler ") + kVersion && st["model"].as_string() == cfg.model_id &&
+                   st["engine"].as_string() == std::string("hyperpan ") + kVersion && st["model"].as_string() == cfg.model_id &&
                    st["checkpoint"].as_string() == "x" &&
                    c["running"].as_int64() == 0 && c["queued"].as_int64() == 0 && c["serving"].as_int64() == 8 &&
                    finished == 4 && a["requests"].as_int64() == finished && a["in_flight"].as_int64() == 0 &&
@@ -639,7 +639,7 @@ void test_stream(const text::Tokenizer& tok, const std::string& repo) {
 
     // The call guard (lever 46): the model writes <tool_call> and then the name without "\n<function=" (as Qwen4 does
     // on some prompts); the server cuts there, writes "\n<function" and the model (scripted) goes on in a second pass.
-    // NIBBLER_CALL_GUARD=0: the reply stays the unreadable text.
+    // HYPERPAN_CALL_GUARD=0: the reply stays the unreadable text.
     {
         const std::string body = chat_body("read it again", tools + ", \"reasoning_effort\": \"off\"");
         J req(body);
@@ -662,9 +662,9 @@ void test_stream(const text::Tokenizer& tok, const std::string& repo) {
                    gm["tool_calls"][0]["function"]["arguments"].as_string() == "{\"path\": \"src/main.cpp\"}",
                "call guard: %s", r.body.substr(0, 400).c_str());
 #ifdef _WIN32
-        _putenv_s("NIBBLER_CALL_GUARD", "0");
+        _putenv_s("HYPERPAN_CALL_GUARD", "0");
 #else
-        setenv("NIBBLER_CALL_GUARD", "0", 1);
+        setenv("HYPERPAN_CALL_GUARD", "0", 1);
 #endif
         r = rig.post("/v1/chat/completions", body);
         J ob(r.body);
@@ -672,9 +672,9 @@ void test_stream(const text::Tokenizer& tok, const std::string& repo) {
                    ob["choices"][0]["message"]["content"].as_string().starts_with("<tool_call>read_file>"),
                "call guard off: %s", r.body.substr(0, 400).c_str());
 #ifdef _WIN32
-        _putenv_s("NIBBLER_CALL_GUARD", "");
+        _putenv_s("HYPERPAN_CALL_GUARD", "");
 #else
-        unsetenv("NIBBLER_CALL_GUARD");
+        unsetenv("HYPERPAN_CALL_GUARD");
 #endif
     }
 

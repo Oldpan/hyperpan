@@ -1,10 +1,10 @@
-# Nibbler on Linux (NVIDIA DGX Spark)
+# Hyperpan on Linux (NVIDIA DGX Spark)
 
 The Linux version is the same server for the NVIDIA DGX Spark: the GB10 chip has the GPU and the cores of the N1X
-laptops Nibbler was written for, and DGX OS (Ubuntu 24.04, aarch64) in place of Windows. The kernels, the model code,
+laptops Hyperpan was written for, and DGX OS (Ubuntu 24.04, aarch64) in place of Windows. The kernels, the model code,
 the APIs and the settings are the same; only the calls into the system differ.
 
-**Status.** There is no DGX Spark where Nibbler is developed. The Linux version is built and tested in WSL 2 on the
+**Status.** There is no DGX Spark where Hyperpan is developed. The Linux version is built and tested in WSL 2 on the
 Windows laptop, whose GPU CUDA sees from Linux. One DGX Spark has run it so far, in a user's report
 ([issue #6](https://github.com/HelgeMagnusKeck/Nibbler/issues/6)): server 0.4.5 with the installer's defaults started,
 passed every check of `spark-check.py` and wrote C++ at 176 tok/s, one run (see
@@ -12,7 +12,7 @@ passed every check of `spark-check.py` and wrote C++ at 176 tok/s, one run (see
 the stock driver 580.142: every check passed, C++ at 196 tok/s, reads of 32K tokens at 6,364 tok/s, 8 coding agents to
 240K tokens with only `promptSliceMs` 600 set as fast as with a hand-sized cache (same issue). The other numbers in the README are the laptop's,
 under Windows. If you have a DGX Spark:
-[Testing Nibbler on a DGX Spark](linux-spark-tests.md) takes you through a first run and says what to send back.
+[Testing Hyperpan on a DGX Spark](linux-spark-tests.md) takes you through a first run and says what to send back.
 
 Text and pictures work as on Windows (the same answers, bit for bit, in WSL); video does with FFmpeg (see
 [Video](#video)).
@@ -28,7 +28,7 @@ Text and pictures work as on Windows (the same answers, bit for bit, in WSL); vi
   shows the driver and its CUDA version. 0.4.5 was built with CUDA 13.5 and needed driver R620 (see
   [The first run on a DGX Spark](#the-first-run-on-a-dgx-spark)).
 - **128 GB of memory.** Linux and the GPU take their memory from the same 128 GB, so there is no GPU memory share to
-  set, as there is on Windows. The memory must be free when the server starts: `start-nibbler.sh --plan` prints
+  set, as there is on Windows. The memory must be free when the server starts: `start-hyperpan.sh --plan` prints
   what a start would take and whether it fits now.
 - **50 GB of free disk space**, and the internet for the 45 GB model download.
 - **bash, curl, sha256sum, python3** (standard library only), **ss** and **systemd**: all part of DGX OS. Nothing is
@@ -39,29 +39,29 @@ Text and pictures work as on Windows (the same answers, bit for bit, in WSL); vi
 
 ## Install
 
-Download `Nibbler-<version>-linux-arm64.tar.gz` from the
-[releases](https://github.com/HelgeMagnusKeck/Nibbler/releases), then:
+Download `Hyperpan-<version>-linux-arm64.tar.gz` from the
+[releases](https://github.com/Oldpan/hyperpan/releases), then:
 
 ```bash
-tar -xzf Nibbler-<version>-linux-arm64.tar.gz
-cd Nibbler-<version>-linux-arm64
+tar -xzf Hyperpan-<version>-linux-arm64.tar.gz
+cd Hyperpan-<version>-linux-arm64
 ./install.sh
 ```
 
-`install.sh` installs for the current user, into `~/.local/share/nibbler` (or `$XDG_DATA_HOME/nibbler`):
+`install.sh` installs for the current user, into `~/.local/share/hyperpan` (or `$XDG_DATA_HOME/hyperpan`):
 
 - It checks the machine first and says how to fix what is missing: aarch64, the GPU and its driver (`nvidia-smi`),
   the C library the program was built for, its shared libraries, the memory, the disk space. Nothing is written
   before the checks pass (`--force` goes on anyway). Memory that is taken by other programs right now is a warning,
   not a stop.
-- It copies the program: `bin/nibbler`, `start-nibbler.sh`, `stop-nibbler.sh`, `uninstall.sh`, `models.json`, the
+- It copies the program: `bin/hyperpan`, `start-hyperpan.sh`, `stop-hyperpan.sh`, `uninstall.sh`, `models.json`, the
   licenses, and writes `settings.json`.
-- It downloads the model files of `models.json` from Hugging Face with `curl`, at the exact versions Nibbler was
+- It downloads the model files of `models.json` from Hugging Face with `curl`, at the exact versions Hyperpan was
   tested with, into `models/`, and checks every file's size and SHA-256. A download that stops goes on where it
   stopped when the installer runs again. The files and the two checkpoints offered are the ones the Windows
   installer takes ([README, The model files](../README.md#the-model-files)).
-- It writes a systemd user service, `~/.config/systemd/user/nibbler.service`, and asks whether to enable it.
-- At the end the installed program says what a start with the settings takes (`nibbler --plan`).
+- It writes a systemd user service, `~/.config/systemd/user/hyperpan.service`, and asks whether to enable it.
+- At the end the installed program says what a start with the settings takes (`hyperpan --plan`).
 
 Running it again repairs or updates the installation; model files that are already right are kept, and not hashed
 again (`--verify` hashes them again).
@@ -79,21 +79,21 @@ again (`--verify` hashes them again).
 | `--verify` | hash every model file again |
 | `--force` | install even when a check fails |
 
-`NIBBLER_HF_BASE` names another host than `https://huggingface.co` for the downloads (the tests use it).
+`HYPERPAN_HF_BASE` names another host than `https://huggingface.co` for the downloads (the tests use it).
 
 ## Use
 
 ```bash
-~/.local/share/nibbler/start-nibbler.sh             # in this terminal; Ctrl+C stops it
-~/.local/share/nibbler/start-nibbler.sh --service   # in the background, as the systemd user service
-~/.local/share/nibbler/stop-nibbler.sh              # stops either; --force also when requests are running
-~/.local/share/nibbler/start-nibbler.sh --plan      # what a start would take; starts nothing
+~/.local/share/hyperpan/start-hyperpan.sh             # in this terminal; Ctrl+C stops it
+~/.local/share/hyperpan/start-hyperpan.sh --service   # in the background, as the systemd user service
+~/.local/share/hyperpan/stop-hyperpan.sh              # stops either; --force also when requests are running
+~/.local/share/hyperpan/start-hyperpan.sh --plan      # what a start would take; starts nothing
 ```
 
 The server listens on `http://127.0.0.1:8085`: the APIs, the model id and the dashboard are those of the
 [README](../README.md#api-compatibility).
 
-**Reaching it from other machines.** With `listen` set to `0.0.0.0` (or `::`), `start-nibbler.sh` (in a terminal at
+**Reaching it from other machines.** With `listen` set to `0.0.0.0` (or `::`), `start-hyperpan.sh` (in a terminal at
 the start, with `--service` once the server answers) and the installer's last lines print, besides
 `Dashboard: http://127.0.0.1:8085/`, the address other machines use: `From other machines: http://<address>:8085/`,
 the first IPv4 address of `hostname -I`. It is an address, not the host name: without an API key the server answers
@@ -104,15 +104,15 @@ address, and the dashboard line names it.
 
 **Settings** are in `settings.json` in the install folder, with the same keys as on Windows: `port`, `ctx`, `slots`,
 `listen` (`0.0.0.0` for the local network, then also set `apiKey`), `apiKey`, and the optional ones the comment at
-the top of `start-nibbler.sh` lists. `start-nibbler.sh` turns them into the server's options exactly as
-`start-nibbler.ps1` does; `start-nibbler.sh --print-only` shows the command line. Options for `nibbler` itself can
-follow `--`: `start-nibbler.sh -- --kv8`. Settings apply at the next start. Keys of options the server no longer
+the top of `start-hyperpan.sh` lists. `start-hyperpan.sh` turns them into the server's options exactly as
+`start-hyperpan.ps1` does; `start-hyperpan.sh --print-only` shows the command line. Options for `hyperpan` itself can
+follow `--`: `start-hyperpan.sh -- --kv8`. Settings apply at the next start. Keys of options the server no longer
 has (`lateSystemAsUser`, `buildInfo`, `promptR16`, `promptHc2`, `promptGdnc`, `promptK4x2`, `promptA16`, `hc2Level`,
 `sel8`, `blockVerify`, `k8Tma`, `qfuse`, `pickParts`, `sc5`) are ignored.
 
 **Ultra mode and the copy corpus** (2026-12-22): three more keys, as on Windows, all off by default (block
 verification, once the key `blockVerify`, is always on since the same day; so are the expert scale codes, whose key
-`sc5` went on 2026-12-23). Options after `--` win over them for one start: `start-nibbler.sh -- --no-ultra`.
+`sc5` went on 2026-12-23). Options after `--` win over them for one start: `start-hyperpan.sh -- --no-ultra`.
 
 | Key | Option | What it does |
 | --- | --- | --- |
@@ -124,12 +124,12 @@ The other changes of that day (prompt reads shortest first, copies across line-n
 round-cost table, two faster kernels) need no setting. All of it was built and tested in WSL; none of it has run on a
 DGX Spark yet.
 
-**The service.** `start-nibbler.sh --service` runs `systemctl --user start nibbler.service` and waits until the
-server answers. The service starts `start-nibbler.sh`, which reads `settings.json` and replaces itself with
-`bin/nibbler`. Its output is in the journal: `journalctl --user -u nibbler.service -f`. After a crash systemd starts
+**The service.** `start-hyperpan.sh --service` runs `systemctl --user start hyperpan.service` and waits until the
+server answers. The service starts `start-hyperpan.sh`, which reads `settings.json` and replaces itself with
+`bin/hyperpan`. Its output is in the journal: `journalctl --user -u hyperpan.service -f`. After a crash systemd starts
 it again; after an error at start (a missing model file, too little memory, the port in use) it does not. The
 installer writes the file again each time it runs, so changes of your own belong in a drop-in
-(`systemctl --user edit nibbler.service`): environment variables such as `NIBBLER_PROMPT_K8`, a proxy, or a `PATH`
+(`systemctl --user edit hyperpan.service`): environment variables such as `HYPERPAN_PROMPT_K8`, a proxy, or a `PATH`
 with FFmpeg.
 
 **Start by itself.** Enabled (`install.sh --autostart`, or "yes" when the installer asks), the service starts with
@@ -138,17 +138,17 @@ machine nobody logs in to, lingering makes systemd start your services when the 
 running after you log out: `sudo loginctl enable-linger $USER`. The installer says so and does not change that
 setting.
 
-**Stopping.** `nibbler` stops cleanly on SIGINT (Ctrl+C), SIGTERM (`stop-nibbler.sh`, `systemctl --user stop`) and
-SIGHUP (the terminal went away): it ends the running requests and exits with 0. `stop-nibbler.sh` leaves a server
+**Stopping.** `hyperpan` stops cleanly on SIGINT (Ctrl+C), SIGTERM (`stop-hyperpan.sh`, `systemctl --user stop`) and
+SIGHUP (the terminal went away): it ends the running requests and exits with 0. `stop-hyperpan.sh` leaves a server
 that is working on requests unless `--force` is given, sends SIGTERM, and kills the process if it has not ended after
 15 s. Then it waits until the memory the server held is free again, 60 s at most (`--mem-wait <seconds>`, `0`: not at
 all), and says how long that took: in another engine's two-Spark setup (with Docker) the memory took 30-60 s to come
-back after a server ended, and a start before that would plan with less. It waits for what `nibbler --plan` counts
+back after a server ended, and a start before that would plan with less. It waits for what `hyperpan --plan` counts
 for a running server: the device block and the pinned memory the server names in `/health`, and the rest of its own
 RAM; 9 parts in 10 of it back count as free, since other programs move the figure too. Exit code 1 is an error at
 start, 2 a wrong option.
 
-**Uninstall.** `~/.local/share/nibbler/uninstall.sh` stops the server, removes the service and the program, and asks
+**Uninstall.** `~/.local/share/hyperpan/uninstall.sh` stops the server, removes the service and the program, and asks
 whether to keep the model files (kept by default; `--remove-models`, `--keep-models`). A model folder of your own is
 never touched.
 
@@ -157,7 +157,7 @@ never touched.
 Several coding agents at once whose conversations grow long (a DGX Spark owner runs 8 agents to ~240K tokens each,
 [issue #6](https://github.com/HelgeMagnusKeck/Nibbler/issues/6)) need three things: room for every conversation in the
 conversation cache, resume points for every conversation, and reads that do not wait too long behind the writers.
-The settings.json keys (all optional; `start-nibbler.sh` and `start-nibbler.ps1` turn them into the options):
+The settings.json keys (all optional; `start-hyperpan.sh` and `start-hyperpan.ps1` turn them into the options):
 
 | Key | Option | What it does | For 8 agents to 256K |
 | --- | --- | --- | --- |
@@ -173,7 +173,7 @@ The settings.json keys (all optional; `start-nibbler.sh` and `start-nibbler.ps1`
 { "ctx": 262144, "slots": 8, "kv8": true, "snapStride": 32768, "agentSliceMs": 600 }
 ```
 
-`start-nibbler.sh --plan` shows what the cache and the snapshot pool come to. `/metrics` (`engine.cache`) counts the
+`start-hyperpan.sh --plan` shows what the cache and the snapshot pool come to. `/metrics` (`engine.cache`) counts the
 cache's hits, the tokens it saved, evictions and the snapshots in use: evictions that climb mean the cache or the
 snapshot pool is too small. `tools/agentsbench.py` (in the repository) runs N synthetic agents against a server and
 reports the whole run, the time to the first token (mean, p50, p90), the turn time, tokens per second and the cache's
@@ -227,19 +227,19 @@ The start log says how it went:
   the load), `slots`, `graphs` (CUDA graphs);
 - `load steps (s since the load began):` the load by step, `mapped regions` being the pinning, `block written` the
   end of the device block's first write when the loader had to wait for it;
-- `nibbler: start`, just before `nibbler: engine`: the whole start from the process's first instruction, in parts
+- `hyperpan: start`, just before `hyperpan: engine`: the whole start from the process's first instruction, in parts
   (finding the model files, the tokenizer and the GPU, the vision tower, the engine, opening the port).
 
 Four environment variables change the pinning, for timing it on a DGX Spark. They are read at the start, so with
-`start-nibbler.sh` in a terminal they go before it (`NIBBLER_PIN_MODE=alloc ~/.local/share/nibbler/start-nibbler.sh`;
+`start-hyperpan.sh` in a terminal they go before it (`HYPERPAN_PIN_MODE=alloc ~/.local/share/hyperpan/start-hyperpan.sh`;
 for the service, in a drop-in, see [Use](#use)):
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `NIBBLER_PIN_MODE` | `register` | `alloc`: one `cudaHostAlloc` per piece, as in 0.4.6 and older. On a GB10 (issue #6, one start each) the two were alike: register 4.96 s, alloc 4.31 s |
-| `NIBBLER_PIN_THREADS` | 16 (fewer with fewer CPUs) | the threads that fault the pages in, 1 to 256 |
-| `NIBBLER_PIN_HUGE` | `0` | `1`: asks for transparent huge pages (`MADV_HUGEPAGE`). Under WSL 1.0-1.2 s for 20 GiB instead of 1.7-2.5 s. Off by default: with memory full of the page cache (after copying the model files, say) the kernel may compact memory to make huge pages, which nobody has timed. On a GB10 (issue #6, one start each): 53 s instead of 5.0 s. Leave it off |
-| `NIBBLER_PIN_OVERLAP` | `1` (since 0.4.8) | `1`: pins on a helper thread while the loader reads the weights that go to the GPU's block; the blocks of the n-gram table and the embedding wait for it. Only the faulting-in overlaps: the `cudaHostRegister` call stops the process's other CUDA calls while it runs (lab/pin). On a GB10 with the model on a SATA disk (~1 GB/s; issue #6, two starts each) the pinning (4.3-5.8 s) hid behind the reads: start 49.7-49.8 s against 52.6-53.7 s with `0`. At worst, with reads faster than the pinning, it is as slow as pinning first. `0`: pinning first, as in 0.4.7 |
+| `HYPERPAN_PIN_MODE` | `register` | `alloc`: one `cudaHostAlloc` per piece, as in 0.4.6 and older. On a GB10 (issue #6, one start each) the two were alike: register 4.96 s, alloc 4.31 s |
+| `HYPERPAN_PIN_THREADS` | 16 (fewer with fewer CPUs) | the threads that fault the pages in, 1 to 256 |
+| `HYPERPAN_PIN_HUGE` | `0` | `1`: asks for transparent huge pages (`MADV_HUGEPAGE`). Under WSL 1.0-1.2 s for 20 GiB instead of 1.7-2.5 s. Off by default: with memory full of the page cache (after copying the model files, say) the kernel may compact memory to make huge pages, which nobody has timed. On a GB10 (issue #6, one start each): 53 s instead of 5.0 s. Leave it off |
+| `HYPERPAN_PIN_OVERLAP` | `1` (since 0.4.8) | `1`: pins on a helper thread while the loader reads the weights that go to the GPU's block; the blocks of the n-gram table and the embedding wait for it. Only the faulting-in overlaps: the `cudaHostRegister` call stops the process's other CUDA calls while it runs (lab/pin). On a GB10 with the model on a SATA disk (~1 GB/s; issue #6, two starts each) the pinning (4.3-5.8 s) hid behind the reads: start 49.7-49.8 s against 52.6-53.7 s with `0`. At worst, with reads faster than the pinning, it is as slow as pinning first. `0`: pinning first, as in 0.4.7 |
 
 Through 0.4.13 the threads that fault the pages in (and the loader's other helpers) ran on one core in a server start:
 the engine pins its launch thread to one core before the load, and Linux hands that affinity on to every thread the
@@ -252,7 +252,7 @@ faster, and how it changes the speed, has not been measured there.
 ## Video
 
 Video, and pictures in other formats than JPEG, PNG, BMP and GIF, need FFmpeg (`ffmpeg` and `ffprobe`) on the
-server's `PATH`. It is optional and not part of Nibbler: the server runs it as a separate program when it finds it.
+server's `PATH`. It is optional and not part of Hyperpan: the server runs it as a separate program when it finds it.
 The installer neither checks for it nor installs it.
 
 - Ubuntu's FFmpeg 6.1 (`sudo apt install ffmpeg`) works. Its conversion of video frames to RGB differs by up to 3
@@ -261,7 +261,7 @@ The installer neither checks for it nor installs it.
   (`./configure --disable-autodetect --disable-doc --disable-ffplay --enable-zlib`: static, LGPL) and put its `bin`
   folder first on the server's `PATH`.
 - The service does not see the `PATH` of your shell: for a folder outside the system's, add
-  `Environment=PATH=<folder>:/usr/local/bin:/usr/bin:/bin` in a drop-in (`systemctl --user edit nibbler.service`).
+  `Environment=PATH=<folder>:/usr/local/bin:/usr/bin:/bin` in a drop-in (`systemctl --user edit hyperpan.service`).
 
 ## Build from source
 
@@ -280,7 +280,7 @@ bash build.sh text src/text+tests/text               # some components: binaries
 
 `build.sh <build name> [components] [targets]` is the twin of `build.cmd`: a build name of your own, component
 folders joined with `+` (or `all`), then Ninja targets. It takes CUDA from `/usr/local/cuda-13.0` (`CUDA_DIR` names
-another folder) and compiles with `g++-14` (`NIBBLER_CXX`). `NIBBLER_CMAKE_ARGS` adds cmake options.
+another folder) and compiles with `g++-14` (`HYPERPAN_CXX`). `HYPERPAN_CMAKE_ARGS` adds cmake options.
 
 **CUDA 13.0.** The Linux build uses CUDA 13.0 (the Windows build 13.5), so that a release runs on DGX OS 7's stock
 driver 580: a program needs a driver for its CUDA version or a newer one. `package.sh` writes the build's CUDA version
@@ -299,21 +299,21 @@ CUDA_DIR=/usr/local/cuda-13.5 bash build.sh main all
 **GPU programs run one at a time**, through `tools/gpu.sh [-t seconds] <program> [arguments]`, the twin of
 `gpu.ps1`: a lock and a time limit.
 
-**Model files for development:** `NIBBLER_MODELS` names a models folder (`qwen4-nvfp4/`, `dflash2/`, `w4/`), such as
-an installation's `~/.local/share/nibbler/models`; `NIBBLER_MODEL_DIR` names a checkpoint folder that is elsewhere.
-A build is started directly: `build/main/bin/nibbler --models <folder> --port 8085`.
+**Model files for development:** `HYPERPAN_MODELS` names a models folder (`qwen4-nvfp4/`, `dflash2/`, `w4/`), such as
+an installation's `~/.local/share/hyperpan/models`; `HYPERPAN_MODEL_DIR` names a checkpoint folder that is elsewhere.
+A build is started directly: `build/main/bin/hyperpan --models <folder> --port 8085`.
 
 **The installer's test** needs no GPU and no network: `bash tests/installer/linux/install_tests.sh`.
 
 **The release package:**
 
 ```bash
-tools/release/build-release.sh      # the build "relbuild": NIBBLER_RELEASE, no private strings
-tools/release/package.sh            # <build root>/release/Nibbler-<version>-linux-arm64.tar.gz and SHA256SUMS
+tools/release/build-release.sh      # the build "relbuild": HYPERPAN_RELEASE, no private strings
+tools/release/package.sh            # <build root>/release/Hyperpan-<version>-linux-arm64.tar.gz and SHA256SUMS
 ```
 
 `package.sh` takes the version from `src/server/server.h` and the tokenizer for its smoke test from
-`NIBBLER_MODEL_DIR` or `NIBBLER_MODELS` (`--tokenizer-dir`). It refuses to make the archive when:
+`HYPERPAN_MODEL_DIR` or `HYPERPAN_MODELS` (`--tokenizer-dir`). It refuses to make the archive when:
 - the program needs a shared library other than glibc's, `libcurl.so.4` and the driver's `libcuda.so.1`, or has a
   library search path of its own;
 - the program or a text file holds a private string (the user names, the home folder, the host name, git's e-mail
@@ -330,7 +330,7 @@ there, in Ubuntu 24.04 (arm64), from the same work tree as the Windows build.
 - **Packages:** the same as above. No NVIDIA driver package is installed in WSL: the driver is the Windows one, and
   WSL provides its `libcuda.so.1` and `nvidia-smi`.
 - **Building:** `build.sh` in a work tree on a Windows drive (`/mnt/c/...`) puts its builds in
-  `~/nibbler-build/<work tree's folder name>/<build name>`, because compiling into a Windows drive from WSL is
+  `~/hyperpan-build/<work tree's folder name>/<build name>`, because compiling into a Windows drive from WSL is
   several times slower. From PowerShell:
 
   ```powershell
@@ -343,10 +343,10 @@ there, in Ubuntu 24.04 (arm64), from the same work tree as the Windows build.
   pwsh -File tools\gpu.ps1 -TimeoutSec 120 tools\wslgpu.cmd [env NAME=value ...] <linux program> [args]
   ```
 
-  `wslgpu.cmd` runs `tools/gpu.sh -t 110` inside WSL; `NIBBLER_GPU_SEC` on the Windows side sets another limit.
+  `wslgpu.cmd` runs `tools/gpu.sh -t 110` inside WSL; `HYPERPAN_GPU_SEC` on the Windows side sets another limit.
 - **Model files** are copied onto WSL's own disk (`~/models`), and the tests read them there: through `/mnt/<drive>`
   a load runs at 0.22 GB/s (the Qwen checkpoint in 210 s), from WSL's ext4 in 5.5 s (8 GB/s). The copy goes as a
-  tar stream through `wsl.exe` (536 MB/s; `cp` through `/mnt` manages 95). Point `NIBBLER_MODELS` and `NIBBLER_MODEL_DIR` at the
+  tar stream through `wsl.exe` (536 MB/s; `cp` through `/mnt` manages 95). Point `HYPERPAN_MODELS` and `HYPERPAN_MODEL_DIR` at the
   copies.
 - **Memory:** WSL has only the memory Windows gives it (30 GB on the laptop), and CUDA under WSL does not see what
   the Windows programs use of the GPU share. The installer's memory check fails there: `install.sh --min-ram-gb 1`
@@ -371,34 +371,34 @@ installer's defaults (8 slots, 196,608 tokens of context):
 - load 14.3 s, start-up 17.8 s;
 - `spark-check.py`: all 8 checks passed. Writing C++ (1,024 tokens) 176.0 tok/s with 51 % of the drafts taken;
   reading 4K 5,760 and 32K 5,846 tok/s; four requests at once 375 tok/s in all; pictures work;
-- Ctrl+C stopped the server cleanly (`nibbler: stopping`); `start-nibbler.sh --service` said it was ready after
-  18 s, and `stop-nibbler.sh` stopped it, with 118.0 of 122 GB available afterwards;
+- Ctrl+C stopped the server cleanly (`hyperpan: stopping`); `start-hyperpan.sh --service` said it was ready after
+  18 s, and `stop-hyperpan.sh` stopped it, with 118.0 of 122 GB available afterwards;
 - with `listen` set to `0.0.0.0` the 0.4.5 script still printed only `Dashboard: http://127.0.0.1:8085/`. It now
   also prints the address for other machines (see [Use](#use)).
 
 **Before the driver update** the machine was as it came: DGX OS 7.5.0 (build 2026-03-23), kernel 7.0.0-1025-nvidia,
 driver 580.178.04 with CUDA 13.0, MemTotal 127,533,140 kB, CmaTotal 0. The DGX Dashboard lags behind the driver
 versions NVIDIA supports, so it offered nothing newer. The 0.4.5 installer only warned (`[warn] NVIDIA driver:
-580.178.04, CUDA 13.0, older than the CUDA 13.5 Nibbler is built with`, with `sudo apt update && sudo apt
-full-upgrade` as the fix), and its last check said `[ok] nibbler --plan: the server would start`. The server then
+580.178.04, CUDA 13.0, older than the CUDA 13.5 Hyperpan is built with`, with `sudo apt update && sudo apt
+full-upgrade` as the fix), and its last check said `[ok] hyperpan --plan: the server would start`. The server then
 refused to start, with the message written for Windows ("Update the NVIDIA driver to 616.41 or later ...
 NVIDIA app > Drivers") inside "the vision tower did not start", and the hint to start with `--no-vision`, which
 would have failed the same way. Since then (0.4.6): the Linux version is built with CUDA 13.0, which the stock driver
 580 runs; on a driver for an older CUDA than the build's the installer fails the driver check and names the driver to
 install; `--plan` checks the driver too (without opening a CUDA context) and says the server would not start; and the
-server checks the GPU before the vision tower, so the message reads, for example, `nibbler: the NVIDIA driver is too
+server checks the GPU before the vision tower, so the message reads, for example, `hyperpan: the NVIDIA driver is too
 old: it supports CUDA 12.9, this build needs CUDA 13.0. Install an NVIDIA driver for CUDA 13.0 or newer ...`, with no
 `--no-vision` hint.
 
 **The second report** ([issue #6](https://github.com/HelgeMagnusKeck/Nibbler/issues/6), a different owner): an ASUS
 Ascent GX10 on the stock driver 580.142 (CUDA 13.0). The prebuilt 0.4.4 refused to start there, as it should for a
-CUDA 13.5 build. Built from source with CUDA 13.0 (nvcc 13.0.88) and DGX OS's GCC 13.3 (`NIBBLER_CXX=g++`), the
+CUDA 13.5 build. Built from source with CUDA 13.0 (nvcc 13.0.88) and DGX OS's GCC 13.3 (`HYPERPAN_CXX=g++`), the
 first prompt stopped with an illegal instruction: the same ptxas 13.0 fault 0.4.6 works around (no L2 cache hint on
 `cp.async` below CUDA 13.5), found on their own with `compute-sanitizer` and fixed the same way. Server 0.4.5 with that
 change, RadixArk's checkpoint, 196,608 tokens of context, 8 slots:
 
 - the start said `driver 13000, runtime 13000`; the kernel tests gdn, qsa, hc, prod and moe passed (head and ple need
-  `NIBBLER_MODEL_DIR` pointed at RadixArk's checkpoint, see the [test page](linux-spark-tests.md));
+  `HYPERPAN_MODEL_DIR` pointed at RadixArk's checkpoint, see the [test page](linux-spark-tests.md));
 - `spark-check.py`: all checks passed. Writing C++ 194.6 tok/s with 58 % of the drafts taken; think then answer
   287.8 tok/s; reading 4K 6,226 and 32K 6,282 tok/s; four requests at once 374 tok/s in all; a picture's 281 tokens
   in 108 ms;
@@ -409,7 +409,7 @@ change, RadixArk's checkpoint, 196,608 tokens of context, 8 slots:
 
 What to look at:
 
-- **The driver.** DGX OS 7 ships driver 580 with CUDA 13.0, and since 0.4.6 Nibbler is built with CUDA 13.0 for it
+- **The driver.** DGX OS 7 ships driver 580 with CUDA 13.0, and since 0.4.6 Hyperpan is built with CUDA 13.0 for it
   (see [Requirements](#requirements)). On an older driver the server refuses to start with a message that says so
   (its own check: the driver must support the CUDA runtime it was built with), and the installer stops. First report:
   0.4.5, built with CUDA 13.5, ran on 620.73.04 (updated by hand, Secure Boot off); on the stock 580.178.04 it
@@ -437,14 +437,14 @@ What to look at:
   (reported by users): switch that off in the system's power settings if the server should stay reachable.
 - **Kernel page compaction.** In another engine's two-Spark setup (vLLM), the kernel's proactive compaction stalled
   the server for 4-5 s about every 37 s, about a tenth of its throughput; `vm.compaction_proactiveness=0` turned it
-  off. Whether it touches Nibbler is not known yet. `spark-check.py` prints the current value (the kernel's default is
+  off. Whether it touches Hyperpan is not known yet. `spark-check.py` prints the current value (the kernel's default is
   20); `sudo sysctl -w vm.compaction_proactiveness=0` sets 0 until the next boot, a file in `/etc/sysctl.d/` for
   good. Neither the installer nor the scripts change it.
 - **The page cache.** The side file goes through the page cache twice at the start (its hash, then its matrices);
   the server then drops it from the cache (`POSIX_FADV_DONTNEED`), as the loader does with the checkpoint's blocks,
   so the 0.76 GB do not stay there.
 - **Building there.** DGX OS's own GCC is 13; `build.sh` uses `g++-14` (`sudo apt install g++-14`), which is what
-  the project builds and tests with. One user built it with GCC 13.3 too (`NIBBLER_CXX=g++ bash build.sh ...`). A program built
+  the project builds and tests with. One user built it with GCC 13.3 too (`HYPERPAN_CXX=g++ bash build.sh ...`). A program built
   on the laptop runs on the Spark: the laptop's CPU features are a subset of the Spark's (same chip).
 
 ## Differences from Windows
@@ -456,15 +456,15 @@ What a user sees:
 | | Windows | Linux |
 | --- | --- | --- |
 | Machine | N1X laptops, Windows 11 on Arm | DGX Spark, DGX OS 7 (aarch64) |
-| Package | `Nibbler-<version>-win-arm64.zip`, `Install Nibbler.cmd` | `Nibbler-<version>-linux-arm64.tar.gz`, `install.sh` |
-| Install folder | `%LOCALAPPDATA%\Nibbler` | `~/.local/share/nibbler` |
-| Program | `bin\nibbler.exe` | `bin/nibbler` |
+| Package | `Hyperpan-<version>-win-arm64.zip`, `Install Hyperpan.cmd` | `Hyperpan-<version>-linux-arm64.tar.gz`, `install.sh` |
+| Install folder | `%LOCALAPPDATA%\Hyperpan` | `~/.local/share/hyperpan` |
+| Program | `bin\hyperpan.exe` | `bin/hyperpan` |
 | GPU memory | a share of the memory, set in the NVIDIA app; the installer checks it against the RAM left to Windows | one pool for Linux and the GPU; nothing to set |
 | Downloads | BITS, else `curl.exe` | `curl` |
-| Start, stop | Start Menu shortcuts; the server in a window of its own, its output also in `logs\` | `start-nibbler.sh`, `stop-nibbler.sh`; in the terminal, or as a systemd user service with its output in the journal |
+| Start, stop | Start Menu shortcuts; the server in a window of its own, its output also in `logs\` | `start-hyperpan.sh`, `stop-hyperpan.sh`; in the terminal, or as a systemd user service with its output in the journal |
 | Start by itself | a shortcut in the Startup folder, at sign-in | the systemd user service, with the user session; at boot with lingering |
 | Stopping | the process is ended | SIGTERM: the server ends its requests and exits with 0 |
-| Nibbler App | installs, starts and configures the server | the same, App 0.3.3 or newer (Linux arm64) |
+| Hyperpan App | installs, starts and configures the server | the same, App 0.3.3 or newer (Linux arm64) |
 | Pictures | yes | yes |
 | Video | with FFmpeg 8.1 on the PATH | with FFmpeg on the PATH; Ubuntu's 6.1 gives frames that differ by up to 3 levels |
 | `--model-dir`, `--source`, `--checkpoint`, `settings.json` | the same meaning on both | |

@@ -1,25 +1,25 @@
-# The Nibbler app's benchmark without the app: the same tests (Nibbler-App src/server/Benchmark.cpp: the 15 writing
+# The Hyperpan app's benchmark without the app: the same tests (Hyperpan-App src/server/Benchmark.cpp: the 15 writing
 # tests, the 6 prose tests, the 10 files with line numbers, prefill at the 10 context steps 4K-1M, the 4 time to first
 # token tests, the agent's 5 turns, 1/2/4/8 at once, or with --atonce the counts the app offers a server that takes
 # more, such as 1,2,4,8,16,32 at 32 requests at once; atonce sends the C# new code request n times, atonce-distinct n
 # different coding requests at the same counts, request i the app's task i (atOnceTasks, a line each), as the app's
 # "n at once, different requests"), the same request bodies, and the same figures: the server's own
-# timings where it sends them (llama-server, Basalt, Nibbler), else tokens from usage over the time from the first text
+# timings where it sends them (llama-server, Basalt, Hyperpan), else tokens from usage over the time from the first text
 # chunk to the last (TensorFold), less the first chunk's share. The requests sent at the same moment have seeds of their
 # own, 42, 43, 44, ... in the order sent. The time to first token runs from the request sent to its first text chunk
 # (thinking, answer or tool call), else to the first timings of a written token. Tests run one after another with a
 # pause between. The sample texts are read from the app's src/server/BenchmarkSamples.cpp and BenchmarkAgent.cpp by
 # name (cpp, csharp, javascript, proseSource, atOnceTasks, agent...), so a sample the app adds does not break this
 # script; --list checks the test names and the agent's constants against the app's Benchmark.cpp and sends nothing.
-# Usage: python -I tools\appbench.py <Nibbler-App folder> <port> <out.json>
+# Usage: python -I tools\appbench.py <Hyperpan-App folder> <port> <out.json>
 #        [groups: write,prose,numbered,read,ttft,agent,atonce,atonce-distinct] [pause s]
 #        [read steps in K, default 4,8,16,32,64,128,192,256,512,1024] [--atonce 1,2,4,8,16,32]
-#        python -I tools\appbench.py <Nibbler-App folder> --list
+#        python -I tools\appbench.py <Hyperpan-App folder> --list
 import argparse, json, re, sys, time, random, threading, urllib.request
 
 GROUPS = ("write", "prose", "numbered", "read", "ttft", "agent", "atonce", "atonce-distinct")
-ap = argparse.ArgumentParser(description="The Nibbler app's benchmark tests, sent by a script (see the file's head).")
-ap.add_argument("app", help="the Nibbler-App folder (its src/server/BenchmarkSamples.cpp, BenchmarkAgent.cpp and "
+ap = argparse.ArgumentParser(description="The Hyperpan app's benchmark tests, sent by a script (see the file's head).")
+ap.add_argument("app", help="the Hyperpan-App folder (its src/server/BenchmarkSamples.cpp, BenchmarkAgent.cpp and "
                 "Benchmark.cpp)")
 ap.add_argument("port", nargs="?", type=int, help="the server's port on 127.0.0.1")
 ap.add_argument("out", nargs="?", help="the results as JSON (written after every test)")

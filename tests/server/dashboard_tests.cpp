@@ -20,7 +20,7 @@ void test_dashboard(const text::Tokenizer& tok) {
         page = r.body;
         expect(r.status == 200 && r.header("content-type").starts_with("text/html"), "GET /: %d %s", r.status,
                r.header("content-type").c_str());
-        expect(page.starts_with("<!DOCTYPE html>") && page.find("id=\"nibbler-dashboard\"") != std::string::npos &&
+        expect(page.starts_with("<!DOCTYPE html>") && page.find("id=\"hyperpan-dashboard\"") != std::string::npos &&
                    page.find("</html>") != std::string::npos,
                "GET /: the page (%zu bytes)", page.size());
         const std::string csp = r.header("content-security-policy");

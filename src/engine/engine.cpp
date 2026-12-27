@@ -41,7 +41,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 // Snapshot pool entries (design A17; ~77 MB of pinned host memory each): -1 lets the core choose (32, or 64 with an auto
-// KV pool that grew and pinned room to spare, fewer when it is short; memplan.h kSnapAuto*). NIBBLER_SNAPSHOTS
+// KV pool that grew and pinned room to spare, fewer when it is short; memplan.h kSnapAuto*). HYPERPAN_SNAPSHOTS
 // overrides it, and the server's --snapshots (Settings::snapshots) both.
 constexpr int kDefaultSnapshots = -1;
 
@@ -55,7 +55,7 @@ constexpr int kDefaultSnapStride = 8192;
 constexpr double kAgentSliceMs = 0;
 
 // Ultra mode's defaults (README "Ultra mode", docs/LEVERS.md U1): lossy acceptance of a greedy row's draft in its
-// top 3 with at least a tenth of the best's probability (the Nibbler-Ultra fork's setting; +5.6 % one request, +11-13 %
+// top 3 with at least a tenth of the best's probability (the Hyperpan-Ultra fork's setting; +5.6 % one request, +11-13 %
 // four and eight, 2026-12-22).
 constexpr int kUltraAcceptK = 3;
 constexpr double kUltraAcceptAlpha = 0.1;
@@ -95,18 +95,18 @@ engine::CoreOptions core_options(const Settings& s) {
     // two defaults that cost room, wide copy rounds (+0.49 GiB at one slot) and Key16 (5.3 % of the pool's tokens),
     // stay off unless asked for.
     const bool tight = s.tables_gpu;
-    // The 8-bit prompt path's gated forms (docs/LEVERS.md 39): always on in the server, a NIBBLER_PROMPT_* variable
-    // that is set decides its form instead (the tests, nibbler-run and the quality gate select them so); a16 acts
+    // The 8-bit prompt path's gated forms (docs/LEVERS.md 39): always on in the server, a HYPERPAN_PROMPT_* variable
+    // that is set decides its form instead (the tests, hyperpan-run and the quality gate select them so); a16 acts
     // only with kv8, and without dense_w4 (--no-w4) the path and its forms are off (core.cpp configure)
-    o.prompt_r16 = server_default(-1, "NIBBLER_PROMPT_R16", 1);
-    o.prompt_hc2 = server_default(-1, "NIBBLER_PROMPT_HC2", 1);
-    o.prompt_gdnc = server_default(-1, "NIBBLER_PROMPT_GDNC", 1);
-    // prompt_k4x2 stays -1: the core's own default is on (NIBBLER_PROMPT_K4X2=0 off)
-    o.prompt_a16 = server_default(-1, "NIBBLER_PROMPT_A16", 1);   // acts only with kv8
+    o.prompt_r16 = server_default(-1, "HYPERPAN_PROMPT_R16", 1);
+    o.prompt_hc2 = server_default(-1, "HYPERPAN_PROMPT_HC2", 1);
+    o.prompt_gdnc = server_default(-1, "HYPERPAN_PROMPT_GDNC", 1);
+    // prompt_k4x2 stays -1: the core's own default is on (HYPERPAN_PROMPT_K4X2=0 off)
+    o.prompt_a16 = server_default(-1, "HYPERPAN_PROMPT_A16", 1);   // acts only with kv8
     o.wide = s.copy_wide >= 0 ? s.copy_wide : tight ? 0 : 128;
     o.host_cache_gib = std::max(0.0, s.host_cache_gib);
     if (!s.kv_disk_dir.empty() && o.host_cache_gib <= 0) o.host_cache_gib = kDiskHostTierGib;
-    o.qsa_key16 = server_default(s.qsa_key16, "NIBBLER_QSA_KEY16", tight ? 0 : 1);
+    o.qsa_key16 = server_default(s.qsa_key16, "HYPERPAN_QSA_KEY16", tight ? 0 : 1);
     o.tables_gpu = s.tables_gpu;
     o.kv_on_demand = s.kv_on_demand;      // the KV pool's memory on demand (off by default)
     o.ngram_ssd = s.ngram_ssd;            // the n-gram table on the SSD (off by default)
@@ -119,24 +119,24 @@ engine::CoreOptions core_options(const Settings& s) {
     o.prompt_fp4_moe = s.prompt_fp4_moe;
     o.prompt_gdn_ba_fp8 = s.prompt_gdn_ba_fp8;
     o.prompt_fp4_bf16 = s.prompt_fp4_bf16;
-    if (s.prompt_k8_min >= 0) o.prompt_k8_min = s.prompt_k8_min;   // else NIBBLER_PROMPT_K8_MIN / 4,096
+    if (s.prompt_k8_min >= 0) o.prompt_k8_min = s.prompt_k8_min;   // else HYPERPAN_PROMPT_K8_MIN / 4,096
     // stage-2 groups: the gated set (core.h kStageServe) with kv8, the server's default since 2026-12-20 (docs/LEVERS.md
-    // 40; serve_stage2() applies NIBBLER_KV8 when the setting leaves it to the variable), unless NIBBLER_STAGE2 /
-    // NIBBLER_STAGE choose
-    const int kv8 = server_default(s.kv8, "NIBBLER_KV8", 1);
+    // 40; serve_stage2() applies HYPERPAN_KV8 when the setting leaves it to the variable), unless HYPERPAN_STAGE2 /
+    // HYPERPAN_STAGE choose
+    const int kv8 = server_default(s.kv8, "HYPERPAN_KV8", 1);
     unsigned groups = engine::serve_stage2();
     if (kv8 == 1) groups |= engine::kStageKv8;
     else if (kv8 == 0) groups &= ~engine::kStageKv8;
-    o.stage2 = (std::getenv("NIBBLER_STAGE2") || std::getenv("NIBBLER_STAGE")) ? -1 : static_cast<int>(groups);
+    o.stage2 = (std::getenv("HYPERPAN_STAGE2") || std::getenv("HYPERPAN_STAGE")) ? -1 : static_cast<int>(groups);
     o.snapshots = kDefaultSnapshots;
-    if (const char* e = std::getenv("NIBBLER_SNAPSHOTS")) o.snapshots = std::clamp(std::atoi(e), 0, 4096);
-    if (s.snapshots >= 0) o.snapshots = std::min(s.snapshots, 4096);   // --snapshots wins over NIBBLER_SNAPSHOTS
-    // snapshots along long reads (README "Snapshots along long reads"): the setting, else NIBBLER_SNAP_STRIDE, else
+    if (const char* e = std::getenv("HYPERPAN_SNAPSHOTS")) o.snapshots = std::clamp(std::atoi(e), 0, 4096);
+    if (s.snapshots >= 0) o.snapshots = std::min(s.snapshots, 4096);   // --snapshots wins over HYPERPAN_SNAPSHOTS
+    // snapshots along long reads (README "Snapshots along long reads"): the setting, else HYPERPAN_SNAP_STRIDE, else
     // 8,192 (the server's default since 2026-12-20); the core sizes the auto snapshot pool by it, the batch takes it
     // from here
     o.snap_stride = s.snap_stride;
     if (o.snap_stride < 0) {
-        const char* e = std::getenv("NIBBLER_SNAP_STRIDE");
+        const char* e = std::getenv("HYPERPAN_SNAP_STRIDE");
         o.snap_stride = e && *e ? std::max(0, std::atoi(e)) : kDefaultSnapStride;
     }
     o.chunk_parts = o.slots > 1;
@@ -155,13 +155,13 @@ engine::CoreOptions core_options(const Settings& s) {
     return o;
 }
 
-// NIBBLER_TRACE=<file> (measurement only, off by default): one line per launch-thread iteration, appended to the
+// HYPERPAN_TRACE=<file> (measurement only, off by default): one line per launch-thread iteration, appended to the
 // file whenever the batch falls idle, so no round waits for the file. It shows the host time of a round besides
 // the GPU's (src/engine/README.md, engine.cpp).
 class LoopTrace {
 public:
     void open() {
-        const char* p = std::getenv("NIBBLER_TRACE");
+        const char* p = std::getenv("HYPERPAN_TRACE");
         if (!p || !*p) return;
         path_ = p;
         on_ = true;
@@ -432,7 +432,7 @@ private:
             std::printf("engine: ultra mode on with every Ultra lever off\n");
         }
         engine::BatchConfig bc;
-        bc.snap_stride = o.snap_stride;   // core_options: the setting, else NIBBLER_SNAP_STRIDE, else 8,192
+        bc.snap_stride = o.snap_stride;   // core_options: the setting, else HYPERPAN_SNAP_STRIDE, else 8,192
         if (bc.snap_stride > 0 && core_->prompt_chunk() > 0)
             std::printf("engine: snap_stride %d (snapshots every %d tokens of a long read, and at the cached prefix's end)\n",
                         bc.snap_stride, (bc.snap_stride + core_->prompt_chunk() - 1) / core_->prompt_chunk() * core_->prompt_chunk());
@@ -450,8 +450,8 @@ private:
                         bc.agent_slice_ms, bc.agent_slice_ms);
         // the cross-request copy corpus (README "Copy corpus"; off by default)
         bc.copy_corpus_mib = std::clamp(settings_.copy_corpus_mib, 0, 4096);
-        // read ahead (docs/LEVERS.md 54, README "Read ahead"): on by default, NIBBLER_READ_AHEAD=0 off
-        const char* ra = std::getenv("NIBBLER_READ_AHEAD");
+        // read ahead (docs/LEVERS.md 54, README "Read ahead"): on by default, HYPERPAN_READ_AHEAD=0 off
+        const char* ra = std::getenv("HYPERPAN_READ_AHEAD");
         bc.read_ahead = !(ra && ra[0] == '0');
         batch_ = std::make_unique<engine::Batch>(*core_, cache_.get(), bc);
         if (const engine::CopyCorpus* c = batch_->corpus())
@@ -523,7 +523,7 @@ private:
             return;
         }
         const auto t0 = Clock::now();
-        const std::string fp = std::format("nibbler {}; format {}; checkpoint {}; drafter {}; {}", settings_.version,
+        const std::string fp = std::format("hyperpan {}; format {}; checkpoint {}; drafter {}; {}", settings_.version,
                                            engine::kDiskVersion, engine::model_identity(o.model_dir),
                                            core_->has_drafter() ? engine::model_identity(o.drafter_dir) : std::string("none"),
                                            core_->cache_fingerprint());
@@ -571,8 +571,8 @@ private:
             cfg.grammar_think = r->think_open;
         }
         // the server samples with speculative sampling (design A14, the user's choice 2026-12-08: about +7 % in think
-        // mode, a seed no longer repeats the text); NIBBLER_SPEC=match brings back seed-exact output
-        cfg.spec = std::getenv("NIBBLER_SPEC") ? -1 : 1;
+        // mode, a seed no longer repeats the text); HYPERPAN_SPEC=match brings back seed-exact output
+        cfg.spec = std::getenv("HYPERPAN_SPEC") ? -1 : 1;
         b.want_info = r->top_logprobs >= 0;
         b.route_tag = r->id;
         b.salt = r->salt;
@@ -703,9 +703,9 @@ private:
     }
 
     Settings settings_;
-    // NIBBLER_THINK_CONTROL=0 (measurement only): the server ends the thinking with further passes, as before M8
+    // HYPERPAN_THINK_CONTROL=0 (measurement only): the server ends the thinking with further passes, as before M8
     const bool think_control_ = [] {
-        const char* e = std::getenv("NIBBLER_THINK_CONTROL");
+        const char* e = std::getenv("HYPERPAN_THINK_CONTROL");
         return !(e && e[0] == '0');
     }();
     LoopTrace trace_;
@@ -740,7 +740,7 @@ std::string Engine::plan(const Settings& s, double device_before, int port) {
     // a stock DGX Spark's plan said "would start", the start refused). No context either way.
     const auto driver = gpu::check_driver();
     auto machine = gpu::system_memory();
-    // A nibbler server on the port: the start would replace it, so the plan is made as if it had stopped (its memory
+    // A hyperpan server on the port: the start would replace it, so the plan is made as if it had stopped (its memory
     // free again). Otherwise its memory would count as used, and the plan would refuse options that fit once it is
     // gone, or advise a larger share. Linux counts it by the server's own report (gpu.h server_on_port); an older
     // server does not report it, and its memory stays used there.

@@ -162,7 +162,7 @@ The Generator writes them itself, in the same pass, as forced rows:
   slot, at least 64, half as many again with snap_stride, at most 128 (`kSnapAutoPerSlot`, `kSnapAutoMax`; since
   2026-12-20, before: 64 only when an auto pool grew), as far as the pinned room (the free RAM and the free shared GPU
   memory) keeps 4 GiB besides, in steps of 16 down to 32; fewer, down to 8, when even 32 do not fit ("Memory plan",
-  "Many readers behind writers"). `NIBBLER_SNAPSHOTS` (0..4096) overrides this; 0 turns the cache off.
+  "Many readers behind writers"). `HYPERPAN_SNAPSHOTS` (0..4096) overrides this; 0 turns the cache off.
 - A start that runs out of memory with auto pools (a CUDA "out of memory", the arena's placement check) is tried
   again with half the KV pool and half the snapshots, at most twice (`kMemoryRetries`); stderr says so ("engine: the
   start ran out of memory (...); starting again with a smaller conversation cache ...").
@@ -174,9 +174,9 @@ The Generator writes them itself, in the same pass, as forced rows:
 - Any number of requests is accepted (the server's own connection limit, 128, applies); `Finish::cached_tokens` is
   filled.
 - `think_control()` is true (M8): `RequestSpec::think` goes to `GenConfig::think`; the engine's own ids reach the
-  Sink with `TokenInfo{}` (logprob 0, no alternatives) and count in `predicted_n`. `NIBBLER_THINK_CONTROL=0`
+  Sink with `TokenInfo{}` (logprob 0, no alternatives) and count in `predicted_n`. `HYPERPAN_THINK_CONTROL=0`
   (measurement only) reports false, so the server ends the thinking with its second pass as before M8.
-- `NIBBLER_TRACE=<file>` (measurement, off by default): one line per launch-thread iteration (rows, tokens, and in
+- `HYPERPAN_TRACE=<file>` (measurement, off by default): one line per launch-thread iteration (rows, tokens, and in
   us: between iterations, taking new requests, `Batch::step`, the round's graph launch and spin wait, the
   `Sink::tokens` calls, the status publish), appended whenever the batch falls idle. Measured 2026-12-08 (build
   srv, through `tests/server/stream_speed.py`): the spin wait is 99.9 % of a decode round; everything else on the
@@ -188,18 +188,18 @@ The Generator writes them itself, in the same pass, as forced rows:
   kept drafts of rounds that drafted from edit copy's proposals, the replacements it learnt, the kept drafts from the
   copy corpus (`tools/edit_replay.py`, `tools/corpus_replay.py` read them).
 
-(Before M6, `engine.cpp` ran on the Generator.) `run.cpp` - `nibbler-run.exe`: as M1 plus
+(Before M6, `engine.cpp` ran on the Generator.) `run.cpp` - `hyperpan-run.exe`: as M1 plus
 `--no-draft`, `--no-dflash`, `--no-lookup`, `--no-chunks`, `--max-window W`. Since 2026-12-10 it runs the server's
-precision set (kStageServe) unless NIBBLER_STAGE2 / NIBBLER_STAGE choose another (before: kStageDefault, the head
+precision set (kStageServe) unless HYPERPAN_STAGE2 / HYPERPAN_STAGE choose another (before: kStageDefault, the head
 only), and `--profile` also measures the plain read rate of the weights' memory (the best 1 GiB read at 8 places)
 and prints the pass's share of it.
 
 Model files: `CoreOptions::model_dir`, `drafter_dir` and `w4_file` (the dense_w4 side file) default to this machine's
-folders (src/model/paths.h `kDev*`); `Settings` (engine_api.h) carries all three from nibbler.exe into them (an empty
-one keeps the default). nibbler.exe and nibbler-run.exe take `--models <root>` (`<root>\qwen4-nvfp4`,
+folders (src/model/paths.h `kDev*`); `Settings` (engine_api.h) carries all three from hyperpan.exe into them (an empty
+one keeps the default). hyperpan.exe and hyperpan-run.exe take `--models <root>` (`<root>\qwen4-nvfp4`,
 `<root>\dflash2`, `<root>\w4\dense-nvfp4.safetensors`; default `<exe dir>\..\models` when it exists) and
 `--model-dir`, `--drafter-dir`, `--w4-file` for single paths, and check that the files are there before the engine
-opens (src/server/README.md "nibbler"). At open, after the load plan and
+opens (src/server/README.md "hyperpan"). At open, after the load plan and
 before the first allocation, the memory plan (below) sizes the pools and stops with a plain message when the
 machine has no room.
 
@@ -227,7 +227,7 @@ needs (the block without the pool, bytes per KV page, the pinned tables, buffers
   17.5 free, and the old RAM check refused (22.9 GiB pinned). With the share lowered to 79.99 GiB (Windows 46.5
   GiB) the auto pool grew to 16 GiB, the RAM check let 64 snapshots (25.3 GiB pinned) pass, and the first kernel
   after the pinned allocations failed with "out of memory" (draft_screen_build, or relayout_experts with the 16-bit
-  drafter of `NIBBLER_DRAFT16`, removed on 2026-12-22); any set kv_gib kept 32 snapshots (22.9 GiB) and ran. A
+  drafter of `HYPERPAN_DRAFT16`, removed on 2026-12-22); any set kv_gib kept 32 snapshots (22.9 GiB) and ran. A
   shared segment of half of Windows' RAM (23.25 GiB) explains both; the plan now refuses or shrinks before the start instead.
 - A machine without the room gets one sentence with the numbers and what to do: "not enough GPU memory" (another
   program holds the share, or the share is small), "not enough memory that the GPU can map" (the segment) or "not
@@ -237,7 +237,7 @@ needs (the block without the pool, bytes per KV page, the pinned tables, buffers
   for a slider that shows one, and the caveat that the slider's value and the applied share can differ (Task Manager
   > Performance > GPU shows the applied one). On the report's machine: at most 80 GB (62 %).
 - The CUDA graphs (2026-12-20, issue #4). `init()` builds them after the block, in the share: an instantiated graph
-  takes ~2.6 KiB per node and ~0.4 MiB of its own (`NIBBLER_GRAPH_MEM=1`, src/gpu README), 0.12 GiB for the 64 GB
+  takes ~2.6 KiB per node and ~0.4 MiB of its own (`HYPERPAN_GRAPH_MEM=1`, src/gpu README), 0.12 GiB for the 64 GB
   start (1 slot, 8,192-row chunks, 36 graphs), 0.23 GiB for the defaults (108 graphs, 77,430 nodes), 0.38 GiB for 16
   slots with wide rounds and 16,384-row chunks in parts (155 graphs). `graph_estimate()` gives the plan an upper bound
   from the graphs the options build (0.17, 0.31 and 0.46 GiB for those three), `PoolAsk::graph_bytes`, and every plan,
@@ -258,8 +258,8 @@ needs (the block without the pool, bytes per KV page, the pinned tables, buffers
   and what to do. The 208 itself is not understood: a clean out-of-memory from the driver (a 95 GiB request, lab
   hostretry, and the server with that forced on its first try) leaves no trace, and the retry then starts.
 - The start's report has a line "memory plan: ..." (what was chosen and why, the machine's numbers).
-- `Core::plan()` runs the same without starting (`plan_only`: no hash of the side file, no CUDA), for `nibbler.exe
-  --plan` (src/server/README.md), on the machine's numbers Engine::plan gives it: with a nibbler server on the plan's
+- `Core::plan()` runs the same without starting (`plan_only`: no hash of the side file, no CUDA), for `hyperpan.exe
+  --plan` (src/server/README.md), on the machine's numbers Engine::plan gives it: with a hyperpan server on the plan's
   port (`gpu::server_on_port`) those are `without_server()`'s, its memory free again, as the start that replaces it
   would find the machine (docs/memory.md "--plan while a server runs").
 - Linux (2026-12-19, the port for the DGX Spark; never run on one). `gpu::system_memory()` reports one of two cases
@@ -291,7 +291,7 @@ the serving stage set with `dense_w4`, head approx 128, `prompt_k8` with `prompt
 - The 15 writing tests: 272.0 tok/s (all tokens over their writing time).
 - Reading 4K / 32K / 128K tokens: 6,070 / 6,232 / 5,826 tok/s, with peaks of 6,071 / 6,466 / 6,476.
 - 1 / 2 / 4 / 8 requests at once: 256 / 344 / 451 / 589 tok/s in total.
-- New code, traced (`NIBBLER_TRACE`, 9 texts, 2026-12-10): 228.8 tok/s, 4.105 tokens per round, about 18.2 ms per
+- New code, traced (`HYPERPAN_TRACE`, 9 texts, 2026-12-10): 228.8 tok/s, 4.105 tokens per round, about 18.2 ms per
   round.
 
 The sections below are the dated measurements of each step that led here; their numbers are those of their own
@@ -317,7 +317,7 @@ Before, the switch to lookup came by chance (a round whose DFlash q fell): copy/
 20 in `drafted copy`. Tokens are unchanged (A14: drafts never change the output).
 
 Measured, A B B A (base = master 3bee798 build int35, fix = this branch; 15 s pauses; GPU 52-68 C at 2,340-2,359 MHz;
-tok/s with drafting on, the two runs of each arm; `NIBBLER_STAGE2` = the full list):
+tok/s with drafting on, the two runs of each arm; `HYPERPAN_STAGE2` = the full list):
 
 | probe | base tok/round | fix tok/round | base tok/s | fix tok/s |
 | --- | ---: | ---: | --- | --- |
@@ -339,7 +339,7 @@ the chip shared with another agent's job), and the drafts the policy picks follo
 both builds alone gave the same 122 rounds and 3.15 tokens per round (204.8 / 205.0 tok/s), no lookup round taken.
 
 Also re-checked here, no default changed (same session):
-- `NIBBLER_TREE=2` (both leaves in every DFlash round; the variable was removed on 2026-12-22, `GenConfig::tree` = 2
+- `HYPERPAN_TREE=2` (both leaves in every DFlash round; the variable was removed on 2026-12-22, `GenConfig::tree` = 2
   remains for tests) for greedy: more tokens per round (`batch_probe speed 1`
   3.15 -> 3.62-3.66, think 2.81 -> 3.04) but 7.4 instead of 5.0 rows and +2-4 ms per round; tok/s 190.4 / 208.2
   against 203.2 / 204.4, think 167.3 / 179.0 against 183.6 / 186.1, chat/03 241 / 250 against 263 / 263. Only 5 %
@@ -356,7 +356,7 @@ A DFlash round may add up to two leaves: the drafter selector's second and third
 - Interface (all compatible, defaults keep the old behaviour): `WindowIn::leaves` (0..2 ids, decode mode, >= 2
   chain rows, no `force_keep`; distinct and != tokens[1]); `WindowOut::alt`, `alt_q`, `taken` (1 + the leaf kept, 0
   = none); `Core::leaf_capacity()` (leaves per window: min(2 x window slots, 16)); `GenConfig::tree` (-1: 1;
-  0 off, 1 the policy, 2 every drafted round with both leaves, for tests; `NIBBLER_TREE` removed on 2026-12-22);
+  0 off, 1 the policy, 2 every drafted round with both leaves, for tests; `HYPERPAN_TREE` removed on 2026-12-22);
   `Proposal::leaves`, `leaf_chance`, `leaves_always`; `plan(p, drafts, leaves = -1)`; `Round::leaves`, `taken`.
 - Window layout: a slot's rows are `[anchor, d1 .. dd, leaf 0, leaf 1]`; a leaf sees only the anchor and the
   history (GDN: src/kern/gdn "Leaves"; QSA: src/kern/qsa "Leaves"; PLE: a spare ring per leaf, `opt.slots + k`,
@@ -371,7 +371,7 @@ A DFlash round may add up to two leaves: the drafter selector's second and third
   sum of the chain's chances + the leaves' chances. The batch's joint rule treats a leaf as one more row with its
   chance (only with >= 1 draft, within `leaf_capacity()`).
 - Measured (2026-12-08, this Surface, through tools\gpu.ps1, median of 2 interleaved runs; base = the commit before,
-  tree 0 / 1 = this build with `NIBBLER_TREE` 0 / 1). `think_probe <p> gen 1500` (the speed test's three think
+  tree 0 / 1 = this build with `HYPERPAN_TREE` 0 / 1). `think_probe <p> gen 1500` (the speed test's three think
   prompts, T 1, top-p 0.95, top-k 20, seed 42), tok/s and tokens per round:
 
   | stage 2 | prompt | base | tree 0 | tree 1 | tokens/round base -> tree 1 |
@@ -393,7 +393,7 @@ A DFlash round may add up to two leaves: the drafter selector's second and third
 
 The KV pool holds its whole size (`kv_gib`, 16 GiB by default on a 64 GB share, up to 64 GiB on a DGX Spark) from the
 start, whether a conversation ever uses it or not. With the option (`CoreOptions::kv_on_demand`, the server's
-`--kv-on-demand`, settings.json `"kvOnDemand": true` in both start scripts; `NIBBLER_KV_VMM=1` / `0` wins over it, for
+`--kv-on-demand`, settings.json `"kvOnDemand": true` in both start scripts; `HYPERPAN_KV_VMM=1` / `0` wins over it, for
 the tests) its addresses are reserved at start and memory is mapped under its pages as conversations need them (CUDA's
 virtual memory management, src/gpu/vmm.h; the driver calls come through the runtime's entry points, nothing more is
 linked). Off, the pool lies in the block exactly as before: the stack of free pages, the scratch checks, the batch's
@@ -481,14 +481,14 @@ code) and copies them back when a request matches them best.
 - Restore: before a request's find/open, `Batch` calls `ConvCache::prepare` (a request in that phase is `reading`
   with `preparing`): when a host conversation has a later restart point than anything in the GPU pool, fresh pages
   and entries are taken (idle conversations go to the tier to make room), the copies back are queued, and the batch
-  waits for them on the host (since lever 36, below; `NIBBLER_HOST_WAIT=0`: the request waits while the other slots
+  waits for them on the host (since lever 36, below; `HYPERPAN_HOST_WAIT=0`: the request waits while the other slots
   decode, prepare is asked again after each round, as before); then the conversation becomes an idle one in the GPU
   pool and the usual find/open resume it. The read's own pages are made room for the same way.
 - Copies (lever 36): plain `cudaMemcpyAsync` calls on the copy stream. The restore's pages are taken matched by rank
   to the conversation's blocks, and an eviction's blocks to its pages (the k-th lowest page with the k-th lowest
   block), so that pages and blocks run in step (up or down); each run is one copy, and a snapshot entry's neighbouring
   blocks are one copy: a 47K-token conversation is 2-8 pieces instead of 368 (pages and their Key16 copies). With
-  `NIBBLER_HOST_WAIT=0` the copies must not hold the host: device <-> host pieces are plain only up to 32 of them,
+  `HYPERPAN_HOST_WAIT=0` the copies must not hold the host: device <-> host pieces are plain only up to 32 of them,
   host <-> host (snapshot entries) always one `cudaMemcpyBatchAsync` call. Measured (`engine_hostcache_tests copy`,
   574 MB = a 47K-token kv8 conversation's pages): one plain copy 128 GB/s device to host, 130 host to device, 122
   host to host; 192 pieces one by one 105 / 97 / 67 GB/s; one batch call 58-62 GB/s however its bytes are cut (1, 4,
@@ -524,7 +524,7 @@ fork from a system prompt kept in the tier; a writer decoding while a restore ru
 restored turn equals the GPU pool's; 16 conversations into a 1.5 GiB tier: 4 dropped (LRU), the oldest reads again
 (0 cached), the newest comes back (1,467 cached). Small conversations' time to the first token from the tier is 1-5 ms
 above the GPU pool's (61.8 against 56.6 ms for 0.29 GB). With the tier off `forward_tests cache` (43 checks) and
-`forward_tests parallel` (22) pass as before; with `NIBBLER_HOST_CACHE_GIB=2` `forward_tests cache` gives 42 of 43:
+`forward_tests parallel` (22) pass as before; with `HYPERPAN_HOST_CACHE_GIB=2` `forward_tests cache` gives 42 of 43:
 the one failure is by design (its "evicted" conversation came back from the tier, 57 tokens cached, its tokens and
 state equal to the fresh read's).
 Not done: keeping a host copy after a restore (a turn changes the conversation anyway). The snapshot pool, not the
@@ -546,7 +546,7 @@ memory, so a copy that overlaps the rounds slows them and runs slow itself: over
   the writers' rounds pause for it, the copies get the whole memory. The snapshot entries then go as plain host-to-
   host copies, which hold the host until done (twice the batch call's rate). A restore that is ready reads its first
   piece in the same slice (`read_piece`; only the overlapped form gets there).
-- `NIBBLER_HOST_WAIT=0`: the overlapped form as before (polled after each round), with plain copies for up to 32
+- `HYPERPAN_HOST_WAIT=0`: the overlapped form as before (polled after each round), with plain copies for up to 32
   device <-> host pieces and one batch call for the entries (plain host-to-host copies would hold the host).
 
 Measured (`engine_hostcache_tests speed 47000 3` / `speed 120000 2`, serving set with kv8 + Key16, 4 GiB tier; the
@@ -556,7 +556,7 @@ wait, as time; one session, other agents' jobs between the runs; 120K before: th
 | 47K tokens | restore alone | first token alone | restore beside the writer | first token beside the writer | GPU pool resume beside (same run) | writer: longest gap / lost |
 |---|---|---|---|---|---|---|
 | before (batch, one piece per page, polled) | 13.5 ms | 70.2 ms | 52.7-54.0 ms | 152.8-153.3 ms | 81.7 ms | 44-45 / 64 ms |
-| `NIBBLER_HOST_WAIT=0` (plain pages, polled) | 8.5 ms | 66.4 ms | 38.5-39.3 ms | 121.0-123.8 ms | 82.9 ms | 46-47 / 67-70 ms |
+| `HYPERPAN_HOST_WAIT=0` (plain pages, polled) | 8.5 ms | 66.4 ms | 38.5-39.3 ms | 121.0-123.8 ms | 82.9 ms | 46-47 / 67-70 ms |
 | default (plain, waited) | 6.2 ms | 65.2 ms | 7.8-8.0 ms | 89.5-96.7 ms | 86.8 ms | 54-57 / 40-46 ms |
 
 | 120K tokens | restore alone | first token alone | restore beside the writer | first token beside the writer | GPU pool resume beside | writer: longest gap / lost |
@@ -568,7 +568,7 @@ The waited copies run at 111-123 GB/s (47K: pages back 4.7-5.3 ms, each entry 0.
 out 7.9 ms). A resumed turn beside a writer now comes 3-19 ms after a GPU pool resume instead of 71-114 ms; the
 writer loses less time than before (the GPU pool resume itself costs it 37-39 ms), but its longest gap grows by the
 restore (+10-12 ms at 47K, +12-14 ms at 120K over the old form). `identity` (57 checks) PASS in both forms
-(`NIBBLER_HOST_WAIT=0` for the overlapped one), `key16` (8 checks) PASS in the waited one.
+(`HYPERPAN_HOST_WAIT=0` for the overlapped one), `key16` (8 checks) PASS in the waited one.
 - A copy kernel was not tried: the plain copies move 111-130 GB/s each way, about twice that in memory traffic (a
   copy reads and writes the same LPDDR5X), near the 272 GB/s the GPU reads at best; a kernel would have little left
   to win and would take SMs from the rounds.
@@ -604,10 +604,10 @@ that file into host-tier blocks, and `prepare()` copies it to the GPU as any hos
 - Files of earlier stops that no request read stay while the cap has room (newest first), else they are deleted.
 - Permissions: Windows: the folder, when the engine makes it, and every file get a protected DACL that grants the
   current user alone full access (SDDL `D:P(A;OICI;FA;;;<user SID>)`, no inherited entries; an existing folder keeps
-  its own). Linux: folder 0700, files 0600. A folder in the user's own profile (`%LOCALAPPDATA%\Nibbler\kv-cache`,
-  `~/.local/share/nibbler/kv-cache`) is the intended place.
-- The clean stop: Ctrl+C and SIGTERM as before; on Windows also the named event `Local\nibbler-stop-<pid>`
-  (`src/server/main.cpp`), which `tools/stop-nibbler.ps1` sets before it waits 30 s and kills. A TerminateProcess
+  its own). Linux: folder 0700, files 0600. A folder in the user's own profile (`%LOCALAPPDATA%\Hyperpan\kv-cache`,
+  `~/.local/share/hyperpan/kv-cache`) is the intended place.
+- The clean stop: Ctrl+C and SIGTERM as before; on Windows also the named event `Local\hyperpan-stop-<pid>`
+  (`src/server/main.cpp`), which `tools/stop-hyperpan.ps1` sets before it waits 30 s and kills. A TerminateProcess
   writes nothing (the files of earlier stops stay).
 
 Measured (`engine_diskcache_tests speed 16384` / `speed 32768`, the internal NVMe, kv8 + Key16 + the prompt forms,
@@ -628,10 +628,10 @@ is the `disk store: ... in X s` line: 0.16-0.20 s here (the engine's close other
 equal those from the GPU pool; equal to the cold read at 16K, not at 32K (as for any resume with the 8-bit prompt
 path: a cold read takes turn 1's reply, which decode wrote, through the prompt form, and `gdnc` cuts elsewhere).
 - `engine_diskcache_tests identity` (15 checks): turn 2 after the restart gives the same 32 tokens, logprobs and
-  alternatives as the same turn in the first engine (6,023 cached either way); with `NIBBLER_PROMPT_K8=0` (prompt
+  alternatives as the same turn in the first engine (6,023 cached either way); with `HYPERPAN_PROMPT_K8=0` (prompt
   and decode one form, as `forward_tests cache identity` runs) also as a cold read; a short file, a damaged header and another fingerprint are deleted at the start; a damaged
   piece is found at the read (the turn then reads cold, the file goes); the second stop stores both conversations.
-- The server (`nibbler.exe --kv-disk-dir`, defaults otherwise, port of its own): an 8,415-token chat turn (1,272 ms
+- The server (`hyperpan.exe --kv-disk-dir`, defaults otherwise, port of its own): an 8,415-token chat turn (1,272 ms
   cold), a stop through the named event (1.66 s, of it 0.08 s for the 347 MB file), a new server, the next turn (the
   first turn + its answer + a question): 8,411 cached, the answer after 215 ms (`prompt_ms` 82, of it 36 ms for the
   file's 266 MB: a part, the answer as the template spells it again differs from the generated tokens, so the file
@@ -670,7 +670,7 @@ runs are copied 31 tokens at a time. A wide copy round verifies up to 64 or 128 
   `engine_wide_tests` checks it: on a core with 128-row rounds, copy/01, 02, 03, 04 greedy, at T 1 / top-p 0.95 /
   seed 42 and at T 0.7, one cut by max_tokens inside a copy, through `Generator::round` and `Batch`: tokens and the
   slot's state (GDN, TAIL, KV, PLE ring, position, ids) equal the same request with rounds of at most 32 rows (44
-  checks, 3 wide rounds per request). Every test of the "Tests" list below passes with `NIBBLER_COPY_WIDE` unset
+  checks, 3 wide rounds per request). Every test of the "Tests" list below passes with `HYPERPAN_COPY_WIDE` unset
   and with 128 (window, drafted copy/copy2/chat/sampled, greedy, prompt identity short, cache identity, parallel
   identity, think batch/cache, tree_tests greedy sampled, spec_tests engine).
 - Policy (first version, replaced 2026-12-17 by "Wide round policy" below): a geometric acceptance of ~0.97 never
@@ -692,7 +692,7 @@ runs are copied 31 tokens at a time. A wide copy round verifies up to 64 or 128 
   In the server a 32-row lookup round takes 38 ms, a 64-row one 54-62 ms, a 128-row one 72-85 ms (medians; up to
   100 ms in a warm run): more than the prompt chunk of the same rows (64 ms at 128 tokens), mainly the window GDN
   (sequential over rows), the four head slices (each reads the screen again) and moe_prompt.
-- Measured (2026-12-17, the app benchmark's writing requests against `nibbler.exe` with the server defaults, T 1 /
+- Measured (2026-12-17, the app benchmark's writing requests against `hyperpan.exe` with the server defaults, T 1 /
   top-p 0.95 / seed 42, 2 reps per run; series off, 128, 64, 64, 128, off), mean tok/s and change against off:
 
   | case | off | 64 | 128 | tokens/round off -> 128 |
@@ -802,7 +802,7 @@ session, order off, 64, 128, 128, 64, off, tok/s (each column the mean of its tw
   second of writing time; those totals are dominated by the requests that never go wide.
 - 128 beats 64 on every copy case; 64 stays a choice for less memory. Both stay off by default (the user decides).
 - Tests, final build: `engine_wide_tests` (single batch; approx; w64; w64 approx) 44 / 44 checks each; with
-  NIBBLER_COPY_WIDE unset and 128: forward_tests window, drafted copy2 chat sampled, greedy, prompt identity short,
+  HYPERPAN_COPY_WIDE unset and 128: forward_tests window, drafted copy2 chat sampled, greedy, prompt identity short,
   cache identity, parallel identity, think batch, think cache, tree_tests greedy sampled, spec_tests engine all PASS.
 
 ## QSA bound form 3: the chunk's group keys once in f16 (2026-12-17, src/kern/qsa README "Keys once per chunk")
@@ -813,9 +813,9 @@ chunk's `qsa::prompt` converts the slot's group keys once (`kg16_kernel`) instea
 again. Exact: the same selections and outputs (`forward_tests prompt identity short long` printed the same lines with
 form 1 and form 3, timings aside). Speed: the bound kernel 0.83-0.89 per tile, the QSA chunk 0.98-0.99 (tprompt),
 whole reads (B A A B) 524,288 equal, 1,000,000 -3.4 % time (179.1 -> 173.0 s). The other bound forms
-(`NIBBLER_BOUND_FORM=0..2`, which allocated no `ckg16`) and `qsa::bound_form()` were removed 2026-12-22.
+(`HYPERPAN_BOUND_FORM=0..2`, which allocated no `ckg16`) and `qsa::bound_form()` were removed 2026-12-22.
 
-## Key16: decode selection from an f16 copy of the index keys (2026-12-17, `NIBBLER_QSA_KEY16=1`, `CoreOptions::qsa_key16`; the server's default since 2026-12-20, the core's off)
+## Key16: decode selection from an f16 copy of the index keys (2026-12-17, `HYPERPAN_QSA_KEY16=1`, `CoreOptions::qsa_key16`; the server's default since 2026-12-20, the core's off)
 
 At long context the QSA indexer's selection dominates the full-attention layers of a decode round: `score` reads every
 group key in f32 per 8 rows, `select` sorts every row's scores (src/kern/qsa README "Key16": at 1M and 8 rows ~8.7 ms
@@ -823,8 +823,8 @@ of the 10 layers, about 30 % of a round). With the option the pool keeps an f16 
 per group, and decode windows select like the prompt tiles: f16 lower bounds (`bound16`), the sure groups, the
 uncertain ones scored exactly from the f32 keys (`pick`). The 512 groups are those of score + select bit for bit, so
 the tokens do not change.
-- Wiring: `CoreOptions::qsa_key16` (1 on, 0 off, -1: `NIBBLER_QSA_KEY16=1` on, else off), `Settings::qsa_key16`
-  (engine.cpp), server `--qsa-key16`, `tools\start-nibbler.ps1 -QsaKey16` / settings.json `"qsaKey16": true`.
+- Wiring: `CoreOptions::qsa_key16` (1 on, 0 off, -1: `HYPERPAN_QSA_KEY16=1` on, else off), `Settings::qsa_key16`
+  (engine.cpp), server `--qsa-key16`, `tools\start-hyperpan.ps1 -QsaKey16` / settings.json `"qsaKey16": true`.
 - Memory: (kv_pages + 1) x 168,960 B, 660 B per token (the extra block holds the draft-tree leaves' keys), taken inside
   `kv_gib`: the pool's page cost is page + copy, so the same `kv_gib` holds 5.3 % fewer tokens with kv8 (2.9 % with
   BF16) and the device total does not grow. Off: no allocation, the pool as before.
@@ -833,7 +833,7 @@ the tokens do not change.
   page. Snapshots hold pages by reference, so they need nothing.
 - Exactness: `kern_qsa_tests tdecode` (kv8 and BF16; up to 128 rows, leaves, planted keys) bit-identical selections
   and u; `prompt_long decode=512` at 128K / 512K / 1M the same token hash off and on. With the server's stage 2 set,
-  `NIBBLER_QSA_KEY16` 0 and 1: `forward_tests prompt identity short` (51 checks), `prompt identity long` (6), `window`
+  `HYPERPAN_QSA_KEY16` 0 and 1: `forward_tests prompt identity short` (51 checks), `prompt identity long` (6), `window`
   (17,968), `tree_tests greedy` (31), `engine_wide_tests single` (22) PASS both, their outputs equal with times
   stripped; `forward_tests drafted copy` fails the same way in both (copy/03 golden prefix 0 of 415 with this stage-2
   set; not checked on master), the same tokens, only the drafts offered differ by a few (the window policy prices
@@ -887,7 +887,7 @@ the tokens do not change.
   straight from the file, cold, warm and with a 64 MiB cache that evicts all the time; `gpu --ssd 0|1` + `compare`
   read a 2,999-token prompt and take 64 greedy steps with the table pinned and on the SSD and compare the fingerprints
   of every logits row. 2026-12-20, 0.4.8 base: `cpu` 0 rows differ in all four passes; `gpu` 65 of 65 lines the same,
-  also with `NIBBLER_TABLES_GPU=1`; the Linux build (GCC 13, CUDA 13.0, DGX Spark) builds everything, no warning in these files.
+  also with `HYPERPAN_TABLES_GPU=1`; the Linux build (GCC 13, CUDA 13.0, DGX Spark) builds everything, no warning in these files.
 - Measured (2026-12-20, a Surface Laptop Ultra with 128 GB, 64 GiB share, driver 621.47, the server's defaults, base
   bfd9071, A B B A in one session; B = `--ngram-ssd`;
   prosebench, one 34,234-token read of src/engine/core.cpp, one greedy 1,536-token coding request):
@@ -917,11 +917,11 @@ the tokens do not change.
   visible against the session's noise (the two pinned runs differ by 6 %).
 - Checked with the other arguments: `--ngram-cache-mib` outside 64..65536 stops the server (and `--plan`) at start;
   batches are capped at 16,384 rows, the largest prompt chunk, so a large cache does not grow the per-batch reserves.
-- Settings: settings.json `"ngramSsd": true` and `"ngramCacheMib"` (start-nibbler.ps1 `-NgramSsd -NgramCacheMib`, the
-  Linux start-nibbler.sh, the installers' `--plan` arguments).
+- Settings: settings.json `"ngramSsd": true` and `"ngramCacheMib"` (start-hyperpan.ps1 `-NgramSsd -NgramCacheMib`, the
+  Linux start-hyperpan.sh, the installers' `--plan` arguments).
 - Where it pays: with `--tables-gpu` the block shrinks by the 19.07 GiB. On a 64 GB machine (docs/memory.md "64 GB
   machines") the start of that section needs a 32 GB share instead of 48, or a 48 GB share holds 512K tokens of
-  context. Tested with the share made to look like that machine's (`NIBBLER_DEV_SHARE_FREE_GIB=47.41` on the 128 GB laptop;
+  context. Tested with the share made to look like that machine's (`HYPERPAN_DEV_SHARE_FREE_GIB=47.41` on the 128 GB laptop;
   what this cannot copy is the smaller machine's RAM): `--tables-gpu --ngram-ssd --ctx 524288 --slots 1 --kv8
   --kv-gib 6 --snapshots 32 --image-cache-mib 512` started (block 30.93 GiB of 45.81 GiB free after the vision tower,
   dedicated memory grew by the block and nothing spilled; pinned 2.48 GiB; process 4.43 GB), read a 143,079-token
@@ -940,12 +940,12 @@ its E4M3 scales and the report says why. If the pool is smaller than the scratch
 677 MB of the scale region unused)`. The freed bytes are not handed back: the loader's plan places the region before
 the codes exist. The same tokens (identity tests); speed per kernel in src/kern/moe README "Scale codes".
 
-## 16-bit GDN state (Ultra mode lever U10, 2026-12-22; off by default, on with `--ultra`: `--gdn16` / `--no-gdn16`, settings.json `gdn16`, `CoreOptions::gdn16`, `NIBBLER_GDN16=1|b|h`)
+## 16-bit GDN state (Ultra mode lever U10, 2026-12-22; off by default, on with `--ultra`: `--gdn16` / `--no-gdn16`, settings.json `gdn16`, `CoreOptions::gdn16`, `HYPERPAN_GDN16=1|b|h`)
 
-Ported from the Nibbler-Ultra fork (e006c51). S of the 30 linear-attention layers ([32][128][128] per layer) is kept
+Ported from the Hyperpan-Ultra fork (e006c51). S of the 30 linear-attention layers ([32][128][128] per layer) is kept
 in 16 bits wherever it is stored: the slots, the snapshot entries (GPU pool and host tier) and the prompt's snapshot
 staging. The conv history stays f32 behind it (`gdn.h` `state_floats`, `hist_offset`). The step runs in f32 registers
-as before; only the stored value is rounded (RN). `--gdn16` / `NIBBLER_GDN16=1` (or `b`) use bf16; `NIBBLER_GDN16=h`
+as before; only the stored value is rounded (RN). `--gdn16` / `HYPERPAN_GDN16=1` (or `b`) use bf16; `HYPERPAN_GDN16=h`
 uses f16 (tested, the same quality; bf16 is the server's form because its range is f32's).
 
 **Rounded per row, not per store.** The fork rounded S when it was stored. That makes S depend on how the tokens were
@@ -957,7 +957,7 @@ reference. The chunked form on tensor cores (`prompt_gdnc`, `wy_kernel`) cannot 
 each 16-row run. That gives a read split at a run boundary what the unbroken read gives, as f32 does there; like
 f32, it does not match the serial scan's bits.
 
-Memory (start log, `nibbler-run`): GDN states 65.9 -> 34.4 MB per slot and per snapshot entry (-31.5 MB, -48 %); with
+Memory (start log, `hyperpan-run`): GDN states 65.9 -> 34.4 MB per slot and per snapshot entry (-31.5 MB, -48 %); with
 8 slots and 128 snapshots about 4.2 GB less, mostly pinned RAM. The memory plan takes the smaller entry automatically
 (`snap_layout`).
 
@@ -989,14 +989,14 @@ The gain comes from the state bytes. Each slot's S is read and written once per 
 slot the scan hides most of that; at four slots it shows (-1.2 ms). The 7,393-token prompt read at 7,698 tok/s with
 gdn16 and 7,750 without (one run each, noise level).
 
-Identity with `NIBBLER_GDN16=1` (RadixArk checkpoint, served set with kv8 and Key16), all checked against gdn16's own
+Identity with `HYPERPAN_GDN16=1` (RadixArk checkpoint, served set with kv8 and Key16), all checked against gdn16's own
 runs: `forward_tests window short` 13,238 checks, `drafted m5` 4 (golden greedy prefix still 439/439), `parallel
-identity` 22, `prompt identity short` 51, `cache identity` 43, `cache k8` (`NIBBLER_PROMPT_K8_MIN=0`) 58. All passed.
-`nibbler-run --fingerprint` gave the same state for drafted and `--no-draft` runs (400 tokens). `engine_hostcache_tests
+identity` 22, `prompt identity short` 51, `cache identity` 43, `cache k8` (`HYPERPAN_PROMPT_K8_MIN=0`) 58. All passed.
+`hyperpan-run --fingerprint` gave the same state for drafted and `--no-draft` runs (400 tokens). `engine_hostcache_tests
 identity`: 55 of 57. Every restore check passed; the two failures are the test's capacity case, which expects 16
 conversations to overflow a 1.5 GiB tier ("never filled up: 453 of 509 blocks"). With 34 MB smaller entries they fit.
 With gdn16 off the bits are unchanged: the code prompt's fingerprint is the same as before the change, and
-`kern_gdn_tests` passed 4,160 checks. `cache k8` with `NIBBLER_PROMPT_GDNC=1` forced fails 2 of 58, and it fails the
+`kern_gdn_tests` passed 4,160 checks. `cache k8` with `HYPERPAN_PROMPT_GDNC=1` forced fails 2 of 58, and it fails the
 same 2 with the f32 state (turn 1 with snapshot points against without them). That is a property of the chunked form
 at arbitrary cuts, not of gdn16.
 
@@ -1008,11 +1008,11 @@ the GPU, the 96 snapshots 7.77 -> 4.75 GB pinned.
 ## Speculative sampling (server default for sampled requests, design A14 "rs" / spec 11 I8)
 
 Since 2026-12-08 the server (engine.cpp) runs sampled requests with rs: about +7 % in think mode over four seeds,
-+10 % at T 0.7; the price is that a seed no longer repeats the text. `NIBBLER_SPEC=match` on the server brings
-back seed-exact output. Tests and probes keep `GenConfig::spec = -1` (match unless NIBBLER_SPEC says rs).
++10 % at T 0.7; the price is that a seed no longer repeats the text. `HYPERPAN_SPEC=match` on the server brings
+back seed-exact output. Tests and probes keep `GenConfig::spec = -1` (match unless HYPERPAN_SPEC says rs).
 
 Sampled requests may accept their DFlash drafts by the speculative-sampling rule (Leviathan et al., Chen et al.)
-instead of sample-and-match. `GenConfig::spec` (-1: `NIBBLER_SPEC` = `match` | `rs`, default match; 0 match; 1 rs).
+instead of sample-and-match. `GenConfig::spec` (-1: `HYPERPAN_SPEC` = `match` | `rs`, default match; 0 match; 1 rs).
 Greedy requests are the same in both modes (the flags are ignored for them, `spec_tests stat`).
 
 - **Drafts drawn from q.** With `WindowIn::spec & kSpecDraw` the drafter's walk (src/kern/draft README "Sampled
@@ -1024,7 +1024,7 @@ Greedy requests are the same in both modes (the flags are ignored for them, `spe
   that is fixed before the draft is drawn and depends on nothing but the context and the drafts before it. The
   block's hidden rows depend only on the anchor and the committed context; the candidates and the lattice rows are
   functions of them; q_e is a function of them and of d_{e-1}. So q_e is a function of the accepted prefix (with the
-  head-values form, once `NIBBLER_SPEC_Q=head`, not even of d_{e-1}); the rule needs nothing more. A q restricted to the
+  head-values form, once `HYPERPAN_SPEC_Q=head`, not even of d_{e-1}); the rule needs nothing more. A q restricted to the
   16 screened candidates is fine: it is renormalised, and the residual is taken over the full p.
 - **The accept** (kernels.cu, `AcceptSlot::spec` = `kSpecRs`, set by `kSpecAccept`): every row computes p_j as always
   (penalties, temperature, top-k, top-p, min-p over the head's top-20). Until 2026-12-22 the drafts were tested one
@@ -1080,17 +1080,17 @@ Greedy requests are the same in both modes (the flags are ignored for them, `spe
   threshold (offer while the marginal tokens exceed the long-run tokens per ms instead of the round's E / T) all land
   within 121.7-122.1 / 135.6-136.4; a least-squares fit of the survival on these and the entropy explains 24 % of its
   variance against 46 % for sum min(p, q).
-- The knobs these measurements used, `NIBBLER_SPEC_Q=head` (q from the head values of the row alone, no lattice),
-  `NIBBLER_SPEC_QT=x` (q's temperature = x times the request's) and `NIBBLER_TREE=0` (no leaves), were removed on
+- The knobs these measurements used, `HYPERPAN_SPEC_Q=head` (q from the head values of the row alone, no lattice),
+  `HYPERPAN_SPEC_QT=x` (q's temperature = x times the request's) and `HYPERPAN_TREE=0` (no leaves), were removed on
   2026-12-22 (`GenConfig::tree` = 0 remains for tests).
 - Tests: `spec_tests stat|draw|engine` (tests/forward/spec_tests.cpp; stat also runs leaves, a stopping rule on
   d_{j-1}, and as a control a rule that looks at d_j, which it must catch); `forward_tests drafted sampled` prints but
-  does not compare sampled output under `NIBBLER_SPEC=rs`.
+  does not compare sampled output under `HYPERPAN_SPEC=rs`.
 
-Measured (2026-12-08, this Surface, through tools\gpu.ps1, NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared).
+Measured (2026-12-08, this Surface, through tools\gpu.ps1, HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared).
 Before rs-tune (master 11296a2: q at the request's temperature, no leaves), seed 42, 3 rounds: rs against match
 +12 % / +5 % / -3 % on the three think prompts, -2 % at T 0.7. rs-tune (leaves, q at 0.8 x T), interleaved base /
-rs, 3 rounds, median; base = master 11296a2 (match), rs = this build with `NIBBLER_SPEC=rs`. `think_probe <p> gen
+rs, 3 rounds, median; base = master 11296a2 (match), rs = this build with `HYPERPAN_SPEC=rs`. `think_probe <p> gen
 1500` (T 1, top-p 0.95, top-k 20, seed 42) and `forward_tests drafted sampled` (T 0.7, 96 tokens, chat/03 + chat/07,
 total tok/s with drafting on):
 
@@ -1129,19 +1129,19 @@ prompt at one seed; and it gives up repeatable seeded output).
     times a power-of-two scale per 64 values (src/kern/qsa README "kv8"; `Layer::kv8`, `Commit::kv8`): 11,680 instead
     of 21,760 B per token, so the same `kv_gib` holds 1.86x the tokens (the start-up line prints the format, the pages
     and the tokens). The format is fixed per start: pages, the resume copy (`page_b`), the fingerprint (codes and
-    exponents) and the leaves follow it. The gate's stage-1 runs (NIBBLER_GATE_NULL / FAKEQ) drop it before the pool
-    is sized. `NIBBLER_KV8_EMU=<group>` (tests/gate, BF16 pages only): prep rounds K and V to kv8's values with that
+    exponents) and the leaves follow it. The gate's stage-1 runs (HYPERPAN_GATE_NULL / FAKEQ) drop it before the pool
+    is sized. `HYPERPAN_KV8_EMU=<group>` (tests/gate, BF16 pages only): prep rounds K and V to kv8's values with that
     group size (8..256); with 64 the cells hold exactly the values kv8 decodes to, so the logits equal kv8's bit for bit.
-    Serving switch (2026-12-16): `NIBBLER_KV8=1` adds kv8 to the server's set (nibbler.exe, nibbler-run) for one
-    start without spelling out NIBBLER_STAGE2, and `NIBBLER_KV8=0` drops it (`serve_stage2()`, core.cpp). To make it
+    Serving switch (2026-12-16): `HYPERPAN_KV8=1` adds kv8 to the server's set (hyperpan.exe, hyperpan-run) for one
+    start without spelling out HYPERPAN_STAGE2, and `HYPERPAN_KV8=0` drops it (`serve_stage2()`, core.cpp). To make it
     the core's default too, flip `kServeKv8` in core.h to true. Since 2026-12-20 (docs/LEVERS.md 40, the user's
-    decision) the server adds kv8 itself (engine.cpp `core_options`: `Settings::kv8` -1 = on unless NIBBLER_KV8 is set,
-    `--no-kv8` off); `kServeKv8` stays false so nibbler-run and the tests keep their stored forms.
+    decision) the server adds kv8 itself (engine.cpp `core_options`: `Settings::kv8` -1 = on unless HYPERPAN_KV8 is set,
+    `--no-kv8` off); `kServeKv8` stays false so hyperpan-run and the tests keep their stored forms.
   - `kStageMoeA8` (2026-12-09, in `kStageServe` since int28): the routed experts on the 8-bit tensor rate, all 40 layers,
     decode and prompt alike (`MoeLayer::a8 = 2`; src/kern/moe README "W4A8"). Form H4: gate+up W4A8 (x as MXFP8,
     the NVFP4 weights transcoded to E4M3 per 32 values), h as int8 with a power of two per 32, down weights transcoded
-    to int8 likewise, s8 x s8 (inside the quality budget). The forms E2 and E1 (`NIBBLER_MOE_A8=gu` / `=full`) and
-    the W8A8 row form of `dense_a8` (`NIBBLER_A8_GROUP=row`, `NIBBLER_A8_SHARED`) were removed on 2026-12-22. Speed:
+    to int8 likewise, s8 x s8 (inside the quality budget). The forms E2 and E1 (`HYPERPAN_MOE_A8=gu` / `=full`) and
+    the W8A8 row form of `dense_a8` (`HYPERPAN_A8_GROUP=row`, `HYPERPAN_A8_SHARED`) were removed on 2026-12-22. Speed:
     see the moe README.
   - `kStageDenseW4` (2026-12-09, in `kStageServe` since branch pr-w4def): the dense matrices as NVFP4 (E2M1 codes, an
     E4M3 scale per 16 values, one f32 scale per matrix; run by K3 on f16 rows, so `dense_a8` does not apply to them;
@@ -1157,7 +1157,7 @@ prompt at one seed; and it gives up repeatable seeded output).
     layers 3, 7, 23, 27, 31, 35, 39 (77 matrices, 573.5 MB per pass instead of 1,045.0 MB: K8 997.8 + BF16 47.2);
     GDN out_proj and the shared expert stay K8 (with dense_a8), o_proj 11/15/19 BF16. Forced output dNLL +0.0004
     (budget +0.005), free gate passes. `--w4-file` (`CoreOptions::w4_file`) another side file; variables:
-    `NIBBLER_W4_SHA256=<hex>` its hash, `NIBBLER_W4_SKIP=<type>[@a[-b]],...` another skip
+    `HYPERPAN_W4_SHA256=<hex>` its hash, `HYPERPAN_W4_SKIP=<type>[@a[-b]],...` another skip
     list (`none`: nothing skipped; types gdn_in, gdn_out, attn_q, attn_k, attn_o, attn_v, attn_ik, shared).
     **No RTN fallback**: when the side file is missing, unreadable or its hash is wrong, dense_w4 is switched off at
     open (before anything is sized for it; a wrong hash is known only after the load and starts the engine again
@@ -1167,13 +1167,13 @@ prompt at one seed; and it gives up repeatable seeded output).
     line `dense_w4: N matrices as NVFP4 (N from the side file), X MB per pass (before Y MB: K8, BF16 Z MB); skip
     <list> (default): M matrices stay K8` is printed also without verbose.
   - **prompt_k8** (2026-12-09, branch pr-promptk8, default on with dense_w4; `CoreOptions::prompt_k8`,
-    `NIBBLER_PROMPT_K8=0` off): the dense_w4 matrices that were K8 before (GDN in_proj, attention q, k and o_proj
+    `HYPERPAN_PROMPT_K8=0` off): the dense_w4 matrices that were K8 before (GDN in_proj, attention q, k and o_proj
     of the seven kAttnOLayers: 57 of the 77 by default; also gdn_out if the skip list does not keep it) keep their
     K8 form too, and **prompt chunks run K8 with dense_a8 (the int8 tensor rate), windows run NVFP4**. The BF16-origin
     ones (v, index q/k) and the shared expert stay NVFP4 everywhere. Memory: none extra - convert_stage2 (`both`)
     quantizes K8 first (into the KV pool), writes NVFP4 over the front of the BF16 bytes and copies K8 behind it (at
     the next 256 B; 9/16 + 1 of the 2 bytes per value fit in place). Score mode (A7, the gate) runs the decode form
-    (NVFP4), so the gate and `gate_probe identity` measure what decoding does; `NIBBLER_SCORE_FORM=prompt` (gate
+    (NVFP4), so the gate and `gate_probe identity` measure what decoding does; `HYPERPAN_SCORE_FORM=prompt` (gate
     measurements only) scores on the K8 form instead. The start report and stderr print the `prompt_k8:` line.
     **A deliberate exception to A1 (the user's decision):** with prompt_k8 a prompt chunk and a window give
     different bits for the same rows (K8 + int8 rows against NVFP4 + f16 rows). Still exact: chunks of every size
@@ -1192,7 +1192,7 @@ prompt at one seed; and it gives up repeatable seeded output).
     (prompt_k8_min) bit for bit against 32-row windows when prompt_k8 is on (only windows when off); `forward_tests cache` runs with prompt_k8 off (the cache machinery, fresh = cached), `cache k8` with it on
     (two passes, each with a new cache: same tokens, states and cached counts; and every request with nothing to
     resume equals its fresh read without the cache). Speed and quality: src/kern/prod README "Prompt chunks on K8".
-  - **prompt_k8_min** (2026-12-10, branch pr-k8min; `CoreOptions::prompt_k8_min`, `NIBBLER_PROMPT_K8_MIN`, default
+  - **prompt_k8_min** (2026-12-10, branch pr-k8min; `CoreOptions::prompt_k8_min`, `HYPERPAN_PROMPT_K8_MIN`, default
     `kPromptK8MinDefault` = 4,096, 0 = K8 for every read): a read shorter than it (Batch: the request's uncached rest,
     decided once in `start_read` as `Running::w4`; `Core::prompt`: the call's length, or its `nv4` argument) runs NVFP4
     chunk graphs (`g_chunk4` / `g_part4`, captured for the buckets such a read can use), the windows' bits: exactly
@@ -1201,19 +1201,19 @@ prompt at one seed; and it gives up repeatable seeded output).
     tokens per round (3.92 vs 4.10; ms per round equal), 215-217 vs 225 tok/s. With prompt_k8_min the same requests
     give 4.105 tokens per round and 228.8 tok/s, the K8-off texts. Reads of 4K tokens and more keep K8 (the reading tests
     4K/32K/128K).
-- `stage2_from_env()`: `NIBBLER_STAGE2=gdn,attn,attn_q,attn_k,attn_v,attn_o,shared,moe_y,kv8,moe_a8,dense_a8,dense_w4,hc,head` -> those groups (attn =
-  all four parts; `stage_name` prints the parts unless all four are on), `NIBBLER_STAGE=2` -> all available,
-  `NIBBLER_STAGE=1` -> none (stage 1); nothing set -> `kStageDefault` = the head only, the one group that passed
+- `stage2_from_env()`: `HYPERPAN_STAGE2=gdn,attn,attn_q,attn_k,attn_v,attn_o,shared,moe_y,kv8,moe_a8,dense_a8,dense_w4,hc,head` -> those groups (attn =
+  all four parts; `stage_name` prints the parts unless all four are on), `HYPERPAN_STAGE=2` -> all available,
+  `HYPERPAN_STAGE=1` -> none (stage 1); nothing set -> `kStageDefault` = the head only, the one group that passed
   the gate (tests/gate/README.md). `Core::stage2()` and the report's `precision:` line say what runs.
-  The server (RealEngine, engine.cpp) runs `kStageServe` (via `serve_stage2()`: NIBBLER_KV8 adds or drops kv8,
+  The server (RealEngine, engine.cpp) runs `kStageServe` (via `serve_stage2()`: HYPERPAN_KV8 adds or drops kv8,
   2026-12-16) unless the variables choose: M9 gdn, hc, head, attn_q,
   attn_k, attn_o (seven layers), shared (layers 0..19), and since 2026-12-09 moe_y, each and all together
   through the gate; also since 2026-12-09 (int28) the 8-bit package dense_a8 (form D2) and moe_a8 (form H4),
   +12-14 % prompt speed at 4K-128K against int25, inside the quality budget (S + D2 + E2 + H4 together: KLD 0.0149
   (0.0125 measured against S's ids, tests/gate README), forced output dNLL -0.0011; the kernels: 0.0170, -0.0023).
-  To serve without them, set NIBBLER_STAGE2 to the old list `gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y`. Since
+  To serve without them, set HYPERPAN_STAGE2 to the old list `gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y`. Since
   branch pr-w4def also dense_w4 with the calibrated side file and the default skip list (above): forced
-  output dNLL +0.0004, 471.5 MB fewer bytes per pass. A NIBBLER_STAGE2 list without `dense_w4` runs as before (the
+  output dNLL +0.0004, 471.5 MB fewer bytes per pass. A HYPERPAN_STAGE2 list without `dense_w4` runs as before (the
   int29 form is `gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8`); a missing or wrong side file
   gives that form too, with the warning.
 - Conversion at start (`convert_stage2`, after the expert re-layout, before graph capture), each in place with the KV
@@ -1228,11 +1228,11 @@ prompt at one seed; and it gives up repeatable seeded output).
   rows, `WindowIn::full_head` = the request wants logprobs, and every row with `CoreOptions::head_exact`, which the window
   identity tests set because they compare whole logits rows) and `hk` (greedy rows without penalties screen for their top 1, the
   others for 20). Debug rounds use `head2_full`.
-  `NIBBLER_HEAD_APPROX=C` (1..480, default 128 since 2026-12-09, 0 = off; src/kern/head README "Approximate head"): the
+  `HYPERPAN_HEAD_APPROX=C` (1..480, default 128 since 2026-12-09, 0 = off; src/kern/head README "Approximate head"): the
   head screens with an NVFP4 copy of itself (286.1 MB more device memory, built at load) and takes every result from the
   exact values of the C best screened ids. Full rows (logprob requests, `head_exact`) and score mode keep the exact head
   (`Head2::exact_full`: every logit exact), so logprobs cover the whole vocabulary. Studies:
-  `NIBBLER_DUMP_H=<file>` makes score mode append every chunk's f32 head input rows h to the file.
+  `HYPERPAN_DUMP_H=<file>` makes score mode append every chunk's f32 head input rows h to the file.
 - Score mode (`CoreOptions::score`, chunk path required, 254 MB logits scratch): `Core::score(slot, tokens, gather,
   ScoreRows*)` reads the tokens in chunks; per chunk the final mixer read, then the head on every row in blocks of
   256 rows (`prod_rows` on the bf16 rows, or `head2_full` per 32 rows on the f32 rows with the stage-2 head, as
@@ -1241,15 +1241,15 @@ prompt at one seed; and it gives up repeatable seeded output).
   are the decode path's bits in every stage (`gate_probe identity`, tests/gate). `ScoreRows::experts` returns the
   routed experts of every row and layer; the overload with `force` replays given experts (`moe_prompt`'s
   `MoeLayer::force`, the gate's forced routing; forcing a run's own experts gives its bits again). Gate audit hooks (stage 1 only):
-  `NIBBLER_GATE_NULL=n` changes one weight by one ulp (1: layer 0 in_proj_a [0][0], other n: a GDN in_proj weight
-  by a hash of n); `NIBBLER_GATE_FAKEQ=gdn.ab,gdn.qkvz,gdn.out,attn.qkv,attn.o` replaces those weights by their
+  `HYPERPAN_GATE_NULL=n` changes one weight by one ulp (1: layer 0 in_proj_a [0][0], other n: a GDN in_proj weight
+  by a hash of n); `HYPERPAN_GATE_FAKEQ=gdn.ab,gdn.qkvz,gdn.out,attn.qkv,attn.o` replaces those weights by their
   int8-row values (K8's codes and scale, rounded back to bf16); M9: also `attn.q`, `attn.k`, `attn.v`, `attn.o` with
   options `.gN` (a power-of-two scale per N values of a row), `.bB` (B-bit codes), `.dK` (scale times 1 + K/1000:
-  other roundings of the same precision), `@a-b` (attention layers a..b); `NIBBLER_GATE_LAYERS=a-b` converts the attn
+  other roundings of the same precision), `@a-b` (attention layers a..b); `HYPERPAN_GATE_LAYERS=a-b` converts the attn
   parts and the shared expert in model layers a..b instead of their default layers.
 
 Measured 2026-12-08 (build from ff6ec62 + M7 files + m7b's head/hc; `forward_tests speed 5` rounds at position 490,
-`nibbler-run --profile` byte model and pass, `drafted m5` tok/s drafting off / on, through tools\gpu.ps1):
+`hyperpan-run --profile` byte model and pass, `drafted m5` tok/s drafting off / on, through tools\gpu.ps1):
 
 | form | GB per pass | profile pass ms | round W=1 ms | W=8 ms | m5 off / on tok/s | m5 chat/03 tokens/round |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1266,8 +1266,8 @@ flips; the gdn and hc groups each flip it alone, attn and the null candidate do 
 bounds (logits up to 0.47, streams 3.5e-2); window, prompt identity, cache, parallel, greedy and the other drafted
 tests pass.
 
-M9 (2026-12-08, build s2 of stage2-more; `nibbler-run --profile 20` pass median of 3 interleaved rounds,
-`drafted m5` 3 interleaved rounds, NIBBLER_STAGE2 sets, through tools\gpu.ps1). Bytes = the profile's byte model.
+M9 (2026-12-08, build s2 of stage2-more; `hyperpan-run --profile 20` pass median of 3 interleaved rounds,
+`drafted m5` 3 interleaved rounds, HYPERPAN_STAGE2 sets, through tools\gpu.ps1). Bytes = the profile's byte model.
 
 | set | GB per pass | profile pass ms (3 rounds) | m5 drafting off tok/s | chat/03 on tok/s | copy/01 on tok/s |
 | --- | --- | --- | --- | --- | --- |
@@ -1285,25 +1285,25 @@ tokens per round instead of 22.0 with the same 439/439 golden prefix), so their 
 
 Why: issue #14 (an RTX 5090 port, our kernels unchanged) saw, on one prompt with tools and thinking off ("Read the
 file ... and tell me what it does"), P(reply starts with `<tool_call>`) fall from 25-26 % with the shortcuts off
-(`NIBBLER_STAGE2=kv8`; numpy reference on NVIDIA's weights 22 %) to 2-3 % with the defaults, and 4/10 real calls
+(`HYPERPAN_STAGE2=kv8`; numpy reference on NVIDIA's weights 22 %) to 2-3 % with the defaults, and 4/10 real calls
 against llama.cpp's 10/10. Measured here on the N1X with `tools/toolgate.py`.
 
-**The shortcuts and their switches** (each off on its own: `NIBBLER_STAGE2` = the serving list without it):
+**The shortcuts and their switches** (each off on its own: `HYPERPAN_STAGE2` = the serving list without it):
 
 | Shortcut | What it changes | Off |
 |---|---|---|
-| gdn, attn_q, attn_k, attn_o, shared | those matrices as K8 (int8 rows) | drop it from `NIBBLER_STAGE2` |
+| gdn, attn_q, attn_k, attn_o, shared | those matrices as K8 (int8 rows) | drop it from `HYPERPAN_STAGE2` |
 | dense_w4 | GDN in_proj, attention q/k/v, index q/k, o_proj (7 layers) as our calibrated NVFP4 (side file); overrides K8 in decode windows and short reads, so attn_o changes nothing while it is on | drop `dense_w4` (also turns prompt_k8 off) |
 | dense_a8 | int8 activations into the K8 products | drop `dense_a8` |
 | moe_a8 | routed experts on the 8-bit rate (H4) | drop `moe_a8` |
 | moe_y | expert outputs stored as f16 | drop `moe_y` |
 | hc | hyper-connection modules as E4M3 | drop `hc` |
-| head | lm_head as two int16 planes; plus `NIBBLER_HEAD_APPROX` (NVFP4 screen, exact top 128) for sampled rows | drop `head` / `NIBBLER_HEAD_APPROX=0`. Requests with logprobs always run the exact head, so the P below never sees the screen |
-| prompt_k8 (reads of 4,096+ tokens), prompt_k8_min | prompt chunks on K8 instead of NVFP4 | `NIBBLER_PROMPT_K8=0`; `NIBBLER_PROMPT_K8_MIN=0` = K8 for every read |
+| head | lm_head as two int16 planes; plus `HYPERPAN_HEAD_APPROX` (NVFP4 screen, exact top 128) for sampled rows | drop `head` / `HYPERPAN_HEAD_APPROX=0`. Requests with logprobs always run the exact head, so the P below never sees the screen |
+| prompt_k8 (reads of 4,096+ tokens), prompt_k8_min | prompt chunks on K8 instead of NVFP4 | `HYPERPAN_PROMPT_K8=0`; `HYPERPAN_PROMPT_K8_MIN=0` = K8 for every read |
 | kv8, prompt_r16 / hc2 / gdnc / a16 / k4x2 | the server's defaults since 2026-12-20 (k4x2 since 0.4.2); the core's own stay off | `--no-...` flags |
-| drafts | speculative sampling keeps the distribution; the first token comes from the first decode window | `NIBBLER_SPEC=match` (seed-repeatable) |
+| drafts | speculative sampling keeps the distribution; the first token comes from the first decode window | `HYPERPAN_SPEC=match` (seed-repeatable) |
 
-All off = stage 1 (`NIBBLER_STAGE=1`); issue #14's "off" is stage 1 + kv8. The first generated token is always the
+All off = stage 1 (`HYPERPAN_STAGE=1`); issue #14's "off" is stage 1 + kv8. The first generated token is always the
 decode form: the prompt's last token is read by the first decode window (batch.cpp), so dense_w4 / moe_a8 decide it
 even after a K8 prompt read.
 
@@ -1351,14 +1351,14 @@ the grid repeats 9 of the named prompts):
 | without dense_w4 | 99.6 % | 1: g1001 55 % |
 | without moe_a8 / dense_a8 / gdn | 99.1 / 99.8 / 99.4 % | 1 each |
 | without hc / attn_q / attn_k / shared / moe_y | 99.5 / 99.5 / 98.3 / 97.8 / 99.0 % | 2 / 2 / 2 / 3 / 2 |
-| K8 for every read (`NIBBLER_PROMPT_K8_MIN=0`), grid only | 100.0 % | 0 of 96 |
+| K8 for every read (`HYPERPAN_PROMPT_K8_MIN=0`), grid only | 100.0 % | 0 of 96 |
 
 So the model does it on its own (stage 1 fails g1001 and g3002; the reference gives p02 100 %), and the shortcuts
 roughly double the prompts where it happens; turning one group off moves the knife edge rather than removing it
 (p02: 35 % defaults, 99.7 % without dense_w4, 5 % without attn_k, 8 % without shared). Sampled at the defaults: p02
 6/20 readable calls, g1001 2/20, g3002 13/20, g2000 10/20; stage 1: 19, 2, 7, 20 of 20.
 
-**Fix: the call guard** (src/server README "Call guard"; `NIBBLER_CALL_GUARD=0` off): when the model's id after its
+**Fix: the call guard** (src/server README "Call guard"; `HYPERPAN_CALL_GUARD=0` off): when the model's id after its
 `<tool_call>` is not "\n", the server writes "\n<function" itself in a second pass (as for a forced call) and the
 model goes on with "=name>". Not "\n<function=": the model writes the "=" fused with the name ("=read" is one token),
 and a lone "=" pushed it to other tools (p02: 13 of 20 calls went to `run_command` with shell commands instead of
@@ -1600,7 +1600,7 @@ the accept (the window's own ring commit and the drafter block). Neither is need
 drafter block needs the ring.
 
 Measured (2026-12-23, build lat, `lab/ktrace` on `forward_tests cache speed`, the served precision set via
-`NIBBLER_STAGE2` and `NIBBLER_QSA_KEY16=1`, chat/14: reads of 11,761-11,799 tokens, three reads; then 19 decode
+`HYPERPAN_STAGE2` and `HYPERPAN_QSA_KEY16=1`, chat/14: reads of 11,761-11,799 tokens, three reads; then 19 decode
 windows):
 
 | piece | time |
@@ -1621,7 +1621,7 @@ over all 2,047 rows at once (the fc and dense products as many-row tiles that re
 order. Its rows must keep the bits of the window's 32-row commit (the identity tests compare the DFlash ring after a
 chunked read with token-by-token windows), so each row's reduction order must stay as it is.
 
-### Ring commit in one pass (2026-12-24, docs/LEVERS.md lever 68b, branch pr-q68; the default, `NIBBLER_RING_PASS=0` for the 32-row calls)
+### Ring commit in one pass (2026-12-24, docs/LEVERS.md lever 68b, branch pr-q68; the default, `HYPERPAN_RING_PASS=0` for the 32-row calls)
 
 The read's ring commit (`job_ring`, the graph `g_ring[j]` of j calls) now runs from 4 calls (128 rows) as one
 `kern::draft_commit_rows` pass over all live rows (RingControl `n`): fc and the 5 k/v products read their weights once
@@ -1650,7 +1650,7 @@ The 128-row windows (wide copy rounds, many-row windows of several slots, joint 
 2026-12-24, branch pr-q68d) commit their rows with the same pass since: `record()` passes all live rows (`Control::dc_n`)
 and the accept's `ring_end` (`draft_commit_rows` gates rows as `draft_commit` does), with its work in `ring_work`
 (1.8 MB at 128 rows), which only the read's ring graph uses besides, on the same stream: no new memory. The 64-row
-graphs keep the 32-row slices (faster there), and `NIBBLER_RING_PASS=0` turns both passes off. The commit of a
+graphs keep the 32-row slices (faster there), and `HYPERPAN_RING_PASS=0` turns both passes off. The commit of a
 128-row round with the weights out of L2, as in a round (`kern_draft_tests windowspeed`): 388.7 -> 259.5 us at 128
 live rows, 346.4 -> 263.0 at 65, so 83-129 us less per 128-row round (src/kern/draft README "A many-row window's
 commit"); every ring byte equal (`kern_draft_tests commit`, 7 window cases with ring ends, two slots in a window).
@@ -1676,7 +1676,7 @@ window (behind its graph on the engine's stream: the host sees the window's done
 cost of the same ~0.6 ms on the second window, with every reader of the entry (resume, the host tier, the next save)
 ordered after it.
 
-### Read order: shortest rest first, aged (2026-12-22, lever 55, branch pr-l55; the default, `NIBBLER_READ_ORDER=fifo` for the old order)
+### Read order: shortest rest first, aged (2026-12-22, lever 55, branch pr-l55; the default, `HYPERPAN_READ_ORDER=fifo` for the old order)
 
 Prompt reads run one at a time. Before, the waiting ones went in admission order (`read_order_`), so a 30K read that
 came first held up every short one behind it. Now `Batch::next_read` picks, whenever no read runs, by the rule of
@@ -1720,7 +1720,7 @@ stays in arrival order):
 
 | order | mean | median | max | 1K | 2K | 4K | 8K | 30K | siblings 2-4 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| arrival (`NIBBLER_READ_ORDER=fifo`) | 6,921 ms | 6,662 | 17,316 | 6,870 | 2,144 | 6,475 | 8,342 | 5,768 | 1,463-6,848 |
+| arrival (`HYPERPAN_READ_ORDER=fifo`) | 6,921 ms | 6,662 | 17,316 | 6,870 | 2,144 | 6,475 | 8,342 | 5,768 | 1,463-6,848 |
 | shortest rest first | 5,381 ms (-22 %) | 3,125 (-53 %) | 16,378 | 2,086 | 2,722 | 3,528 | 4,879 | 16,378 | 1,480-1,510 |
 
 The 30K read now goes last (its cap is its own length: 16.4 s instead of 5.8 s); everything shorter comes sooner. The
@@ -1731,7 +1731,7 @@ The CPU model of the same rule (`engine_readorder_tests`: 16 reads of 1K-30K tok
 12K prefix, 200 random sets) puts the mean tokens read until a read ends at -32 % against arrival order; the last one
 ends at the same time (the same work).
 
-### Joint prompt windows (2026-12-24, docs/LEVERS.md 21, branch pr-q21; on, `NIBBLER_JOINT_READ=0` turns it off)
+### Joint prompt windows (2026-12-24, docs/LEVERS.md 21, branch pr-q21; on, `HYPERPAN_JOINT_READ=0` turns it off)
 
 Prompt reads run one at a time, and while anyone decodes, every read waits for a decode round after the read before
 it. A short read costs mostly a weight pass (an NVFP4 chunk: 19.5 ms for 1 row, 55.7 for 64, 97 for 256 rows; the
@@ -1784,7 +1784,7 @@ turns, 67 turns) unchanged: first token mean 0.70 s, p50 0.23 / 0.24 s either wa
 
 The joint chunk for reads that do not fit these windows: next section.
 
-### Joint prompt chunks (2026-12-24, docs/LEVERS.md 21, branch pr-q21b; on, `NIBBLER_JOINT_READ=0` turns it off)
+### Joint prompt chunks (2026-12-24, docs/LEVERS.md 21, branch pr-q21b; on, `HYPERPAN_JOINT_READ=0` turns it off)
 
 A prompt window of several slots costs more per row than a chunk of the same rows (8 x 16 rows 100.9 ms against a
 128-row chunk of one read ~70), holds at most `multi_rows()` rows and took at most 32 rows per member; reads of
@@ -1814,7 +1814,7 @@ batch tries that first (`Batch::joint_chunk`, then `joint_window` as before):
   waits for the whole chunk); the selecting pieces' keys within the scratch; with KV on demand each piece's pages.
   A read that ends in the chunk takes lever 84's end entry as after its own chunk (`piece_read`). The same reads
   qualify as for windows (text; no K8 chunk form: without prompt_k8, or reads under prompt_k8_min, or window reads);
-  a request with `prompt_chunks` false keeps to windows. `NIBBLER_JOINT_READ=0`: no joint graphs, no joint reads.
+  a request with `prompt_chunks` false keeps to windows. `HYPERPAN_JOINT_READ=0`: no joint graphs, no joint reads.
 - **Cost of the graphs**: four more chunk graphs, ~10,400 nodes, ~30 MB of the share by graph_estimate's rule (not
   measured). The start after the load (`forward_tests parallel joint`'s core, 8 slots, two starts each, joint graphs
   off / on): Windows 1.58-1.63 / 1.59-1.72 s, Linux in WSL 3.15-3.24 / 3.26-4.09 s.
@@ -1900,7 +1900,7 @@ change (B), A B B A in one session; the same 64 turns, 2.72M prompt tokens; the 
 
 `forward_tests prompt speed [n ..] [reps=N]` now also reads beyond raw/14's 11,738 tokens (the text repeats; the
 context is sized for the longest read), so 32K and 128K reads can be measured. Serving set
-(`NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared`), base b113120: 4,898 / 4,287 / 4,048 / 3,764 tok/s at
+(`HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared`), base b113120: 4,898 / 4,287 / 4,048 / 3,764 tok/s at
 4,096 / 11,738 / 32,768 / 131,072 tokens (one session, 128K one read).
 
 nsys of a 32K read (8 chunks of 4,096 rows; exclusive kernel time on the critical path, so PDL overlap is not counted
@@ -1986,7 +1986,7 @@ parts as before (`parallel interleave`, both builds twice: 21 writer rounds duri
   Score mode reads 8,192-row chunks too: `gate_probe identity --stage` (serving set + moe_y, y-sized scratch) PASS,
   chat/13's 6,118 positions as one 8,192-row score chunk, every row equal to the decode windows' bits.
 - The MoE prompt scratch sizes the routed y for f16 when moe_y is in the stage set (`moe_prompt_scratch(..., yfmt)`;
-  f32 size without it and for the gate's stage-1 runs NIBBLER_GATE_NULL / NIBBLER_GATE_FAKEQ, which drop moe_y after
+  f32 size without it and for the gate's stage-1 runs HYPERPAN_GATE_NULL / HYPERPAN_GATE_FAKEQ, which drop moe_y after
   the layout): 0.642 -> 0.392 GiB, device block at the server's settings 28.72 -> 28.47 GiB (0.63 GiB above master).
 - Not tried: a 16,384-row bucket (another ~1.5 GiB, too tight for the 32 GiB share).
 
@@ -1997,7 +1997,7 @@ row gate (src/kern/prod README "Row gate", src/kern/gdn README "Out product behi
 finished rows in `cgate` (30 x 64 words, zeroed once at layout), the product launches one CTA per tile in row order,
 its first CTAs work on the 16 SMs the scan leaves idle, and its last CTA zeroes the words. Only chunks above
 `k8_loop_rows` rows (K8) or 32 rows (BF16) are gated (the 64-row bucket's K8 slices wait for the whole scan, and the
-scan then gets no words). Always on (`CoreOptions::gdn_gate` and `NIBBLER_GDN_GATE=0`, which turned it off, were
+scan then gets no words). Always on (`CoreOptions::gdn_gate` and `HYPERPAN_GDN_GATE=0`, which turned it off, were
 removed on 2026-12-22). Same bits: `window` (17,968 checks), `prompt identity short long` (21 + 6), with the stage-2 set + moe_y and with the
 default set (gdn in stage 1: the BF16 gated tiles), all passed.
 - nsys (4K read, base master and new back to back): per GDN layer in_proj end to out_proj end 3,347 -> 2,807 us
@@ -2026,10 +2026,10 @@ few CTA slots from layer 0's kernels; same hash, loads and conversion as `gather
   join is launched without PDL, so both of its parents end before it starts (one lost PDL overlap per chunk, a few
   us). The value product and the mix follow it in the PDL chain as before. `cple_e` is its own buffer; nothing in
   layer 0 reads or writes it (a scratch-aliasing change must keep it apart from layer 0's buffers).
-- The branch's grid has 32 CTAs (core.cpp `kPleBranchCtas`; `NIBBLER_PLE_BRANCH=<n>`, which set them, `0` the old
+- The branch's grid has 32 CTAs (core.cpp `kPleBranchCtas`; `HYPERPAN_PLE_BRANCH=<n>`, which set them, `0` the old
   in-line gather, was removed on 2026-12-22, unmeasured). The side stream has the main stream's priority (graphs run their nodes at the
   launch stream's priority anyway, unless instantiated with per-node priority).
-- Not measured on its own (an A B B A against `NIBBLER_PLE_BRANCH=0` was never run); est. +1 % (gather ~1.6 us
+- Not measured on its own (an A B B A against `HYPERPAN_PLE_BRANCH=0` was never run); est. +1 % (gather ~1.6 us
   per token). It is part of readgap4 (16K chunks, this, the dead end of layer 39, the snapshot inside the chunk: 4K +7.2 %, 32K +5.1 %, 128K +3.8 % against 0.3.0,
   docs/research/basalt-0.8-plan.md "Step-1 builds"); the readgap8 profile gives the gather 2.0 us per token of
   exclusive time. Identity (passed in 09588c7): `prompt identity short long`, `window`, `parallel`,
@@ -2044,10 +2044,10 @@ its K/V writes is dead work: q, the attention output u, o_proj, the `hc_mlp[39]`
 NVFP4 (`nv4`) chunks alike. Layer 39 still runs its hc read, the k, v and index-key products, and `qsa::prep` in its
 KV-only form (`qn`, `iq`, `hist` null). That is the prep kernel `qsa::prompt` launches: the same K/V cells, raw index
 keys (`rwin`, read by `qsa::commit`) and group keys. The pool, TAIL and GDN state the next chunk and decode read stay
-bit-identical. Score graphs, the other part graphs, and every chunk while `NIBBLER_W4_HESS` collects run as before.
-`NIBBLER_DEAD_TAIL=0`, which turned the skip off, was removed on 2026-12-22. Estimate: one MoE block, a half hc
+bit-identical. Score graphs, the other part graphs, and every chunk while `HYPERPAN_W4_HESS` collects run as before.
+`HYPERPAN_DEAD_TAIL=0`, which turned the skip off, was removed on 2026-12-22. Estimate: one MoE block, a half hc
 read, o_proj and one layer's prompt attention of 40 layers, about 1.5-3 % of a read (more at long context). Not measured on its own (no A/B against
-`NIBBLER_DEAD_TAIL=0` recorded); it is part of readgap4's +7.2 / +5.1 / +3.8 % (docs/research/basalt-0.8-plan.md),
+`HYPERPAN_DEAD_TAIL=0` recorded); it is part of readgap4's +7.2 / +5.1 / +3.8 % (docs/research/basalt-0.8-plan.md),
 and the identity set passed in 09588c7.
 
 ### Shared prompt scratch (2026-12-16, built in 09588c7; 1,137 MiB less at 16K chunks, same bits)
@@ -2067,8 +2067,8 @@ the phase before it has ended.
 
 `share_plan` lays the region out and checks at every start that no two pieces live in the same phase share a byte.
 If the check fails (for example, src/kern/moe carves its scratch in a new order), the start report says so and the
-buffers stay separate. `NIBBLER_SCRATCH_SHARE=0` (read once at open) keeps the separate buffers of before, and so
-does `NIBBLER_W4_HESS`, whose `hacc` reads `xb` and `hs`. Bytes per row with y as f16 (moe_y, the serving set):
+buffers stay separate. `HYPERPAN_SCRATCH_SHARE=0` (read once at open) keeps the separate buffers of before, and so
+does `HYPERPAN_W4_HESS`, whose `hacc` reads `xb` and `hs`. Bytes per row with y as f16 (moe_y, the serving set):
 
 | buffer | B / row | lives in | shares bytes with |
 | --- | ---: | --- | --- |
@@ -2103,14 +2103,14 @@ does `NIBBLER_W4_HESS`, whose `hacc` reads `xb` and `hs`. Bytes per row with y a
   product outputs in `cproj` (research note 4.6).
 - Tested in 09588c7: the identity set (`forward_tests prompt identity short long`, `window`, `parallel identity`,
   `cache` with k8, `gate_probe identity --stage`, `engine_media_tests`) passed; the commit gives the saving at
-  `--prompt-chunk 16384` as 1,137 MiB (the 1,193 MB above). A run with `NIBBLER_SCRATCH_SHARE=0` is not recorded.
+  `--prompt-chunk 16384` as 1,137 MiB (the 1,193 MB above). A run with `HYPERPAN_SCRATCH_SHARE=0` is not recorded.
 
 ### BF16 streams in K8 prompt chunks (prompt_r16, 2026-12-16, built in c0b03a0, the server's default since 2026-12-20; measured: reads +4.9-5.2 %)
 
 Item H1 of docs/research/basalt-0.8-hc-dense.md (plan step 2 A). Off by default in the core: `CoreOptions::prompt_r16`,
-`NIBBLER_PROMPT_R16=1`; always on in the server (engine.cpp `core_options`; its switches were removed 2026-12-22,
-`NIBBLER_PROMPT_R16=0` still turns it off). It needs prompt_k8 and changes only the K8 chunk graphs (reads of
-`prompt_k8_min` tokens and more; score mode with `NIBBLER_SCORE_FORM=prompt`). Decode, windows, batch rounds, the
+`HYPERPAN_PROMPT_R16=1`; always on in the server (engine.cpp `core_options`; its switches were removed 2026-12-22,
+`HYPERPAN_PROMPT_R16=0` still turns it off). It needs prompt_k8 and changes only the K8 chunk graphs (reads of
+`prompt_k8_min` tokens and more; score mode with `HYPERPAN_SCORE_FORM=prompt`). Decode, windows, batch rounds, the
 NVFP4 chunk graphs and score mode's decode form keep f32 streams and every bit.
 
 A deliberate numbers change of the prompt form (the PyTorch model keeps R in BF16): the streams are stored as BF16
@@ -2136,7 +2136,7 @@ arithmetic stays f32. Every reader and writer of the streams and of `cY` in a K8
   not bits: 4 of the ~36 KB per row and read saved, against the 32 KB that BF16 R saves now.
 - To run: identity with it off (`forward_tests prompt identity short long`, `parallel identity`, `cache k8`,
   `kern_hc_tests`, `kern_ple_tests`): unchanged bits. With it on: `forward_tests prompt identity` (rows still do not
-  depend on the chunk size) and the gate forced and free with `NIBBLER_SCORE_FORM=prompt NIBBLER_PROMPT_R16=1`
+  depend on the chunk size) and the gate forced and free with `HYPERPAN_SCORE_FORM=prompt HYPERPAN_PROMPT_R16=1`
   (tests/gate/README.md); then the 32K read A B B A.
 - Measured (2026-12-16, docs/research/basalt-0.8-plan.md "Step 2 results"): the gate against F passes (forced KLD
   < 2048 0.0172, 95 % bound 0.0200; dNLL -0.0196, S -0.0230); reads A B B A with `prompt_gdnc` on both sides
@@ -2144,7 +2144,7 @@ arithmetic stays f32. Every reader and writer of the streams and of `cY` in a K8
 
 ### Faster hyper-connection kernels in K8 prompt chunks (prompt_hc2, 2026-12-18, the server's default since 2026-12-20; measured: reads +3.9-4.6 %)
 
-`CoreOptions::prompt_hc2` (1 / 0; -1 = the environment, `NIBBLER_PROMPT_HC2=1`); always on in the server (its
+`CoreOptions::prompt_hc2` (1 / 0; -1 = the environment, `HYPERPAN_PROMPT_HC2=1`); always on in the server (its
 switches were removed 2026-12-22). It needs `prompt_r16` (the
 start report says so otherwise) and sets `hc::Read::hc2 = hc::kHc2Level` on the hc reads of the K8 chunk graphs
 (`hc_read` in `record_chunk`); nothing else changes, no memory. What the kernels do: src/kern/hc README "hc2": the
@@ -2161,7 +2161,7 @@ reciprocal in the gates.
   - Exclusive kernel time of the hc reads in the same process (nsys, 16K reads): 36.9 -> 30.3 us per token (prep 8.8
     -> 7.9, down 10.4 -> 10.8, lo 1.9, up 16.0 -> 9.9); hc over everything else 0.321 -> 0.262, which is +4.7 % of
     reading at an equal clock.
-  - Gate in the prompt form (`NIBBLER_SCORE_FORM=prompt`, against F, cumulative bounds), off / on: forced KLD < 2048
+  - Gate in the prompt form (`HYPERPAN_SCORE_FORM=prompt`, against F, cumulative bounds), off / on: forced KLD < 2048
     0.0106 (95 % bound 0.0129) / 0.0113 (0.0145), p99 0.100 / 0.103, top-1 decided 0.99795 / 0.99826, forced dNLL
     -0.0147 / -0.0103, free dNLL of the output positions -0.0064 (bound +0.0025) / +0.0034 (+0.0102), safe steps lost
     0.50 % / 0.43 %: both pass, the differences are the size of the K8 form's own re-roll.
@@ -2172,7 +2172,7 @@ reciprocal in the gates.
   and this option on): 4K 7,889 / 8K 8,246 / 16K 8,382 / 32K 8,298 / 64K 8,139 / 128K 7,614 / 192K 7,179 / 256K
   6,852 / 512K 6,359 / 1M 5,582 tok/s, mean 7,454; the run of 2026-12-17 without it (0.4.2, 4 slots): mean 7,048.
   The two runs are two sessions apart, so only the A B B A numbers above say what the option itself is worth.
-- The switch in the app: Nibbler-App, branch pr-hc2 ("Faster hyper-connections while reading").
+- The switch in the app: Hyperpan-App, branch pr-hc2 ("Faster hyper-connections while reading").
 
 ### GDN scan in chunked form (2026-12-16, built in 1e158b5, measured below; `prompt_gdnc`, the server's default since 2026-12-20)
 
@@ -2182,12 +2182,12 @@ operands, f32 sums, the state f32 in registers, every per-run intermediate in sh
 composes with the row-gated out_proj (progress words), out16 / out16_h and the snapshot inside the chunk (the state
 after row k - 1 comes from the chunk form too, so decoding continues from it).
 No new memory: no weight copy, no scratch (95 KB of shared memory per CTA).
-- Switch: `CoreOptions::prompt_gdnc` (1 / 0; -1 = the environment), `NIBBLER_PROMPT_GDNC=1`; always on in the server
+- Switch: `CoreOptions::prompt_gdnc` (1 / 0; -1 = the environment), `HYPERPAN_PROMPT_GDNC=1`; always on in the server
   (its switches were removed 2026-12-22). The start report says `prompt_gdnc: ...` when it is on. The state operand
-  is one f16 half (`NIBBLER_GDNC_SPLIT=1`, hi + lo halves with twice the state products, was never served; removed
+  is one f16 half (`HYPERPAN_GDNC_SPLIT=1`, hi + lo halves with twice the state products, was never served; removed
   2026-12-22).
 - The K8 chunk graphs take it (`pk8` in `record_chunk`: reads of `prompt_k8_min` tokens and more, every bucket such a
-  read uses; score graphs with `NIBBLER_SCORE_FORM=prompt`, so the gate measures it there). The NVFP4 chunks of
+  read uses; score graphs with `HYPERPAN_SCORE_FORM=prompt`, so the gate measures it there). The NVFP4 chunks of
   shorter reads and score mode's decode form keep the serial scan, the windows' bits: as for K8 itself, a short read in
   another form changes the text written after it (on the speed test's new-code prompts the drafter kept 4.5 % fewer
   tokens per round with K8 short reads, `prompt_k8_min` above). With prompt_k8 off it does nothing (start report).
@@ -2197,7 +2197,7 @@ No new memory: no weight copy, no scratch (95 KB of shared memory per CTA).
   cache differs from a fresh one by rounding: `forward_tests cache k8` with it on reports other states (and, near ties,
   other greedy tokens) for 3 of its 59 checks; cached continuations and pass 2 agree. Off, nothing changes.
 - Measured (2026-12-16): `kern_gdn_tests wy` passes (r, o, S and the snapshot's S within ~1e-3 relative of `chunk()`),
-  18.7 -> 8.5 us per token for 30 layers at 4,096 rows. Gate against F (`NIBBLER_SCORE_FORM=prompt`): passes, alone
+  18.7 -> 8.5 us per token for 30 layers at 4,096 rows. Gate against F (`HYPERPAN_SCORE_FORM=prompt`): passes, alone
   (forced KLD < 2048 0.0157, 95 % bound 0.0181; dNLL -0.0173) and with `prompt_r16` (0.0170 / 0.0200; -0.0217);
   against S every K8-form change shows KLD ~0.012, the re-roll of the int8 activation rounding (hi + lo against one
   half shows the same), so that comparison does not judge a change. Reads A B B A (16K chunks, kv8, R16 on both
@@ -2208,9 +2208,9 @@ No new memory: no weight copy, no scratch (95 KB of shared memory per CTA).
 ### Prompt attention at 16 bits (prompt_a16, 2026-12-16, the server's default since 2026-12-20, acting with kv8 only)
 
 docs/research/basalt-0.8-attention.md R2 for prompt chunks: the K8 chunk graphs (`pk8`, as prompt_gdnc; score graphs
-with `NIBBLER_SCORE_FORM=prompt`) set `qsa::Layer::a16`, so kv8 rows that select run prompt_sel8's A16 form: q and P
+with `HYPERPAN_SCORE_FORM=prompt`) set `qsa::Layer::a16`, so kv8 rows that select run prompt_sel8's A16 form: q and P
 rounded once to bf16, one mma per k-step, softmax on ex2.approx (src/kern/qsa README "A16"). Switch:
-`CoreOptions::prompt_a16` (1 / 0; -1 = the environment), `NIBBLER_PROMPT_A16=1`; always on in the server. It needs kv8
+`CoreOptions::prompt_a16` (1 / 0; -1 = the environment), `HYPERPAN_PROMPT_A16=1`; always on in the server. It needs kv8
 and prompt_k8 (start report `prompt_a16: ...`); decode, windows, the NVFP4 chunks and score mode's decode form keep
 the exact form. Not exact by design: a long prompt read is then not the windows' bits (rows still do not depend on
 the chunk size: one CTA per row). No memory. Measured (src/kern/qsa README "A16"): the kernel alone 0.85x at 32K,
@@ -2225,7 +2225,7 @@ beside block b at layer l + 1, so the latency-bound kernels of one block (the GD
 other block's tensor work. Legal and exact, but large: a second set of chunk buffers, per-layer QSA commits, events
 between two streams. Bounded first from traces; the bound is below 1 %, so nothing was built.
 
-Traces: lab/ktrace on `forward_tests prompt speed`, the served prompt set (NIBBLER_STAGE2 = the serving list + kv8,
+Traces: lab/ktrace on `forward_tests prompt speed`, the served prompt set (HYPERPAN_STAGE2 = the serving list + kv8,
 R16, hc2, GDNC, A16, Key16), NVIDIA's checkpoint, 8,192-row chunks. Note on the tool: with its forced flush every
 250 ms, 100,748 of 126,183 records of a prompt trace came back with zero times (CUPTI hands over unfinished records
 of a running graph, and a chunk graph runs ~1 s); a copy that calls `cuptiActivityFlushAll(0)` (finished buffers only)
@@ -2299,13 +2299,13 @@ as often: est. +2.5-3 % (8,192) / +4-5 % (16,384) reading speed while others dec
 basalt-0.8-pipeline 4.4). Smaller buckets (a read's last chunk) get parts of up to 10 layers in the same budget
 (4,096: 4 layers, 1,024 / 256 / 64: 10). Bits unchanged: a part is a cut of the same node sequence, the chunk size
 changes no bit (A1), and no chunk buffer is shared with the windows.
-- `CoreOptions::part_layers` / `NIBBLER_PART_LAYERS=n` (read once at open): n layers per part, the chunk the largest
+- `CoreOptions::part_layers` / `HYPERPAN_PART_LAYERS=n` (read once at open): n layers per part, the chunk the largest
   bucket with rows x n <= 16,384 (n 2 with a 16,384 bucket: 8,192-row chunks). Any n from 1 to 40 works (the last
   part may be shorter: layers [p n, min(40, (p + 1) n))). 0: the layout before (4,096 x 4). Default 16,384 /
   `prompt_chunk` (8,192: 2, 16,384: 1). The start-up report names the layout.
 - Single-layer parts near the end of a long context: an attention layer's scores and selection grow with the
   context per row, and one attention layer of 16,384 rows at ~128K positions is estimated at ~120 ms against
-  ~90-95 ms for today's 4-layer part. A chunk whose end would lie beyond `kPartFarPos` (65,536; `NIBBLER_PART_FAR`,
+  ~90-95 ms for today's 4-layer part. A chunk whose end would lie beyond `kPartFarPos` (65,536; `HYPERPAN_PART_FAR`,
   0: never) takes the next smaller bucket instead (8,192 x 2, whose part graphs exist anyway). Measured below
   (docs/LEVERS.md 29): the read is as fast either way, the writers' longest gap beyond 64K a third shorter; kept.
 - Cost: part graphs for every bucket up to the part chunk. Against before: + the 8,192 bucket's nodes once more
@@ -2322,7 +2322,7 @@ parallel interleave tokens=T chunk=16384 forms=R,..` reads chat/14's prompt repe
 writer without drafts (cancelled when the read ends), once per part chunk R in turn within one process
 (`Core::set_part_chunk`, measurement only: R rows per chunk read in parts, the far guard off; 0 the layout's own
 choice, -1 the read alone), and prints the read's speed up to position 65,536 and beyond, the writer's gaps there,
-and the state after the read. The server's prompt set (NIBBLER_STAGE2 = the serving list + kv8, R16, hc2, GDNC, A16,
+and the state after the read. The server's prompt set (HYPERPAN_STAGE2 = the serving list + kv8, R16, hc2, GDNC, A16,
 Key16), NVIDIA's checkpoint. Every layout runs 40 parts per 16,384 rows, so the writer gets the same number of rounds
 per row read in each and the read times compare directly.
 - Separate processes per layout (one run each, A B C C B A and X Y Z Z Y X) were useless: the same layout read
@@ -2354,7 +2354,7 @@ per row read in each and the read times compare directly.
   never acts) stays the default, and the far guard stays: it costs no reading speed and keeps the writers' longest
   stall beyond 64K under 100 ms. The 1-layer parts' longest gap (~120 ms) is there from the start of the read, not
   only far out, so the guard's premise (attention parts that grow with the context) is only part of it. 2-layer parts
-  at a 16,384 bucket (`NIBBLER_PART_LAYERS=2`) read as fast with a quarter shorter longest gaps and without the
+  at a 16,384 bucket (`HYPERPAN_PART_LAYERS=2`) read as fast with a quarter shorter longest gaps and without the
   16,384 bucket's part graphs; not made the default: it changes no tokens per second, and its start-up and graph
   memory saving is unmeasured.
 
@@ -2450,7 +2450,7 @@ the dense matrices and the KV cache, BF16 GDN state, W4A4 prompt experts. Its 1,
 128-row rounds of about 60 ms that keep 3.4 tokens per session; 949 tok/s live (c32, 256 tokens).
 
 What changed (exact: every row takes the bits of the same row in a narrower window, as in the wide copy rounds):
-- Core (`multi_wide`, default on whenever `wide` is set and the core has more than one slot; `NIBBLER_MULTI_WIDE=0`
+- Core (`multi_wide`, default on whenever `wide` is set and the core has more than one slot; `HYPERPAN_MULTI_WIDE=0`
   or `multi_wide = 0` turns it off): a decode window of several slots may hold up to `wide` rows when no row has
   leaves or masks. It runs the wide copy round's 64- / 128-row graphs, which already did everything per slot (GDN
   window and lazy commit per slot, QSA per slot, mix_rows through each row's slot ring, the accept one CTA per slot,
@@ -2534,7 +2534,7 @@ greatest priority) and two events: the gate+up forks after the rounding (no PDL 
 and routed experts, and the shared down waits for the join; inside the capture the events are only graph edges. Same
 kernels on the same rows, so the same bits. What it buys: the routed path's activation rounding (`xq`) no longer queues
 behind the gate+up, so the routed experts start their main work ~27 us sooner in every layer (one layer of 8 x 5 rows:
-852 -> 826 us). `NIBBLER_MOE_SIDE=0` keeps the gate+up in line (tests); the prompt reads do not use the branch.
+852 -> 826 us). `HYPERPAN_MOE_SIDE=0` keeps the gate+up in line (tests); the prompt reads do not use the branch.
 
 Round times, one binary, off then on in one GPU lock (`batch_probe serve rounds 5 slots=8,32 w=2,4,5`; ms without /
 with the drafter block; traced spans from ktrace, then untraced wall):
@@ -2596,9 +2596,9 @@ now take exact forms sized for 33-64 rows:
   slice (k, v, index key; the slices' live counts are `Control::hn`, already filled for the head). Scratch: the
   partial sums of one o_proj (`mid_part`, 4 MiB) and 256 counters, zeroed once at setup; each call leaves them zero.
   K8 and BF16 matrices keep their forms (BF16 o_proj 11/15/19 and the PLE value tiles cost ~0.25-0.3 ms per round
-  over their 32-row forms: no staged BF16 rows kernel yet). `NIBBLER_MID=0` (tests) keeps the tiles.
+  over their 32-row forms: no staged BF16 rows kernel yet). `HYPERPAN_MID=0` (tests) keeps the tiles.
 - hc reads (`read_chunk` at ncap <= 64): down's chain quarters over 64 columns, 24 CTAs instead of 12 (src/kern/hc
-  README "Chain quarters at up to 64 rows"). `NIBBLER_HC_DNQ=0` (tests) keeps the parity tiles.
+  README "Chain quarters at up to 64 rows"). `HYPERPAN_HC_DNQ=0` (tests) keeps the parity tiles.
 
 Measured with ktrace (`batch_probe serve rounds 5 slots=8,16,32 w=2,3,4,5,8`, NVIDIA checkpoint, served stage set;
 off and on in one binary and one GPU lock, order B A A B; exclusive kernel time per round, medians of 5 rounds):
@@ -2639,7 +2639,7 @@ expert's side branch (20c) is not needed there and still serves the 128-row grap
 routed stage is close to the memory bound at 128 rows; estimate at most ~1 ms, not built). Core: `Impl::moe_mid`
 (configure, from `rows_max > 32`), the scratch of 64 rows in `layout`, the branch in `record`'s MoE step, and
 `last_experts` counting such rounds from `moe_s` like the narrow ones (no route copy in wide rounds, as before).
-`NIBBLER_MOE_MID=0` (tests) keeps `moe_prompt`. The MoE scratch grows from 2.65 to 5.27 MB.
+`HYPERPAN_MOE_MID=0` (tests) keeps `moe_prompt`. The MoE scratch grows from 2.65 to 5.27 MB.
 
 Same bits: `kern_moe_tests midcheck` (64-row calls == each row alone, three forms incl. the served one with K8 and
 NVFP4 shared experts, n_live, PDL graph, moe_prompt == moe() at 40 of 64), `engine_wide_tests single` and `single
@@ -2675,14 +2675,14 @@ The smaller exact rests of the many-row rounds, all the same bits:
 
 - hc reads of at most 64 rows (`read_chunk`): `prep_s_kernel` (R prefetched into L2 before the PDL wait, gains and
   injection words in registers) and the up kernel on its live n8 tiles only (src/kern/hc README "prep and up at up to
-  64 rows"). `NIBBLER_HC_SMALL=0` (tests) keeps prep and up.
+  64 rows"). `HYPERPAN_HC_SMALL=0` (tests) keeps prep and up.
 - The approximate head's screen writes its maxima per 128 ids (`head2_screen_rows(..., pmax)`; above 64 rows on 128 x
   128 tiles with a whole-tile epilogue) and each 32-row slice takes its chunk maxima from them instead of reading y
   again (src/kern/head README "Screen maxima in the epilogue"). Core: `Impl::head_pmax` (rows_max x 1,940 floats,
   0.99 MB at 128 rows, next to `head_x16w`) and the two calls of the many-row head.
 - The drafter's hot screen above 64 rows (9..16 drafted slots, 112 rows per call) on 128 x 128 tiles with the chunk
   keys, running maxima and skipped stores in a whole-tile epilogue (src/kern/draft README "The hot screen on tiles").
-- `NIBBLER_SCREEN_EPI=0` (tests) turns off the last two.
+- `HYPERPAN_SCREEN_EPI=0` (tests) turns off the last two.
 
 ktrace (`batch_probe serve rounds 5 slots=8,16,32 w=2,4,5,8 kv=2`, NVIDIA checkpoint, served stage set; old = both
 env switches 0, new = default; B A A B in one GPU lock; exclusive kernel time per round, medians of 5 rounds, the two
@@ -2775,7 +2775,7 @@ was slow too), total 213.3 -> 214.2. `think_probe N gen 1500` (4 runs each): pro
 
 ### GDN log (2026-12-22, docs/LEVERS.md 57, branch pr-l57)
 
-On by default (`CoreOptions::gdn_log`, 16 rows; `NIBBLER_GDN_LOG=0` off, `=N` another size, 2..64). With the lazy commit
+On by default (`CoreOptions::gdn_log`, 16 rows; `HYPERPAN_GDN_LOG=0` off, `=N` another size, 2..64). With the lazy commit
 a decode round still passes over every slot's S twice per layer: the window loads it, replays the previous round's kept
 rows and stores it again (2.2 MB each way per slot and layer; one-row rounds store it in place after their row). The log
 keeps the kept rows of a few rounds in a per-slot log instead (src/kern/gdn README "Log"): each window replays the log
@@ -2794,7 +2794,7 @@ rows and then the pending rows, and stores S only when they would not fit.
   the draft tree's taken leaf, several slots, 16-bit S (`--gdn16`) and prompt chunks with and without `prompt_gdnc`
   keep working as before: chunks start from a flushed state.
 
-Where it shows (2026-12-22, this build, `NIBBLER_GDN_LOG=0` against the default 16, the served stage set with Key16
+Where it shows (2026-12-22, this build, `HYPERPAN_GDN_LOG=0` against the default 16, the served stage set with Key16
 and wide copy rounds 128, the NVIDIA checkpoint; single runs a few minutes apart on a shared GPU, so the round spans
 carry the session's drift and only the GDN columns compare). `batch_probe same N` under lab/ktrace, exclusive kernel
 time per decode round, medians over the rounds (ms):
@@ -2859,7 +2859,7 @@ medians (paired: geometric mean of the per-run ratios). `batch_probe same N toke
 
 `forward_tests drafted m5` (tok/s with drafting): chat/03_code_python 224.3 -> 224.6, chat/01_prose_story 97.6 ->
 97.5, copy/01_prose_english 682.0 -> 681.5, total 215.6 -> 215.9 (1 slot: within noise). `think_probe N gen 1500` with
-NIBBLER_SPEC=rs: 141.9 -> 149.4, 129.0 -> 129.0, 139.3 -> 128.4 tok/s, but these move with the number of rounds
+HYPERPAN_SPEC=rs: 141.9 -> 149.4, 129.0 -> 129.0, 139.3 -> 128.4 tok/s, but these move with the number of rounds
 (the rs stream is drawn, so its text and its rounds vary from run to run of one build: 528-565 rounds for prompt 2
 of base); per round they are 19.80 -> 20.05, 19.69 -> 19.75, 19.73 -> 19.64 ms, i.e. unchanged at 1 slot.
 
@@ -2932,7 +2932,7 @@ Speed, base (master c66bc1b) vs new, the stage set above, interleaved runs throu
 At 2 at once the pairs went both ways (-2.5 to +0.5 ms per round); nsys shows the round 21.93 -> 21.62 ms (MoE 7.53 -> 7.21).
 `forward_tests drafted m5` (3 runs each, tok/s with drafting): total 216.7 -> 217.9 (+0.6 %), chat/03_code_python
 225.8 -> 220.4, chat/01_prose_story 98.1 -> 99.3, copy/01_prose_english 685.0 -> 707.5. `think_probe N gen 1500`
-with NIBBLER_SPEC=rs (3 runs each; sampled, so rounds and kept drafts differ from run to run): prompt 0 147.7 ->
+with HYPERPAN_SPEC=rs (3 runs each; sampled, so rounds and kept drafts differ from run to run): prompt 0 147.7 ->
 138.2 tok/s, 1 127.1 -> 129.0, 2 140.3 -> 138.0 (geometric mean of the pairs +1.3 to +2.2 %): within the noise.
 
 ### Dense products with several CTAs per SM (2026-12-08, branch dense-bar)
@@ -2951,7 +2951,7 @@ nsys, `batch_probe same 8 tokens=512`, the stage set above, two interleaved pair
 once the small products after q_proj (k_proj, v, index key) now run beside it: q_proj 64 -> 78 us, the small ones
 6 -> 3 us per call, the same sum per round. Same bits: every identity test passes unchanged.
 
-Speed, base (master 9cf65f9) vs new, the stage set above (think_probe also NIBBLER_SPEC=rs), 4 interleaved rounds,
+Speed, base (master 9cf65f9) vs new, the stage set above (think_probe also HYPERPAN_SPEC=rs), 4 interleaved rounds,
 medians and the geometric mean of the paired ratios. Other agents built on the CPU meanwhile: single runs of either
 build were up to 8 % slow (`same 1` 134.5-149.3 tok/s for base, 138.1-148.4 for new).
 
@@ -2975,7 +2975,7 @@ pairs say +2.6 / +3.4 %, more than nsys, so part of that is likely noise.
 
 The idea (docs/research/decode-techniques.md item 5, HybridSpec's router boundary): after an early router, cut the
 trailing draft rows whose new experts cost more than their chance is worth. Measured offline first, so nothing was
-built. `NIBBLER_TRIM_STATS=<file>` (measurement, off by default) taps every row's 8 experts of all 40 layers after
+built. `HYPERPAN_TRIM_STATS=<file>` (measurement, off by default) taps every row's 8 experts of all 40 layers after
 each MoE call into mapped memory (`Core::expert_stats`), makes the Generator offer all 7 DFlash drafts (match mode),
 and appends per round the rule's own count d*, the accepted drafts, the calibrated chances c_j and the experts.
 Replay: tokens = min(accepted, d) + 1; round time = the `RoundCost` prior table plus 6.7 us (1.77 MB at 265 GB/s)
@@ -3031,7 +3031,7 @@ offline in two steps; step 3 (building it) was not reached. Data: only the repo'
   layer 10 instead of 5: +15 %. So the bound passes the +8 % gate, but almost all of it comes from keeping *fewer*
   rows than today (the rows that will be refused), not from wider trees: half of it (+11.6 %) is already in the plain
   chain, and a perfect predictor that must keep a fixed K gains only 4-5 %.
-- **Step 2, the predictor** (`tools/treecut/train.py`, input `batch_probe cutdata`, NIBBLER_CUT_TAP=5): at every 2nd
+- **Step 2, the predictor** (`tools/treecut/train.py`, input `batch_probe cutdata`, HYPERPAN_CUT_TAP=5): at every 2nd
   position the best-first tree of 16 rows, each root-to-leaf path run as a window from saved state (5.5 paths per
   tree; the replies equal the plain run token for token), and `mixed` of layer 5's attention read kept for every row.
   4,096 trees, 61,440 nodes, 31,323 with the parent accepted (52.8 % of them accepted). Model: P(node accepted | parent
@@ -3055,7 +3055,7 @@ offline in two steps; step 3 (building it) was not reached. Data: only the repo'
 
 Not built (the gate was +5 % from the offline predictor; the best is 0.0 % out of fold, +2.4 % memorised). What
 stays, all for tests and off by default: `Core::draft_lattice` and `Core::cut_taps` (test_hooks; the tap only with
-NIBBLER_CUT_TAP set, otherwise no buffer and no launch), `batch_probe lattice` / `cutdata`, `draft_probe`
+HYPERPAN_CUT_TAP set, otherwise no buffer and no launch), `batch_probe lattice` / `cutdata`, `draft_probe`
 DRAFT_LATTICE, `tools/treecut`. `forward_tests window` (17,968 checks) and `drafted m5` pass on this build.
 
 ### Small serial kernels of the decode round (2026-12-09, branch pr-dfuse)
@@ -3072,7 +3072,7 @@ and attention. Three changes, all with the same bits:
 - From 16 rows on, `round_z` (r / u rounded into Z16 for the products) is skipped when the next product is an 8-bit
   one with int8 rows: its quantization reads the f32 rows and rounds them to bf16 itself, the same values.
 
-Identity (serving set, `NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8`):
+Identity (serving set, `HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8`):
 `forward_tests window` 17,968 checks, `prompt identity short` 21, `cache` 43, `parallel` 22, `drafted m5` 4 (golden
 greedy prefix 439/439, the same drafts kept as before) passed; `kern_moe_tests check` and `prompta8q`, `k8_tests
 a8gcheck` pass.
@@ -3096,8 +3096,8 @@ several CTAs per SM.
 
 Profile first. nsys 2026.5.2 crashes every program that loads the model (also with `--trace=none`), so the round was
 traced with a CUPTI injection DLL (lab/ktrace). `batch_probe same 1 tokens=512` with the served stage set (note: without
-`NIBBLER_STAGE2` batch_probe runs a non-serving set with 25 ms rounds; set
-`NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4,kv8 NIBBLER_QSA_KEY16=1`):
+`HYPERPAN_STAGE2` batch_probe runs a non-serving set with 25 ms rounds; set
+`HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4,kv8 HYPERPAN_QSA_KEY16=1`):
 601 kernels, span 16.2 ms. Exclusive time per round of the kernels that read few bytes (end minus the latest end before
 it): GDN scan 328-342 us and prep 350 (both 8x4 and 8x8 rows), QSA attend 214-226, merge 221, prep 55, pick 21,
 bound16 9; drafter attn_tc 90, hot_select 40, conv_addnorm 19, conv 14; head tau 68 (two calls), head prep 34,
@@ -3136,7 +3136,7 @@ exclusive time suggests (prep's saving reappears in the scan, merge's in attend)
 loads before the wait and a V prefetch (est. 1.5-2 us per layer, ~0.1 % each).
 
 B and C above still held the accept change (taken out afterwards). Identity (served stage set with kv8 and dense_w4,
-`NIBBLER_QSA_KEY16=1`, RadixArk checkpoint), all passed: `forward_tests window` 17,968 checks, `drafted m5` 4 (golden
+`HYPERPAN_QSA_KEY16=1`, RadixArk checkpoint), all passed: `forward_tests window` 17,968 checks, `drafted m5` 4 (golden
 greedy prefix 439/439), `prompt identity short` 51, `cache` 43, `parallel` 22, `spec_tests` 61, `batch_probe identity`
 (16 / 8 / 5 at once equal to alone), `kern_gdn_tests` 4,160, `kern_qsa_tests` 0 failed, `kern_head2_tests check` and
 `approx`, `kern_ple_tests` 12.
@@ -3152,8 +3152,8 @@ chunks (64-16,384 rows), with lever 59's idea (trigger after the wait) as a thir
   about 50 lines): **plain** = every programmatic edge made an ordinary one (`pdl_trigger` / `pdl_wait` are no-ops
   then); **late** = the programmatic edges kept plus an ordinary edge from each programmatic grandparent, so a kernel's
   blocks launch only once its predecessor's own wait has returned: the same as every kernel triggering after its wait,
-  at most two kernels in flight. Switches `NIBBLER_PDL_WIDE=<rows>` (decode windows of more rows), `NIBBLER_PDL_CHUNK=<rows>`
-  (prompt chunks), `NIBBLER_PDL_FORM=plain|late`; `Core::profile` timed one window in all three forms in turn (15-60
+  at most two kernels in flight. Switches `HYPERPAN_PDL_WIDE=<rows>` (decode windows of more rows), `HYPERPAN_PDL_CHUNK=<rows>`
+  (prompt chunks), `HYPERPAN_PDL_FORM=plain|late`; `Core::profile` timed one window in all three forms in turn (15-60
   launches each, medians), `forward_tests prompt speed ... ab=pdl` opened the engine off / on / on / off.
 - Decode windows, one slot (`engine_wide_tests profile approx`, copy/01's reply), change against PDL:
 
@@ -3166,8 +3166,8 @@ chunks (64-16,384 rows), with lever 59's idea (trigger after the wait) as a thir
   | 64 | core default / serving | -0.1, -0.9 / -1.4, -0.2 % | -0.3, -1.2 / -0.9, -0.7 % |
   | 128 | core default / serving | +0.6, +0.7 / -0.5, -0.3 % | +0.7, +0.9 / +0.1, -0.1 % |
 
-  (Serving set: `NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4,kv8`,
-  `NIBBLER_QSA_KEY16=1`; PDL itself 17.4 / 22.8 / 30.2 / 47.4 / 63.2 ms at 8 / 16 / 32 / 64 / 128 rows.) PDL is worth
+  (Serving set: `HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,moe_a8,dense_w4,kv8`,
+  `HYPERPAN_QSA_KEY16=1`; PDL itself 17.4 / 22.8 / 30.2 / 47.4 / 63.2 ms at 8 / 16 / 32 / 64 / 128 rows.) PDL is worth
   1-5 % up to 32 rows; at 64 and 128 rows plain and late are within -1.4..+0.9 %, about the spread between two
   timings of the same graph (1-2 %). The best case, late at 64 rows (-0.8 % mean), applied to the 64-row rounds of a
   rewrite (a fraction of its time) is under 0.3 % of the request. There is no 64-row window for several slots (8 at
@@ -3177,7 +3177,7 @@ chunks (64-16,384 rows), with lever 59's idea (trigger after the wait) as a thir
   (**-1.9 %**); **late** 4K 8,320 / 8,254 (+0.8 %), 32K 7,811 / 7,818 (-0.1 %). A chunk's products and expert tiles
   fill the 48 SMs many times over, but PDL still hides each kernel's launch and ramp; the late form gives back what
   plain loses and gains nothing over PDL.
-- Exactness: `engine_wide_tests single` 22 / 22 with the wide graphs plain (`NIBBLER_PDL_WIDE=32`), with every window
+- Exactness: `engine_wide_tests single` 22 / 22 with the wide graphs plain (`HYPERPAN_PDL_WIDE=32`), with every window
   graph late, and with every prompt chunk late; with both window and chunk graphs late, 22 / 22 once and 21 / 22
   once: copy/02 (T 0.7) ended with the same tokens and the same TAIL, KV and rings but another GDN state than its
   narrow twin. Extra edges only add order, so this looks like an existing timing-dependent difference that the other
@@ -3356,7 +3356,7 @@ through gpu.ps1 with the load): the cached 419-token prompt with cache_prompt fa
 the unsalted repeat after it still resumes at 401; a new prompt twice with cache_prompt false (0, 0), then ordinarily
 (0: nothing was kept) and again (405 of 423); the greedy replies are the same tokens either way.
 
-## Read ahead (2026-12-24, docs/LEVERS.md lever 54, branch pr-q54; on by default with 2 slots or more, `NIBBLER_READ_AHEAD=0` off)
+## Read ahead (2026-12-24, docs/LEVERS.md lever 54, branch pr-q54; on by default with 2 slots or more, `HYPERPAN_READ_AHEAD=0` off)
 
 Why: a client that drops the thinking (no `reasoning_content` sent back, Anthropic thinking blocks left out) sends
 the last reply back as `<think></think>` + the answer and its calls. The cache holds that reply with its thinking,
@@ -3423,7 +3423,7 @@ a request), `ahead_dropped` (untaken ones given up: a later turn went past them,
 `ahead_ms` (the kept ones' time from start to end) and `ahead_part_max_ms`.
 
 Measured (2026-12-24, NVIDIA's checkpoint, `--ctx 65536 --slots 2 --ngram-ssd`, the server's defaults otherwise; one
-server with `NIBBLER_READ_AHEAD=0`, then one with it on, the same requests, greedy, reasoning effort low; a document of
+server with `HYPERPAN_READ_AHEAD=0`, then one with it on, the same requests, greedy, reasoning effort low; a document of
 this repo's sources and one question, 2 s, then the next turn without the reasoning, a short follow-up; read =
 prompt tokens not cached, `prompt_ms` the engine's, client = the whole request with one token written):
 
@@ -3478,7 +3478,7 @@ the prediction as `rejected_prediction_tokens`). The token the model chooses at 
 even when it equals the prediction.
 
 **Tokens.** Drafts are only checked against the tokens the model chooses (A14), so greedy requests write the same
-tokens with and without the prediction, and sampled requests with sample-and-match (`NIBBLER_SPEC=match`) too. Under
+tokens with and without the prediction, and sampled requests with sample-and-match (`HYPERPAN_SPEC=match`) too. Under
 the server's default for sampled requests (rs, "Speculative sampling") a different draft source can change the text
 but not its distribution, as for every draft source; in the speed check below the sampled case still wrote the same
 text in all four runs.
@@ -3522,7 +3522,7 @@ build, but without a prediction the code path differs only by one branch in `fin
 host (`lookup`: a tie goes to it, a longer prompt match beats it, written tokens beat it on a tie, no match across
 its start, nothing proposed from its last token, `tokens()` without it, `clear` drops it); through `fp4::Engine`
 (`engine`) a 772-token edit prompt with line numbers and a 518-token prediction: the same 519 tokens greedy and
-sampled (T 0.7, seed 42, `NIBBLER_SPEC=match`) with and without, 486 of 500 kept drafts from the prediction (0
+sampled (T 0.7, seed 42, `HYPERPAN_SPEC=match`) with and without, 486 of 500 kept drafts from the prediction (0
 without), and a follow-up turn resumes at 1,290 cached tokens after the request with the prediction as after the one
 without (the cache kept the real tokens). `wide`: the engine part with 128-row copy rounds (4 checks, 18 s): same
 tokens, 497 of 511 kept drafts from the prediction. Engine tok/s in this test (one run each, small): 277 -> 595
@@ -3567,7 +3567,7 @@ Generator takes them, then 8 in the lookup).
 --slots 8`, the server defaults, one request at a time, thinking off; master 3a4b571 against pr-l10, one run each).
 The file is src/engine/policy.cpp as of 7ba1965 (257 lines), as in "Prediction field": rewrite = the whole file back
 with `max_drafts` renamed (4,334 tokens), edit = the functions `RoundCost::ms` .. `DraftCalibration::update` back with
-one name changed and one line added (866 tokens). Tokens per round = generated / rounds (NIBBLER_TRACE).
+one name changed and one line added (866 tokens). Tokens per round = generated / rounds (HYPERPAN_TRACE).
 
 | case | tokens | tok/round before -> after | drafts kept / offered before -> after | tok/s before -> after |
 |---|---|---|---|---|
@@ -3597,7 +3597,7 @@ before and after; at T 1 the server's rs sampling may write another text of the 
 Tests: `engine_predict_tests` (44 checks; `unnumbered` the 30 host checks: the copies' place among the side and the
 prompt, piece ends, the side's own tries; `strip_line_numbers` on the four formats, number widths, text that starts
 with digits, gaps, a repeated number, CRLF, lists and lone lines that are not views, and a whole file in each format
-back as itself; `engine`: the same 519 tokens greedy and sampled (T 0.7, seed 42, `NIBBLER_SPEC=match`) with the
+back as itself; `engine`: the same 519 tokens greedy and sampled (T 0.7, seed 42, `HYPERPAN_SPEC=match`) with the
 unnumbered view as copies, `prediction_accepted` 0, kept drafts 449 of 500 -> 492 of 649). `forward_tests golden`
 (3), `parallel identity` (22), `drafted code` (1), `cache identity` (43), `engine_wide_tests single` (22): all pass on
 the final build; `server_tests` 3,863 checks, 0 failed (on a quiet machine; a run during a GPU replay had 6 timing
@@ -3608,14 +3608,14 @@ failures).
 The 0.4.12 release benchmark wrote the App's "Edit, cat -n numbers" at 538 tok/s with 57 % of its drafts kept, the
 other forms at 678-749. The line numbers are not the cause:
 - With the server's defaults every form copies alike, on master and on 0.4.12 (`tools/numbered_replay.py
-  app=<Nibbler-App folder>`: the App's prompts and sampling, 1M context, 8 slots; and tools/appbench.py's numbered
+  app=<Hyperpan-App folder>`: the App's prompts and sampling, 1M context, 8 slots; and tools/appbench.py's numbered
   group): the cat -n edit writes 421 tokens in 25 rounds, 396 of 553 drafts kept, the same as the file without
   numbers (the other forms 16.4-17.1 tokens per round). The copies of the stripped view run across every line.
 - The gap needs the App's prompt settings, `--prompt-k8-min 0` (every prompt on the 8-bit path) with
   `--prompt-chunk 16384 --prompt-slice-ms 600`: the prompt's numbers change a little, the model writes another text
   for this one form (409 tokens, the early return after the lock instead of before it) and the rounds fall
   elsewhere. Through appbench's numbered group with these settings: 0.4.12 543 tok/s / 59 %, master 536 / 59 %.
-- Where it breaks (NIBBLER_SOURCE_TRACE): a lookup round copies 21 drafts up to the indentation right before the edit
+- Where it breaks (HYPERPAN_SOURCE_TRACE): a lookup round copies 21 drafts up to the indentation right before the edit
   (`if (limit == 0) return {};` inserted), so the copy is confirmed and the next round goes wide: 128 rows, 0 of 127
   drafts kept, 74 ms for one token. That gamble pays on average (of 75 first wide rounds of a copy in these traces,
   43 kept 100 or more drafts, 2 kept none). What cost more came after: the refusal took the confirmed class from
@@ -3630,7 +3630,7 @@ Drafts only (A14): the tokens of a greedy request do not change, a sampled one's
 **Measured** (scratch driver: the App's 10 numbered tests, its 3 file rewrites, 3 code edits and the prose rewrite
 as the App sends them, seed 42, server defaults plus the App's `--ctx 1048576 --slots 8 --prompt-chunk 16384
 --prompt-k8-min 0 --prompt-slice-ms 600`; master and this branch in one GPU slot, twice, the second time in the
-other order; NIBBLER_SOURCE_TRACE). Modelled tok/s = tokens / the rounds priced at one table (the median ms of each
+other order; HYPERPAN_SOURCE_TRACE). Modelled tok/s = tokens / the rounds priced at one table (the median ms of each
 window size over both runs), so a policy change is judged by its rounds and not by the session's clock:
 
 | test | rounds master -> 10b | drafts kept | modelled tok/s | measured tok/s (sum of the rounds' ms) |
@@ -3685,8 +3685,8 @@ back across the line start or the escape, so it is the longer one. The prompt na
 answers (an agent prompt that says "git diff"; the App's agent session test says "read the diff"), so the rule matters.
 
 Drafts only (A14): a greedy request writes the same tokens; a sampled one under the server's rs acceptance may write
-another sample of the same distribution when its drafts change (seed-exact with `NIBBLER_SPEC=match`).
-`NIBBLER_DIFF_VIEW=0` and `NIBBLER_JSON_VIEW=0` turn them off.
+another sample of the same distribution when its drafts change (seed-exact with `HYPERPAN_SPEC=match`).
+`HYPERPAN_DIFF_VIEW=0` and `HYPERPAN_JSON_VIEW=0` turn them off.
 
 Cost (`engine_predict_tests views`): the diff views of a 204,100-token prompt (489 KB) are 664,799 tokens, made and
 tokenized on the HTTP thread in 7.0 ms; the lookup's `set_side` takes 2.9 ms of the engine thread, before the
@@ -3734,7 +3734,7 @@ The file is src/engine/policy.cpp (257 lines); the edit renames a constant in fi
 | the same, the prompt says "not a diff" (diff views made), T 0 | 4,334 | 54 -> 54 | 80.26 both | 4,280 / 4,755 -> 4,280 / 4,779 | 1,105 -> 1,098 |
 
 Every greedy reply and the sampled JSON answer wrote the same tokens with the views and without; the two sampled diffs
-wrote other samples (rs acceptance with other drafts; seed-exact under `NIBBLER_SPEC=match`, `engine_predict_tests`).
+wrote other samples (rs acceptance with other drafts; seed-exact under `HYPERPAN_SPEC=match`, `engine_predict_tests`).
 The JSON answer's rounds are 32 rows at most (wide copy rounds stay off under a grammar), so it gains the most per
 round there; JSON edits whose strings are single lines have no escape to bridge and gain nothing.
 
@@ -3787,8 +3787,8 @@ drafts that carry a replacement the model has already made; this is our own form
   replacement the model writes there is still seen.
 
 Drafts only: the device keeps a draft only where the model writes the same token (greedy) or by the rs rule (sampled,
-the same distribution; seed-exact under `NIBBLER_SPEC=match`), so the text does not change, and edit copy is always on
-with no option (as lever 10). `NIBBLER_EDIT_COPY=0` (and `GenConfig::edit_copy = 0`) turn it off for tests and the
+the same distribution; seed-exact under `HYPERPAN_SPEC=match`), so the text does not change, and edit copy is always on
+with no option (as lever 10). `HYPERPAN_EDIT_COPY=0` (and `GenConfig::edit_copy = 0`) turn it off for tests and the
 replay. When nothing is learnt and no edit was crossed, `propose` hands the plain match back after one branch;
 `observe` walks the round's tokens against the cursor (one compare per token). Host time per round in
 `engine_predict_tests editcopy` (lookup + the round model, the best of 5 times 20 runs): an ordinary edit with a
@@ -3797,7 +3797,7 @@ replacements plus the proposal's vectors per Generator.
 
 **Measured** (`tools/edit_replay.py` through gpu.ps1, `--model-dir D:\Models\nvidia-Qwen4-35B-NVFP4 --ctx 65536
 --slots 8`, the server defaults, one request at a time, thinking off, `cache_prompt` false; one build, edit copy off
-with `NIBBLER_EDIT_COPY=0` and on, 2026-12-22, pr-l44). Tokens per round = generated / rounds (NIBBLER_TRACE). The
+with `HYPERPAN_EDIT_COPY=0` and on, 2026-12-22, pr-l44). Tokens per round = generated / rounds (HYPERPAN_TRACE). The
 files: src/engine/policy.cpp of 7ba1965 (257 lines), a 60-record JSONL file, an 18-query SQL file and a 60-line
 Python module (made by the tool with fixed seeds). "Kept from edit copy" = the kept drafts of rounds whose offered
 drafts edit copy had changed (`edit_kept`).
@@ -3843,8 +3843,8 @@ insertion 47 -> 25, a deletion 26 -> 22, a rename at the first 5 of 15 places on
 dropped), an ordinary edit 24 -> 24, records alike with one changed 38 -> 38, new text 400 -> 400.
 
 On the GPU (`engine_predict_tests engine`, the engine's own greedy request with lever 10's unnumbered view): the same
-519 tokens with edit copy on and off (`NIBBLER_EDIT_COPY=0`), drafts kept 496 of 811 on and 488 of 722 off, 133 of
-them from edit copy's proposals; a sampled request (T 0.7, seed 42, `NIBBLER_SPEC=match`) writes the same 519 tokens
+519 tokens with edit copy on and off (`HYPERPAN_EDIT_COPY=0`), drafts kept 496 of 811 on and 488 of 722 off, 133 of
+them from edit copy's proposals; a sampled request (T 0.7, seed 42, `HYPERPAN_SPEC=match`) writes the same 519 tokens
 with edit copy on and off.
 
 ## Copy corpus (2026-12-22, pr-l44, docs/LEVERS.md lever 12; option, default off: `--copy-corpus N`, settings.json `copyCorpusMib`)
@@ -3904,10 +3904,10 @@ floor, piece starts and ends, ties to the newest piece, a longer older match ove
 overwriting old pieces, a piece over half the ring keeping its tail, a key repeated 3,000 times, a simulated retry
 642 -> 26 rounds, no match 300 -> 300 rounds, the timings above) and `engine` with the engine opened with
 `copy_corpus_mib` 16: a greedy retry writes the same tokens as the first request and keeps more than half of its
-drafts from the corpus, the first request and a salted retry keep none, and a sampled retry (`NIBBLER_SPEC=match`,
+drafts from the corpus, the first request and a salted retry keep none, and a sampled retry (`HYPERPAN_SPEC=match`,
 seed 42) writes the same tokens as the same request without the corpus.
 
-## Snapshots along long reads (2026-12-17, `NIBBLER_SNAP_STRIDE=N`, `--snap-stride N`; the server's default 8192 since 2026-12-20)
+## Snapshots along long reads (2026-12-17, `HYPERPAN_SNAP_STRIDE=N`, `--snap-stride N`; the server's default 8192 since 2026-12-20)
 
 The case (ALDRISE PR #17: a new question on a 128K document took 9.4 s instead of 0.15 s), measured on ours with
 `tests/server/doc_cache_real.py` (system prompt + 104,681 tokens of repo sources + a question; serving set, thinking
@@ -3919,7 +3919,7 @@ tokens or more in: this system prompt is shorter), at the last `<|im_start|>` (a
 the reply. The GDN state at the document's end was never kept, so the whole read had to run again. Chat template,
 thinking blocks and tokenization are not the cause (request 2's token prefix matches request 1's up to the question).
 
-`BatchConfig::snap_stride` (Settings::snap_stride, -1: NIBBLER_SNAP_STRIDE, else 0 = off) adds two kinds of snapshot
+`BatchConfig::snap_stride` (Settings::snap_stride, -1: HYPERPAN_SNAP_STRIDE, else 0 = off) adds two kinds of snapshot
 points to a read (`Batch::start_read`):
 - (5) every `step` tokens after each cut (the restart point and every other point), `step` = the stride rounded up to
   whole prompt chunks (`Core::prompt_chunk`, 8,192 by default). A read alone cuts its chunks from the start of each
@@ -3968,7 +3968,7 @@ gdnc. That is the cache's existing behaviour with prompt_k8, not the option's: t
 request 3 read cold (104K run); without gdnc a cut is the same bits. The existing tests with the option off:
 `forward_tests cache` 43 of 43 passed (tokens and state fingerprints of cached turns equal to fresh reads).
 
-## Exact repeats (lever 84, 2026-12-24, branch pr-q84; on by default, `NIBBLER_REPEAT=0` turns it off)
+## Exact repeats (lever 84, 2026-12-24, branch pr-q84; on by default, `HYPERPAN_REPEAT=0` turns it off)
 
 The same prompt again (a retry, a regenerate, a client that sends a request twice) resumed from the latest snapshot
 at or before P - 1: for a chat prompt the last `<|im_start|>` ("Snapshot inside the chunk"), 5 tokens before the end
@@ -4038,9 +4038,9 @@ resumes from the end entry and equals its own cold read; the prompt less its las
 that asks for a reply again with its first 16 tokens written (the lookup copies the rest: a first round of 24 rows
 that kept 24 tokens, more than the ring's 17 spare cells, so the ring went before it) repeats exactly.
 
-On the real server (`tests/server/repeat_real.py`: nibbler on its own port, 2 slots, 64K context, the server's
+On the real server (`tests/server/repeat_real.py`: hyperpan on its own port, 2 slots, 64K context, the server's
 defaults, NVIDIA's checkpoint; a fresh cache_salt per prompt, the first read cold, then three repeats each, greedy and
-sampled with a seed under `NIBBLER_SPEC=match`; streamed chat requests with thinking off, last a raw `/v1/completions`
+sampled with a seed under `HYPERPAN_SPEC=match`; streamed chat requests with thinking off, last a raw `/v1/completions`
 prompt; client time to the first token, with HTTP, template and tokenizer; four runs off, on, on, off inside one GPU
 lock, 2026-12-24; the ranges cover both runs and all six repeats, raw greedy only):
 
@@ -4094,7 +4094,7 @@ defaults stay off, so the tests that open a `Core` keep their forms; the tests t
 `--no-qsa-key16`, `--copy-wide 0`, `--snap-stride 0` (all seven together gave the old defaults; `--plan` then gives the old start's figures, 41.84 GiB in the share and 25.07
 GiB pinned at 192K and 8 slots, against 42.40 / 27.66 with the new defaults; no master binary was compared).
 
-Measured (2026-12-20, build pdef, `nibbler.exe --ctx 196608 --slots 8`, NVIDIA's checkpoint; A = the seven off flags,
+Measured (2026-12-20, build pdef, `hyperpan.exe --ctx 196608 --slots 8`, NVIDIA's checkpoint; A = the seven off flags,
 B = the defaults, the same binary; each leg its own server start through tools\gpu.ps1, the app benchmark's read
 prompts with a fresh prefix and its writing requests, sampled as the app sends them; other agents' GPU jobs ran
 between legs, so the legs drift by up to 40 %), tok/s:
@@ -4114,16 +4114,16 @@ between legs, so the legs drift by up to 40 %), tok/s:
   +15.7 % (128K); the C++ rewrite +52 %, the C# edit +19 %. Over all four pairs: 32K +23 %, 128K +21 %, rewrite +51 %,
   edit +10 %, new code -2 % (no wide round there; within the legs' spread). The 3,897-token "4K" read of the app's
   benchmark stays under `prompt_k8_min` (4,096) and on the 4-bit path, so none of the prompt options touch it.
-- The gate for the combination in the prompt form (tests/gate README; `gate_run` with `NIBBLER_SCORE_FORM=prompt
-  NIBBLER_PROMPT_R16=1 NIBBLER_PROMPT_HC2=1 NIBBLER_PROMPT_GDNC=1`, the serving stage set, against F, cumulative
+- The gate for the combination in the prompt form (tests/gate README; `gate_run` with `HYPERPAN_SCORE_FORM=prompt
+  HYPERPAN_PROMPT_R16=1 HYPERPAN_PROMPT_HC2=1 HYPERPAN_PROMPT_GDNC=1`, the serving stage set, against F, cumulative
   bounds), both PASS: the defaults (BF16 cache, so no a16): forced KLD < 2048 0.0108 (95 % 0.0133, bound 0.02), p99
   0.105, top-1 decided 0.99810, dNLL -0.0144 (-0.0110); free output dNLL -0.0033 (+0.0050), safe steps lost 0.43 %.
-  With kv8 and `NIBBLER_PROMPT_A16=1` as well: forced 0.0113 (0.0145), p99 0.103, 0.99826, dNLL -0.0097 (-0.0063);
+  With kv8 and `HYPERPAN_PROMPT_A16=1` as well: forced 0.0113 (0.0145), p99 0.103, 0.99826, dNLL -0.0097 (-0.0063);
   free +0.0032 (+0.0100), 0.43 %: the same figures as `prompt_hc2`'s "on" side above.
 - Tests with the new defaults (through `Settings`): `forward_tests greedy` PASS (copy/01, 439 of 439 reproduced, now
   with wide rounds: 1,563 tok/s), `forward_tests think engine` 6/6, `engine_salt_tests` 15/15, `engine_memplan_tests`
   132/132; tests/installer (`install_memory_tests` 48/48, `install_modeldir_tests` 65/65, linux `install_tests.sh`
-  109/109) with new checks for the off settings. The Linux build (`build.sh`, GCC 14) compiles `nibbler`.
+  109/109) with new checks for the off settings. The Linux build (`build.sh`, GCC 14) compiles `hyperpan`.
 - The start reports: `prompt_r16`, `prompt_hc2` (level 2), `prompt_gdnc` on; `prompt_a16: off, it runs in the K8
   prompt chunks on kv8 pages only (kv8 is off)`; KV pool 15.53 GiB + Key16 copy 0.47 GiB = 766,208 tokens (789,504
   before); snapshot pool 96 x 77.2 MiB = 7.24 GiB pinned; `engine: snap_stride 8192`.
@@ -4150,14 +4150,14 @@ first read (sometimes the first two) ran with the wrong scales. Reproduced every
 4096` (a temporary mode): the second engine's first read gave KV e5e06f31... instead of a904b545...; its second read
 was right again.
 
-The ruled-out list, measured on the way: `NIBBLER_DEAD_TAIL=0`, `NIBBLER_SCRATCH_SHARE=0`, `NIBBLER_PROMPT_HC2=0`, no
+The ruled-out list, measured on the way: `HYPERPAN_DEAD_TAIL=0`, `HYPERPAN_SCRATCH_SHARE=0`, `HYPERPAN_PROMPT_HC2=0`, no
 PDL edge into the product, and the product run twice did not change it (bad weights give the same garbage every
-time). Index q/k as BF16 (`NIBBLER_W4_SKIP=...,attn_ik`) or the shared expert as NVFP4 hid it, because the last
+time). Index q/k as BF16 (`HYPERPAN_W4_SKIP=...,attn_ik`) or the shared expert as NVFP4 hid it, because the last
 `w4_side` copy was then another matrix's or landed in time. Poisoning the arena with 0xFF at start did not make engine
 1 fail, so it was no uninitialised read.
 
 The fix (exact; start only, no speed path): `w4_side` copies with `cudaMemcpyAsync` on the engine's stream and waits
-for it. The gate tools' weight edits (`NIBBLER_GATE_NULL`, `NIBBLER_GATE_FAKEQ`) do the same: the same race, and in
+for it. The gate tools' weight edits (`HYPERPAN_GATE_NULL`, `HYPERPAN_GATE_FAKEQ`) do the same: the same race, and in
 FAKEQ the K8 quantisation on the engine's stream read the edited rows. `init()` ends what the start queued on the legacy
 stream with one `cudaDeviceSynchronize()` before the graphs are captured: layout's `cudaMemset` of the row-gate words,
 the MoE counters, the hc / PLE workspaces and the drafter's words, and hess_init's.
@@ -4184,10 +4184,10 @@ opens one had never been run. Where the server process closes and opens an engin
   only one.
 - Nothing else in the server: main.cpp opens one `Engine` and keeps it until the process ends; there is no unload,
   load or settings route. Engine::plan / Core::plan (`--plan`) make no CUDA context. The App's settings changes and
-  its model switch (Qwen / Mistral 5 Nano) stop the server process and start a new one (Nibbler-App
+  its model switch (Qwen / Mistral 5 Nano) stop the server process and start a new one (Hyperpan-App
   src/server/ServerProcess.cpp), so every such engine is the first of its process.
 
-The test hook: `NIBBLER_TEST_OPEN_OOM=arena|graphs` (core.cpp `test_open_oom`) makes the next start fail with an
+The test hook: `HYPERPAN_TEST_OPEN_OOM=arena|graphs` (core.cpp `test_open_oom`) makes the next start fail with an
 out-of-memory just before the arena or at the first graph capture (all weights written; through the real `graph_fail`
 message) and clears the variable, so engine.cpp's retry opens the next engine as it would on a full share. Serving
 pays one getenv per start.
@@ -4210,9 +4210,9 @@ build (`build.sh reopen all`) compiles.
 Other state that outlives an engine in the process, looked at for this: no `__device__` variables but a probe's sink,
 one `__constant__` table (fixed values). Host statics are kernel attributes and occupancy caches (valid as long as the
 context lives; nothing calls `cudaDeviceReset`), env switches read once (the same environment), and the start's
-ballast (`NIBBLER_DEV_SHARE_FREE_GIB`, kept on purpose). A failed start frees its arena, streams, graphs and fork
+ballast (`HYPERPAN_DEV_SHARE_FREE_GIB`, kept on purpose). A failed start frees its arena, streams, graphs and fork
 events by their destructors. Small leaks on a failed start, not fixed (tools and one event, no effect on bits): the
-host tier's `host_main` event (destroyed only in `~Core`), and the `NIBBLER_W4_HESS` and `NIBBLER_DUMP_QSA` buffers
+host tier's `host_main` event (destroyed only in `~Core`), and the `HYPERPAN_W4_HESS` and `HYPERPAN_DUMP_QSA` buffers
 (`cudaMalloc` without a free; development tools only, also after a normal close).
 
 ## Start-up overlap (lever 38, 2026-12-23, branch pr-start; always on, exact)
@@ -4226,7 +4226,7 @@ the machine: the side file's SHA-256 (CPU, 0.5 s, in "plan"), the device block's
   then opens the index and the file as before. A file it refuses fails that start (`w4_late`), and `Core::open` runs
   the whole start again with the file refused from the beginning (`w4_refused`: `w4_open` switches dense_w4 off
   before anything is sized, the int29 form and the `WARNING: dense_w4 is OFF` line exactly as before). A wrong file
-  thus costs one start more (its load included; engine_reopen_tests with a wrong `NIBBLER_W4_SHA256`: open 14.6-14.7 s
+  thus costs one start more (its load included; engine_reopen_tests with a wrong `HYPERPAN_W4_SHA256`: open 14.6-14.7 s
   against master's 7.6-8.2 s, the same digests as master's); a right one costs nothing. The log line now reads
   `sha256 checked in 0.53 s beside the start, waited 0.00 s`. On Linux the file goes through the page cache twice,
   the hash first, then `w4_side`'s reads, which find it there; `convert_stage2` drops it from the cache when it
@@ -4289,11 +4289,11 @@ tables, slot reset). The rules behind the verdicts:
 | loader: conversions into device and mapped regions, read ring, piece tables (load/loader.cpp) | safe | one stream; a ring buffer and its table are reused only after their event; `cudaStreamSynchronize` before the D2H copies of the scalars and constants |
 | `layout()`: `cudaMemset` of the MoE prompt counters, PLE / hc workspaces, row-gate words, drafter words (core.cpp) | safe, made stream-ordered | covered by init's `cudaDeviceSynchronize` before the first capture, and nothing on the stream touched these buffers before it; now `cudaMemsetAsync` on the engine's stream, so it no longer depends on that sync |
 | `kern::moe_scratch` `cudaMemset` of start_cnt (kern/moe/moe.cu) | safe (kept) | the arena is already zero, and init's `cudaDeviceSynchronize` comes before any launch; an API without a stream (tests use it too) |
-| `hess_init`, `NIBBLER_DUMP_QSA` `cudaMemset` (development switches) | safe, made stream-ordered | as layout's |
+| `hess_init`, `HYPERPAN_DUMP_QSA` `cudaMemset` (development switches) | safe, made stream-ordered | as layout's |
 | `draft_screen_build` / `draft_compress` / `nvfp4_compress` (kern/draft/draft.cu) | safe | all on the engine's stream, each matrix synced before its scratch is reused; the ids' H2D copy is synced before `describe_layers` reads `dmodel.hot` with a D2H `cudaMemcpy` |
 | `relayout()`: scale2 H2D, expert / shared re-layout in the KV pool (core.cpp, engine/kernels.cu) | safe | one stream, synced per layer (`s2` and the scratch are reused) |
 | `convert_stage2`: K8 / NVFP4 / hc E4M3 / head2 conversions, KV pool scratch | safe | one stream; RTN rows read with D2H `cudaMemcpy` after `stream.sync()` |
-| `w4_side`, `NIBBLER_GATE_NULL` / `GATE_FAKEQ` | fixed before (section above) | on the stream, then synced |
+| `w4_side`, `HYPERPAN_GATE_NULL` / `GATE_FAKEQ` | fixed before (section above) | on the stream, then synced |
 | `do_reset`: GDN state memset, drafter ring tags (`cudaMemsetAsync` on the stream), `extra_host` count | safe | stream order before the next graph; the host word is written with no graph running |
 | `fill()` / `job_fill_chunk()` / `job_ring()` / `flush()`: control blocks, page table, history, leaves, `extra_add` | safe | the done-word rule above |
 | `job_fill_chunk` image rows into `emb_x` (`cudaMemcpyAsync` D2D on the stream) | safe | before the chunk's graph on the same stream; the tower's rows are complete (`GpuTower::encode` syncs its own stream) and the request's `owner` keeps the block until the request is done |
@@ -4328,7 +4328,7 @@ another state, and its 192 tokens part after 15. After the fix: 8/8, 192 of 192 
 Tests after the audit (served form: the serving stage set + kv8, Key16, prompt_k8 / r16 / hc2 / gdnc / a16;
 RadixArk's checkpoint): `prompt qfuse 4096 8192` 18/18 ("the two pass engines differed in 0 of 6 reads"),
 `parallel identity` 22/22, `cache identity` 43/43, `prompt identity short` 51/51 and `cache k8`
-(`NIBBLER_PROMPT_K8_MIN=0`) 58/58 with gdnc off. With gdnc on these two give 33/51 and 56/58. That is the design:
+(`HYPERPAN_PROMPT_K8_MIN=0`) 58/58 with gdnc off. With gdnc on these two give 33/51 and 56/58. That is the design:
 gdnc's reads depend on where they are cut, see "GDN scan in chunked form" and the prompt_r16 notes. Also
 `engine_hostcache_tests identity` 57/57, `evict` 34/34 and `key16` 8/8. Windows and Linux (`build.sh`) build. No
 speed path changed: the start-up memsets are start-only, and a host-tier copy moves 5.6 % more bytes.
@@ -4339,8 +4339,8 @@ The question: how much of a served decode round (1 request; 8 at once) is weight
 the zero-byte kernel chains, launch gaps and the host? Answered by deliberately broken builds that make one part free
 and time the round: output is garbage, the time is an upper bound on what any lever on that part can give.
 
-- **Probe build**: `NIBBLER_CMAKE_ARGS=-DCMAKE_PROJECT_INCLUDE=<tree>/src/gpu/probe.cmake build.cmd <name> all` defines
-  `NIBBLER_PROBE`. Only then do the switches exist (src/gpu/probe.h, probe.cuh, src/gpu README "Bound probes"); the
+- **Probe build**: `HYPERPAN_CMAKE_ARGS=-DCMAKE_PROJECT_INCLUDE=<tree>/src/gpu/probe.cmake build.cmd <name> all` defines
+  `HYPERPAN_PROBE`. Only then do the switches exist (src/gpu/probe.h, probe.cuh, src/gpu README "Bound probes"); the
   served build compiles none of it (`FP4_PROBE(b)` is the constant false, the rest is `#ifdef`). A probe build is
   1.4-1.6 % slower with every probe off (one mode word per kernel family read in every load helper), so A and B
   always both run in the probe build.
@@ -4363,8 +4363,8 @@ and time the round: output is garbage, the time is an upper bound on what any le
   skipped. Against no base this costs 1.0 % (1 slot) and 1.4 % (8 slots), within the spread. Distinct experts per
   layer under freeze: 29.6 at 1 x 6 rows (2,095 MB of routed weights per round), 52.9 at 8 x 4 (3,744 MB). Random
   weight bytes are masked to 0x3F (a scale byte with bit 7 indexes past the MoE table: illegal address).
-- Served settings: nvidia checkpoint, `NIBBLER_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,
-  moe_a8,dense_w4,kv8`, `NIBBLER_QSA_KEY16=1`, `NIBBLER_COPY_WIDE=128`; rounds with the drafter block, 1 slot x 6 rows
+- Served settings: nvidia checkpoint, `HYPERPAN_STAGE2=gdn,hc,head,attn_q,attn_k,attn_o,shared,moe_y,dense_a8,
+  moe_a8,dense_w4,kv8`, `HYPERPAN_QSA_KEY16=1`, `HYPERPAN_COPY_WIDE=128`; rounds with the drafter block, 1 slot x 6 rows
   and 8 slots x 4 rows (the rows a served round has: 5.1 rows per slot-round at 1, 3.3 at 8).
 
 **If X were free** (A ms = the round as built, B ms = with X free; gain = A / B - 1; one gpu.ps1 session per table,
@@ -4565,7 +4565,7 @@ one drafted chain). Our sampled rows carry Qwen's top-k 20, so every sum it need
 - **Always on: the decision** (2026-12-22, the cleanup branch pr-clean-bv, measured with the option's build, master
   f46e196; NVIDIA's checkpoint; the App's 21 writing and prose tests with the App's bodies (no temperature sent =
   1.0, top-p 0.95), one request at a time; `--ctx 65536 --slots 8 --prompt-slice-ms 600 --prompt-chunk 16384
-  --prompt-k8-min 0` and the side file, as the installed settings.json; per-round data from `NIBBLER_SOURCE_TRACE`;
+  --prompt-k8-min 0` and the side file, as the installed settings.json; per-round data from `HYPERPAN_SOURCE_TRACE`;
   the machine shared with other agents' builds and tests, 25-100 % CPU):
   - **Tokens per round, both rules on the same served rounds.** A measurement build (not kept) wrote for every
     sampled DFlash round the expected kept drafts of both rules from the round's own p, q and drafts (token rule
@@ -4593,9 +4593,9 @@ one drafted chain). Our sampled rows carry Qwen's top-k 20, so every sum it need
 ## Ultra mode (2026-12-22, docs/LEVERS.md U1, U2 and U10, U3 measured and removed; `--ultra`, off by default)
 
 The user's request: one master switch for speed levers with a looser, measured quality budget than the gate, taken
-from the Nibbler-Ultra fork (its branch pr-ultra-1, commits 3fd8675 and a92a35b for U1, d64e5a5
+from the Hyperpan-Ultra fork (its branch pr-ultra-1, commits 3fd8675 and a92a35b for U1, d64e5a5
 and 1c16207 of the batch worktree for U3), ported onto master 633706a. Everything is off unless the server gets
-`--ultra` (settings.json `"ultra": true`, `start-nibbler.ps1 -Ultra`, `start-nibbler.sh` from the same key). The
+`--ultra` (settings.json `"ultra": true`, `start-hyperpan.ps1 -Ultra`, `start-hyperpan.sh` from the same key). The
 start log then says what runs: `engine: ultra mode: lossy acceptance (greedy rows keep a draft in their top 3 with p
 >= 0.1 x the best's), lossy acceptance of sampled rows (top 3, p >= 0.1 x the best's), 16-bit GDN state`. Without `--ultra` the served bits are master's (measured below). No
 environment variables. `--ultra` also turns on the 16-bit GDN state (U10, "16-bit GDN state" above; `--no-gdn16`
@@ -4721,7 +4721,7 @@ start; arms the same binary with and without the options; tok/s of the arm means
   steps, copy/01 greedy prefix 439 / 439), `forward_tests parallel identity` 22 / 22, `engine_wide_tests single`
   22 / 22, `forward_tests drafted code` 1 / 1; `tests/installer/install_w4_tests.ps1` 29 / 29 (3 new checks for
   `ultra`), linux `install_tests.sh` 124 / 124 (`"ultra": true` in the full settings). After the merge (2026-12-22) the Linux build (`build.sh main all`) is clean.
-- **The App** (Nibbler-App, not changed here) would need one switch "Ultra mode" in the Performance card, off by
+- **The App** (Hyperpan-App, not changed here) would need one switch "Ultra mode" in the Performance card, off by
   default, with a caution like the 8-bit cache's: "Faster writing (new code about +6 % alone, +11-13 % with 4-8
   requests) by accepting a drafted token when it is among the model's top 3 with at least a tenth of the best one's
   probability: answers are no longer exactly the model's own, greedy requests only; ends of answers and tool calls stay
@@ -4790,7 +4790,7 @@ slot, so the source that loses the E/T rule still gets its first draft checked. 
 the leaves do not pay and were not built. The records showed a policy trap instead, fixed by letting long lookup
 matches learn from the rounds they did not draft (built, on by default, exact).
 
-**Recording.** `NIBBLER_SOURCE_TRACE=<file>` (measurement, off by default; generate.cpp `write_source_trace`): one line
+**Recording.** `HYPERPAN_SOURCE_TRACE=<file>` (measurement, off by default; generate.cpp `write_source_trace`): one line
 per round with the source taken, its drafts and kept count, both sources' offers for the round's anchor (DFlash's
 d_1..d_7 with q, its two alternatives, the lookup's match, class acceptance and first 32 proposed ids, both E/T
 values), the round's rows, ms and emitted tokens. The first emitted token is the target's own choice for row 0 whatever
@@ -4847,7 +4847,7 @@ lookup round without its DFlash drafts; wide rounds not modelled), tokens per ms
 | 64 tokens (the longest counted) | +1.5 % | +0.2 % | +0.1 % |
 
 Measured with the build (recording runs, the same settings; tokens per round from the trace; no speed runs). Sampled:
-three passes per arm of the two copy tests (seed 42; `NIBBLER_LOOKUP_PASSIVE=0` for the arm without the fix), one of
+three passes per arm of the two copy tests (seed 42; `HYPERPAN_LOOKUP_PASSIVE=0` for the arm without the fix), one of
 all 12 writing tests; greedy: one pass of all 15:
 
 | test | sampled, without | sampled, with | greedy, without | greedy, with |
@@ -4867,7 +4867,7 @@ follow the drafts' count, which follows the measured round times, so new code mo
 without a single judged round. The clients' tok/s of the same passes (one pass each, no A B B A, a hint only): sampled
 C# edit 338-356 -> 564-598, C# rewrite 388-450 -> 530-570.
 
-Always on (`NIBBLER_LOOKUP_PASSIVE=0`, the arm without the fix above, was removed on 2026-12-22). Test: `engine_lookup_tests` (tests/engine, CPU, 9 checks):
+Always on (`HYPERPAN_LOOKUP_PASSIVE=0`, the arm without the fix above, was removed on 2026-12-22). Test: `engine_lookup_tests` (tests/engine, CPU, 9 checks):
 `judge` against the policy's own update in every case, and the trap on the prior round costs (one refusal leaves the
 class at 0.929, E/T 0.271 against DFlash's 0.282; one judged round of 8 lifts it to 0.952 and 0.334; unjudged it stays).
 
@@ -5098,7 +5098,7 @@ work):
   engine` 16; `kern_head2_tests mask` all ok, `kern_head2_tests bits` all ok; 0 failed. The call names path:
   `chat_tests names` 76 checks and `server_tests toolmask` 32 checks, 0 failed (Windows and Linux);
   `tests/server/toolmask_real.py default` on this build's server: PASS (40 forced calls, every one an offered name; at
-  T = 3 the unconstrained model named no offered tool in 9 of 16 draws). A first run of it ended at once with "nibbler
+  T = 3 the unconstrained model named no offered tool in 9 of 16 draws). A first run of it ended at once with "hyperpan
   exited" (the script discards the server's output; the second run, with the output kept, started in 9.7 s and passed).
 - **`engine_grammar_tests ultra single`** (Ultra's lossy acceptance U1 / U2 with k 3, alpha 0.1, and block
   verification, as `--ultra --block-verify`): 38 checks, 0 failed: every emitted token allowed and every toy kept
@@ -5123,14 +5123,14 @@ bit-identical to its run alone; `ultra` runs `single` on a core with Ultra's los
     and eviction (13 conversations in a pool of 12 snapshots), each with and without the cache. Tokens and the
     state fingerprint (GDN, TAIL, KV, PLE ring, DFlash ring) must be equal bit for bit, and the cached tokens as
     expected.
-  - `cache k8` (58 checks; run with `NIBBLER_PROMPT_K8_MIN=0`, else these short reads run NVFP4 chunks and K8 is
+  - `cache k8` (58 checks; run with `HYPERPAN_PROMPT_K8_MIN=0`, else these short reads run NVFP4 chunks and K8 is
     not exercised): the conversations and the fork twice under prompt_k8, each pass with a new cache; pass 2 equals
     pass 1 (tokens, state, cached count), and in pass 1 the turns 1 (nothing to resume) equal the fresh read without
     the cache.
   - The fork's branch 1 resumes too (2026-12-21, branch pr-cachefork): agent/01's turns leave a snapshot at the end of
     its system prompt, and since issue #6 (deae63f, branched conversations evicted first) the pool evicts chat/03's
     older versions instead of the agent conversations, so branch 1 finds the 273-token system prompt (80824e1, before:
-    cached 0; deae63f and later: 273). Under `NIBBLER_PROMPT_K8_MIN=0` its 22-token rest then reads through windows
+    cached 0; deae63f and later: 273). Under `HYPERPAN_PROMPT_K8_MIN=0` its 22-token rest then reads through windows
     where the fresh read takes all 295 tokens through K8 chunks: other bits by design (one form per request, from its
     prompt and cached prefix; see prompt_k8). `cache k8` still expected branch 1 to read from nothing and compared it
     with the fresh read: 58/59 from deae63f on (59/59 with the default K8_MIN, where both forms give the same bits).
@@ -5159,7 +5159,7 @@ bit-identical to its run alone; `ultra` runs `single` on a core with Ultra's los
   undrafted decoding and the state after the request (fingerprint incl. the DFlash ring) equals the drafted run
   without leaves; chat/01-10 greedy, T 0.7 seeds 1, 2 and the speed test's T 1 / top-p 0.95 / top-k 20 / seed 42;
   four sampled and greedy requests at once through `Batch` == each alone. Every other test above also passed with
-  `NIBBLER_TREE=2` (leaves in every drafted round of every Generator; the variable was removed on 2026-12-22).
+  `HYPERPAN_TREE=2` (leaves in every drafted round of every Generator; the variable was removed on 2026-12-22).
 - Wide copy rounds: `engine_wide_tests [single|batch|profile]` (tests/engine, 44 checks, about 2 minutes for single
   and batch): wide rounds == rounds of at most 32 rows (tokens and state), see "Wide copy rounds".
 - Many-row windows of several slots: `batch_probe serve identity 16 32` (tests/kern/draft, 2 checks, about a minute
@@ -5171,13 +5171,13 @@ bit-identical to its run alone; `ultra` runs `single` on a core with Ultra's los
   DraftQ; and the rule differs from the match rule somewhere (it is in use).
 - Prediction field: `engine_predict_tests [lookup] [unnumbered] [views] [editcopy] [corpus] [engine] [wide]`
   (tests/engine): the same tokens with and without `RequestSpec::prediction` (greedy, sampled with a fixed seed under
-  `NIBBLER_SPEC=match`), the side text's lookup rules, the cache keeps the real tokens; see "Prediction field",
+  `HYPERPAN_SPEC=match`), the side text's lookup rules, the cache keeps the real tokens; see "Prediction field",
   "Line-numbered views", "Diff and JSON views", "Edit copy" and "Copy corpus".
 - Lookup policy: `engine_lookup_tests` (tests/engine, CPU, 9 checks, milliseconds): long matches judged against rounds
   they did not draft (also edit copy's, in its own class); see "Both draft sources in one round".
 - Reopened engines: `engine_reopen_tests [graphs] [arena] [plain]` (tests/engine, 18 checks, 52 s):
   engines opened after the first in one process, through the server's own retry after a start out of memory
-  (`NIBBLER_TEST_OPEN_OOM`), equal the first engine bit for bit; see "Reopened engines".
+  (`HYPERPAN_TEST_OPEN_OOM`), equal the first engine bit for bit; see "Reopened engines".
 - Grammar masks: `engine_grammar_tests [cpu] [single] [batch] [rsdist] [ultra]` (tests/engine; cpu without a GPU, the
   rest loads the model): toy grammars through Generator::round and engine::Batch; see "Grammar masks".
 

@@ -2,9 +2,9 @@
 // only second Core::open is engine.cpp's retry after a start that ran out of memory. Through fp4::Engine: a first
 // engine reads three prompts (8,192 and 4,096 tokens on the 8-bit path, 1,000 below it) and writes 8 greedy tokens
 // after each; then the same after a start made to fail at the graphs (all weights written) and at the arena
-// (NIBBLER_TEST_OPEN_OOM, core.cpp), each followed by the retry's engine, and in a plain second Engine::open. Tokens,
+// (HYPERPAN_TEST_OPEN_OOM, core.cpp), each followed by the retry's engine, and in a plain second Engine::open. Tokens,
 // logprobs and the top 20 alternatives must equal the first engine's bit for bit. Loads the model five times (52 s):
-// run through tools\gpu.ps1 (NIBBLER_MODELS set; the served form through its NIBBLER_* variables).
+// run through tools\gpu.ps1 (HYPERPAN_MODELS set; the served form through its HYPERPAN_* variables).
 //
 //   engine_reopen_tests [graphs] [arena] [plain]   the legs after the first one (default: all three)
 #include <chrono>
@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
         std::vector<Got> got;
         std::string name;
         if (l == "graphs" || l == "arena") {
-            set_env("NIBBLER_TEST_OPEN_OOM", l.c_str());
+            set_env("HYPERPAN_TEST_OPEN_OOM", l.c_str());
             name = std::format("retry after a start out of memory at the {}", l);
         } else if (l == "plain") {
             name = "a second Engine::open after the first was closed";
@@ -192,8 +192,8 @@ int main(int argc, char** argv) {
         const bool started = leg(name.c_str(), &got);
         expect(started, name + ": started");
         if (l != "plain")
-            expect(!env_set("NIBBLER_TEST_OPEN_OOM"), name + ": the first start failed there (the hook fired) and the retry opened");
-        set_env("NIBBLER_TEST_OPEN_OOM", "");
+            expect(!env_set("HYPERPAN_TEST_OPEN_OOM"), name + ": the first start failed there (the hook fired) and the retry opened");
+        set_env("HYPERPAN_TEST_OPEN_OOM", "");
         if (!started) continue;
         for (size_t i = 0; i < prompts.size(); ++i)
             expect(got[i].ok && got[i].ids == ref[i].ids && got[i].digest == ref[i].digest,

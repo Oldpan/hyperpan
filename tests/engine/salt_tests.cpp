@@ -3,7 +3,7 @@
 // unsalted request never takes a salted conversation's cells. Greedy replies are the same tokens either way (a cached
 // read holds the bits of a fresh one, F4). RequestSpec::cache_prompt false (2026-12-20): a cached prompt is read cold,
 // and nothing of the request is kept (the next ordinary request with its prompt finds nothing), while the cached
-// conversation it ran beside is untouched. Loads the model: run through tools\gpu.ps1 (NIBBLER_MODELS set).
+// conversation it ran beside is untouched. Loads the model: run through tools\gpu.ps1 (HYPERPAN_MODELS set).
 #include <condition_variable>
 #include <cstdio>
 #include <format>

@@ -1,16 +1,16 @@
-// run.cpp - nibbler-run.exe, the command-line runner: token ids or text in, the written tokens and the timing out
+// run.cpp - hyperpan-run.exe, the command-line runner: token ids or text in, the written tokens and the timing out
 // (load, prompt read in chunks, decode rounds with DFlash 2 / prompt-lookup drafts, tok/s, tokens per round), plus the
 // per-family GPU profile of one pass against the byte model. Runs on the GPU: start it through tools\gpu.ps1.
 //
-//   nibbler-run --ids 248045,846,198 [-n 64]          ids in, greedy continuation out
-//   nibbler-run --text "<|im_start|>user\n..." [-n 64] [--temp 0.7 --seed 1]   text with special tokens parsed
-//   nibbler-run --chat "Write a haiku" [-n 64]        one user turn in the chat format, thinking off
-//   nibbler-run --profile [reps]                      ms per pass and its breakdown by kernel family, against the
+//   hyperpan-run --ids 248045,846,198 [-n 64]          ids in, greedy continuation out
+//   hyperpan-run --text "<|im_start|>user\n..." [-n 64] [--temp 0.7 --seed 1]   text with special tokens parsed
+//   hyperpan-run --chat "Write a haiku" [-n 64]        one user turn in the chat format, thinking off
+//   hyperpan-run --profile [reps]                      ms per pass and its breakdown by kernel family, against the
 //                                                     byte model and the measured read rate of the weights' memory
-//   weights in the server's precision set (kStageServe) unless NIBBLER_STAGE2 / NIBBLER_STAGE choose another
+//   weights in the server's precision set (kStageServe) unless HYPERPAN_STAGE2 / HYPERPAN_STAGE choose another
 //   options: --no-draft, --no-dflash, --no-lookup, --no-chunks, --max-window W, --ctx N, --kv-gib G, --quiet,
 //            --fingerprint (the slot's state fingerprint after the run: a bit-identity check of two builds),
-//            --models D, --model-dir D, --drafter-dir D, --w4-file F (as nibbler.exe: src/model/paths.h)
+//            --models D, --model-dir D, --drafter-dir D, --w4-file F (as hyperpan.exe: src/model/paths.h)
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -39,7 +39,7 @@ namespace {
 
 double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 
-// The folder of nibbler-run.exe: an installed copy finds its models in <exe dir>\..\models.
+// The folder of hyperpan-run.exe: an installed copy finds its models in <exe dir>\..\models.
 #ifdef _WIN32
 std::filesystem::path exe_dir() {
     std::wstring path(32768, L'\0');
@@ -67,12 +67,12 @@ std::string unescape(const std::string& s) {
 
 int usage() {
     std::printf(
-        "nibbler-run - the runner (windows of up to 32 rows, DFlash 2 + prompt-lookup drafts, chunked prompt)\n"
+        "hyperpan-run - the runner (windows of up to 32 rows, DFlash 2 + prompt-lookup drafts, chunked prompt)\n"
         "  --ids a,b,c | --text T | --chat T   the prompt (text: special tokens parsed, \\n escapes)\n"
         "  -n N                                tokens to write (64); stops at <|im_end|> / <|endoftext|>\n"
         "  --temp T --seed S --top-k K --top-p P   sampling (default greedy)\n"
         "  --profile [reps]                    time one pass and each kernel family (default 20 reps)\n"
-        "  (weights in the server's precision set unless NIBBLER_STAGE2 / NIBBLER_STAGE choose another)\n"
+        "  (weights in the server's precision set unless HYPERPAN_STAGE2 / HYPERPAN_STAGE choose another)\n"
         "  --no-draft --max-window W           one row per round / at most W rows per round (default drafts, 32)\n"
         "  --no-dflash --no-lookup             drafts from prompt-lookup only / DFlash 2 only\n"
         "  --no-chunks                         prompt in 32-row windows instead of chunks of up to 4,096\n"
@@ -90,8 +90,8 @@ int main(int argc, char** argv) {
     o.slots = 1;
     o.max_context = 32768;
     o.kv_gib = 1.0;
-    // stage-2 groups as the server runs them (engine.cpp: serve_stage2) unless NIBBLER_STAGE2 / NIBBLER_STAGE choose
-    o.stage2 = (std::getenv("NIBBLER_STAGE2") || std::getenv("NIBBLER_STAGE")) ? -1 : static_cast<int>(engine::serve_stage2());
+    // stage-2 groups as the server runs them (engine.cpp: serve_stage2) unless HYPERPAN_STAGE2 / HYPERPAN_STAGE choose
+    o.stage2 = (std::getenv("HYPERPAN_STAGE2") || std::getenv("HYPERPAN_STAGE")) ? -1 : static_cast<int>(engine::serve_stage2());
     std::vector<int32_t> ids;
     std::string text;
     bool chat = false, have_text = false, profile = false;

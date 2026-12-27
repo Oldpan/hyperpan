@@ -1,0 +1,16 @@
+[Unit]
+Description=Hyperpan Swift-Qwen4-35B-A3B NVFP4-Fused Custom-GPTQ Server (DGX Spark)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/qwen4-hyperpan
+ExecStart=/path/to/tools/swift/serve_hyperpan_swift.sh
+Restart=on-failure
+RestartSec=5
+LimitMEMLOCK=infinity
+StandardOutput=append:%h/qwen4-hyperpan/logs/serve.log
+StandardError=append:%h/qwen4-hyperpan/logs/serve.log
+
+[Install]
+WantedBy=default.target

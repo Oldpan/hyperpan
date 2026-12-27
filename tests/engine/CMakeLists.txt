@@ -63,7 +63,7 @@ target_compile_definitions(engine_hostcache_tests PRIVATE FP4_REPO_DIR="${CMAKE_
 
 # engine_predict_tests: RequestSpec::prediction (src/engine/README "Prediction field") - lookup: PromptLookup's side
 # text (no model); engine: an edit with and without the prediction through fp4::Engine gives the same tokens (greedy,
-# and sampled with a fixed seed under NIBBLER_SPEC=match), counts the kept drafts from it, and the conversation cache
+# and sampled with a fixed seed under HYPERPAN_SPEC=match), counts the kept drafts from it, and the conversation cache
 # keeps the real tokens. The engine part loads the model: run through tools\gpu.ps1.
 add_executable(engine_predict_tests predict_tests.cpp)
 target_link_libraries(engine_predict_tests PRIVATE fp4_engine fp4_text)
@@ -86,7 +86,7 @@ target_compile_definitions(engine_ngram_ssd_tests PRIVATE FP4_REPO_DIR="${CMAKE_
 add_executable(engine_snapvictim_tests snapvictim_tests.cpp)
 
 # engine_reopen_tests: engines opened after the first in one process (src/engine/README "Reopened engines") - the
-# server's retry after a start out of memory (NIBBLER_TEST_OPEN_OOM=graphs|arena makes the first start fail) and a
+# server's retry after a start out of memory (HYPERPAN_TEST_OPEN_OOM=graphs|arena makes the first start fail) and a
 # plain second Engine::open read 8,192 / 4,096 / 1,000 tokens and write 8 greedy tokens with the first engine's tokens,
 # logprobs and alternatives, bit for bit. Loads the model: run through tools\gpu.ps1.
 add_executable(engine_reopen_tests reopen_tests.cpp)

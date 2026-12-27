@@ -3,7 +3,7 @@
 // tool and give exactly the arguments the text meant, valid by the strict tools' schemas; hand-made values full of
 // '<' and almost-tags, free and constrained (pattern, lengths), taken exactly when they hold no tag; whole answers of
 // min..max calls; strict-mode errors.
-// Usage: toolgrammar_tests [model folder with tiktoken.model] (default: NIBBLER_MODEL_DIR / NIBBLER_MODELS).
+// Usage: toolgrammar_tests [model folder with tiktoken.model] (default: HYPERPAN_MODEL_DIR / HYPERPAN_MODELS).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -641,7 +641,7 @@ int main(int argc, char** argv) {
     text::Tokenizer tok;
     std::string error;
     if (!tok.load(model, &error)) {
-        std::printf("FAIL load the tokenizer from %s: %s\n(give the model folder as the argument or set NIBBLER_MODEL_DIR)\n",
+        std::printf("FAIL load the tokenizer from %s: %s\n(give the model folder as the argument or set HYPERPAN_MODEL_DIR)\n",
                     model.c_str(), error.c_str());
         return 1;
     }

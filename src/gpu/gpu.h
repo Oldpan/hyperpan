@@ -65,7 +65,7 @@ Result<DeviceInfo> start(const StartOptions& options = {});
 // The device found by start(); zeros before it.
 const DeviceInfo& device();
 
-// Development only (issue #4: a 64 GB machine with a 48 GB share): NIBBLER_DEV_SHARE_FREE_GIB=<GiB> makes this
+// Development only (issue #4: a 64 GB machine with a 48 GB share): HYPERPAN_DEV_SHARE_FREE_GIB=<GiB> makes this
 // machine's GPU share look like one with only that much free, so a smaller machine's start can be tried here without
 // changing the NVIDIA app's setting. start() then allocates and touches a ballast block of the free share less <GiB>
 // right after the context (and says so on stderr), and every share figure (DeviceInfo, adapter_dedicated_used,
@@ -87,11 +87,11 @@ struct MemoryCounters {
 };
 Result<MemoryCounters> process_memory();
 
-// The nibbler server that listens on TCP `port`, another process than this one: a start on that port would replace
+// The hyperpan server that listens on TCP `port`, another process than this one: a start on that port would replace
 // it, so --plan counts its memory as free (Engine::plan). `counted`: its memory is known, from Windows' counters for
 // that process on the NVIDIA adapter (\GPU Process Memory(pid_N_*), as process_memory: dedicated in the share, shared
 // the Windows RAM it maps for the GPU, its pinned memory included). Empty: nothing listens on the port, or a program
-// that is not nibbler (or one this user cannot look into). No CUDA call.
+// that is not hyperpan (or one this user cannot look into). No CUDA call.
 // `ram`: the rest of its RAM, its working set less the shared usage (that is in the working set: pinned pages are
 // resident), which Windows has free again when it ends too (2026-12-20: 1.2 GB of the defaults' server).
 // Linux: the process is found (/proc/net/tcp and tcp6, /proc/<pid>/fd, its comm); its GPU memory is counted only by

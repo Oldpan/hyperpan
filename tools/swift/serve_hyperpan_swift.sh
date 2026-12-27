@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 HYPERPAN_BIN="${HYPERPAN_BIN:-$REPO_ROOT/build/spark-cu130/bin/hyperpan}"
-HYPERPAN_MODELS="${HYPERPAN_MODELS:-/ai/code/projects/qwen4-nibbler-20261219/models-swift-gptq}"
+HYPERPAN_MODELS="${HYPERPAN_MODELS:-$REPO_ROOT/models-swift-gptq}"
 HYPERPAN_HOST="${HYPERPAN_HOST:-0.0.0.0}"
 HYPERPAN_PORT="${HYPERPAN_PORT:-8000}"
 HYPERPAN_ALIAS="${HYPERPAN_ALIAS:-Swift-Qwen4-35B-A3B}"
@@ -20,8 +20,8 @@ HYPERPAN_PROMPT_SLICE_MS="${HYPERPAN_PROMPT_SLICE_MS:-300}"
 HYPERPAN_COPY_CORPUS_MIB="${HYPERPAN_COPY_CORPUS_MIB:-64}"
 
 # SHA-256 of the custom Swift-Qwen4 GPTQ dense-nvfp4 side file (matches tools/swift/dense-nvfp4-swift-gptq.manifest.json).
-# Set NIBBLER_W4_FILE=rtn (and unset NIBBLER_W4_SHA256) to use online RTN instead.
-export NIBBLER_W4_SHA256="${NIBBLER_W4_SHA256:-d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f63535cb7fb8}"
+# Set HYPERPAN_W4_FILE=rtn (and unset HYPERPAN_W4_SHA256) to use online RTN instead.
+export HYPERPAN_W4_SHA256="${HYPERPAN_W4_SHA256:-d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f63535cb7fb8}"
 
 read -r -a EXTRA_ARGS <<< "${HYPERPAN_EXTRA_ARGS:-}"
 

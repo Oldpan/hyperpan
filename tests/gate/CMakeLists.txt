@@ -21,7 +21,7 @@ add_executable(moe8_tests moe8_tests.cu)
 target_link_libraries(moe8_tests PRIVATE fp4_kern_moe fp4_kern_prod)
 target_compile_options(moe8_tests PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
 target_compile_definitions(moe8_tests PRIVATE FP4_REPO_DIR="${CMAKE_SOURCE_DIR}")
-# w4_calib: dense_w4 calibration statistics (debug, engine NIBBLER_W4_HESS): a text corpus through the prompt chunks,
+# w4_calib: dense_w4 calibration statistics (debug, engine HYPERPAN_W4_HESS): a text corpus through the prompt chunks,
 # then the input Hessians of every dense_w4 matrix to a folder (tools/w4cal/w4cal.py solves them). tools\gpu.ps1.
 add_executable(w4_calib w4_calib.cpp)
 target_link_libraries(w4_calib PRIVATE fp4_engine fp4_text)

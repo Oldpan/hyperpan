@@ -1,9 +1,9 @@
 # cachediv.py - lever 47: long tool chains at temperature 0 through a running server, the way real clients send
 # them back, and where the conversation cache's match stops short of what the model wrote (the server's
-# NIBBLER_CACHE_TRACE lines and /metrics engine.cache.divergences). One client kind after the other, each its own
+# HYPERPAN_CACHE_TRACE lines and /metrics engine.cache.divergences). One client kind after the other, each its own
 # cache_salt, one request at a time, so every /metrics change belongs to the request just sent.
 #
-#   start the server with NIBBLER_CACHE_TRACE=1 (tools\start-nibbler.ps1 passes the environment on), then
+#   start the server with HYPERPAN_CACHE_TRACE=1 (tools\start-hyperpan.ps1 passes the environment on), then
 #   python -I tools\cachediv.py --port 8099 --log <the server's log> [--turns 12] [--clients oa_keep,oa_drop,...]
 #          [--effort low] [--out result.json]
 #
@@ -31,7 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ap = argparse.ArgumentParser(description="cache divergence on long tool chains (see the file's head)")
 ap.add_argument("--port", type=int, required=True)
-ap.add_argument("--log", default="", help="the server's log: the NIBBLER_CACHE_TRACE lines with the snippets")
+ap.add_argument("--log", default="", help="the server's log: the HYPERPAN_CACHE_TRACE lines with the snippets")
 ap.add_argument("--turns", type=int, default=12, help="requests per client")
 ap.add_argument("--clients", default="oa_keep,oa_drop,oa_reser,an_keep,an_drop,rs_keep")
 ap.add_argument("--effort", default="low", help="reasoning effort (OpenAI, Responses) / thinking budget (Anthropic)")
@@ -244,7 +244,7 @@ class Client:
         h = json.loads(json.dumps(self.hist))
         if self.family == "an":
             budget = 1024 if args.effort == "low" else 8000
-            b = {"model": "nibbler", "max_tokens": args.max_tokens, "temperature": 0, "system": SYSTEM,
+            b = {"model": "hyperpan", "max_tokens": args.max_tokens, "temperature": 0, "system": SYSTEM,
                  "tools": [{"name": n, "description": d, "input_schema": s} for n, d, s in TOOLS],
                  "thinking": {"type": "enabled", "budget_tokens": budget}, "messages": h, "cache_salt": self.salt}
             if args.stream:
@@ -252,12 +252,12 @@ class Client:
             return "/v1/messages", b
         if self.family == "rs":
             return "/v1/responses", {
-                "model": "nibbler", "max_output_tokens": args.max_tokens, "temperature": 0, "instructions": SYSTEM,
+                "model": "hyperpan", "max_output_tokens": args.max_tokens, "temperature": 0, "instructions": SYSTEM,
                 "tools": [{"type": "function", "name": n, "description": d, "parameters": s} for n, d, s in TOOLS],
                 "reasoning": {"effort": args.effort}, "store": False, "include": ["reasoning.encrypted_content"],
                 "input": h, "cache_salt": self.salt}
         return "/v1/chat/completions", {
-            "model": "nibbler", "max_tokens": args.max_tokens, "temperature": 0,
+            "model": "hyperpan", "max_tokens": args.max_tokens, "temperature": 0,
             "tools": [{"type": "function", "function": {"name": n, "description": d, "parameters": s}}
                       for n, d, s in TOOLS],
             "messages": [{"role": "system", "content": SYSTEM}] + h, "reasoning_effort": args.effort,
@@ -360,7 +360,7 @@ def run_client(kind):
 
 
 def trace_lines(path):
-    """request id -> the NIBBLER_CACHE_TRACE lines of it (a request with several passes has several)."""
+    """request id -> the HYPERPAN_CACHE_TRACE lines of it (a request with several passes has several)."""
     out = {}
     if not path or not os.path.isfile(path):
         return out

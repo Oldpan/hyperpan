@@ -1,9 +1,9 @@
 # Memory
 
-What the Nibbler server keeps in memory, what every option costs, and which settings suit which machine.
+What the Hyperpan server keeps in memory, what every option costs, and which settings suit which machine.
 
 Every number here was measured on one machine, the Surface Laptop Ultra (RTX Spark N1X, 128 GB, a 64 GiB GPU share),
-with `nibbler.exe --plan` (server 0.4.4 with `--tables-gpu` and `--snapshots`, 2026-12-19, NVIDIA's checkpoint and the
+with `hyperpan.exe --plan` (server 0.4.4 with `--tables-gpu` and `--snapshots`, 2026-12-19, NVIDIA's checkpoint and the
 DFlash 2 drafter). `--plan` reads only the model files' headers and does no GPU work: the numbers are what the start
 would take. Where a running server was checked, the text says so. Numbers for 64 GB machines are **computed** from
 these and from one user's report; since 2026-12-20 the 64 GB settings also ran on this laptop with the share made to
@@ -57,14 +57,14 @@ all. CmaTotal was 0, so the kernel's CMA area did not limit the pinned memory, a
 ## What every option costs
 
 The base start: the server's defaults with a fixed conversation cache, so that each option shows its own cost instead
-of moving the automatic pool: `nibbler.exe --kv-gib 8` (context 524,288, 8 slots, 16-bit cache, pictures on, 32
+of moving the automatic pool: `hyperpan.exe --kv-gib 8` (context 524,288, 8 slots, 16-bit cache, pictures on, 32
 snapshots). It needs **33.95 GiB in the GPU share** (weights 21.69; engine 10.66, of it the KV pool 8.00; vision
 1.60) and **22.76 GiB pinned** (tables 20.26, snapshots 2.33, buffers 0.17). Each row changes one thing against it.
 Since 2026-12-20 the same start takes 64 snapshots (the auto rule, below) and, with wide copy rounds, Key16 and the
 snapshot stride on by default, **34.53 GiB in the share** (the KV pool 8.00 of it, 0.24 of that Key16's copy) and
 **27.67 GiB pinned** (96 snapshots of 77.2 MiB); with the three turned off 33.95 and 25.08 GiB (`--plan`, 2026-12-20).
 
-| Option (settings.json key; Nibbler App) | What it does | GPU share | Pinned RAM |
+| Option (settings.json key; Hyperpan App) | What it does | GPU share | Pinned RAM |
 | --- | --- | --- | --- |
 | `--ctx N` (`ctx`; Context length) | the longest conversation per slot (default 524,288) | 131,072: -0.13 GiB; 1,048,576: +0.17 GiB (prompt buffers) | ±0.02 GiB (token history: 4 B per token and slot) |
 | `--slots N` (`slots`; Requests at once) | requests served at once (default 8) | 1: -0.60 GiB; 4: -0.35 GiB (per-slot state) | -0.01 GiB |
@@ -83,11 +83,11 @@ snapshot stride on by default, **34.53 GiB in the share** (the KV pool 8.00 of i
 | `--snap-stride N` (`snapStride`; Fast follow-up questions on long documents); 8192 by default since 2026-12-20, 0 off | more snapshots along long reads | 0 | 0 with a set `--snapshots`; the auto pool takes half as many entries again, 96 instead of 64, when the room allows: +2.4 GiB |
 | `--prompt-slice-ms N` (`promptSliceMs`) | how long a prompt read goes on between two rounds of the writers | 0 | 0 |
 | `--agent-slice-ms N` (`agentSliceMs`); off by default, 600 recommended for coding agents | the same while no writer is watched (agents, answers sent whole) | 0 | 0 |
-| `--prompt-k8-min N`, `NIBBLER_PROMPT_K8` (the 8-bit prompt path's gated forms are always on) | how prompts are read | 0 | 0 |
+| `--prompt-k8-min N`, `HYPERPAN_PROMPT_K8` (the 8-bit prompt path's gated forms are always on) | how prompts are read | 0 | 0 |
 | `--no-w4` (`w4: false`; the setup's dense W4 side file switch, `install.ps1 -NoW4`) | dense_w4 off: the side file is not read, the dense matrices stay K8 / BF16 (slower writing) | -0.5 MiB (a row buffer); `deviceGraphs` -0.07 GiB (fewer chunk graphs; 192K, 8 slots: 0.27 instead of 0.34 GiB); the weights the same (the K8 copy lives inside the BF16 tensors either way) | 0 |
 
-The environment variables with an option of the same meaning cost what the option costs: `NIBBLER_SNAPSHOTS`
-(`--snapshots` wins when both are given), `NIBBLER_QSA_KEY16`, `NIBBLER_KV8`. No memory cost: `--host`, `--port`,
+The environment variables with an option of the same meaning cost what the option costs: `HYPERPAN_SNAPSHOTS`
+(`--snapshots` wins when both are given), `HYPERPAN_QSA_KEY16`, `HYPERPAN_KV8`. No memory cost: `--host`, `--port`,
 `--alias`, `--api-key`, `--answer-room`, `--thinking-loop`, `--allowed-host`, `--trusted-origin`,
 `--no-image-fetch`, `--models`, `--model-dir`, `--drafter-dir`, `--w4-file`. A missing side file costs what `--no-w4`
 costs (dense_w4 is off then too).
@@ -146,12 +146,12 @@ and `deviceHeadroom` (2026-12-20); every other field keeps its meaning. `ok` and
 `deviceGraphs` and `deviceHeadroom` together against the free share (since 2026-12-20; before, a set `--kv-gib` was
 tested with `device` alone).
 
-**`--plan` while a server runs.** The plan works from what Windows says is free now. Up to 0.4.5 a running Nibbler
+**`--plan` while a server runs.** The plan works from what Windows says is free now. Up to 0.4.5 a running Hyperpan
 server's memory therefore counted as another program's: with the defaults' server running on this laptop, `--plan` for
 the same defaults said `ok: false` ("only 17.5 GiB of the 64.0 GiB share are free (other programs hold 46.5 GiB)"),
 chose a 1 GiB pool and 8 snapshots, and gave share advice that was wrong in that case ("at most 62 GB": the running
-server's pinned memory looked like RAM Windows' programs hold). Since 2026-12-20 `--plan` looks for a nibbler server
-on the port the start would take (the TCP table's listener on `--port`, its program `nibbler.exe`): the start would
+server's pinned memory looked like RAM Windows' programs hold). Since 2026-12-20 `--plan` looks for a hyperpan server
+on the port the start would take (the TCP table's listener on `--port`, its program `hyperpan.exe`): the start would
 replace it, so its memory counts as free. Windows' counters for that process on the NVIDIA adapter (`\GPU Process
 Memory(pid_N_*)`, Dedicated and Shared Usage) are taken off the used share and the used shared GPU memory; the shared
 part (its pinned memory) and the rest of its resident RAM (working set less shared usage) are added to the free RAM.
@@ -178,7 +178,7 @@ device bytes are the Windows host's (the share's use is not known to `--plan` th
 include it), so the Linux figures give back a little less than the server held. An older server (0.4.6 and before:
 no `memory`) or one that does not answer within the second keeps `counted` false, and its memory stays counted as
 used: there `ok`, the auto choices and the advice need the server stopped. Windows is unchanged (its counters, not
-`/health`). The installer's check says when a Nibbler runs.
+`/health`). The installer's check says when a Hyperpan runs.
 
 ## Defaults and automatic choices
 
@@ -222,10 +222,10 @@ to 48). The plan's advice keeps to that cap since 2026-12-20:
 
 **What went wrong with 0.4.5 and 0.4.6 (issue #4).** With a 48 GB share and the start below, `--plan` said `ok`
 (44.85 GiB of 47.41 GiB free), and the start then failed while it built its CUDA graphs ("capturing the 64-row
-prompt chunk" or, with `NIBBLER_PROMPT_K8=0`, "the 16-row round": `cudaGraphInstantiateWithParams: out of memory`).
+prompt chunk" or, with `HYPERPAN_PROMPT_K8=0`, "the 16-row round": `cudaGraphInstantiateWithParams: out of memory`).
 Two causes, both fixed (2026-12-20):
 
-- **The graphs needed 0.99 GiB, 0.87 of it for nothing.** Measured per graph (`NIBBLER_GRAPH_MEM=1`): the 36 graphs of
+- **The graphs needed 0.99 GiB, 0.87 of it for nothing.** Measured per graph (`HYPERPAN_GRAPH_MEM=1`): the 36 graphs of
   this start take 0.12 GiB, but the first 16-row round also made the driver reserve 0.87 GiB of local memory. One
   kernel's bulk copies (the hyper-connection read of rounds of 9 to 32 rows) carried a branch to a driver routine for
   copies into another thread block's memory; that routine's stack made the driver size every thread's local memory at
@@ -244,7 +244,7 @@ candidate is Windows' commit limit, which the user saw nearly full (59 of 60.7 G
 the driver allocates for a graph may need commit. Not checked; a large pagefile (below) is cheap either way. With
 0.12 GiB of graphs the 64K start has about 2.4 GiB of room by the counters.
 
-**Tested with a simulated 48 GB share** (2026-12-20, this laptop, `NIBBLER_DEV_SHARE_FREE_GIB=47.41`: a ballast
+**Tested with a simulated 48 GB share** (2026-12-20, this laptop, `HYPERPAN_DEV_SHARE_FREE_GIB=47.41`: a ballast
 allocated at start leaves exactly the 47.41 GiB free that the user's `--plan` reported; what this cannot copy is the
 smaller machine's RAM: Windows here has ~60 GiB): the start below runs, the share's use grew by the block and 0.11
 GiB of graphs and nothing spilled; a greedy coding request wrote 1,536 tokens at 260 tok/s, a 16K-token prompt read at
@@ -256,10 +256,10 @@ that, a 64 GB machine with ~5 GiB free may not.
 48 GB, restart, then
 
 ```
-nibbler.exe --tables-gpu --ctx 81920 --slots 1 --kv8 --kv-gib 1 --prompt-chunk 4096 --snapshots 8 --image-cache-mib 32 --image-max-pixels 4194304
+hyperpan.exe --tables-gpu --ctx 81920 --slots 1 --kv8 --kv-gib 1 --prompt-chunk 4096 --snapshots 8 --image-cache-mib 32 --image-max-pixels 4194304
 ```
 
-or in settings.json (`%LOCALAPPDATA%\Nibbler\settings.json`; on Linux the installation's settings.json):
+or in settings.json (`%LOCALAPPDATA%\Hyperpan\settings.json`; on Linux the installation's settings.json):
 
 ```json
 { "tablesGpu": true, "ctx": 81920, "slots": 1, "kv8": true, "kvGib": 1, "promptChunk": 4096, "snapshots": 8, "imageCacheMib": 32 }
@@ -296,7 +296,7 @@ settings > Performance > Advanced > Virtual memory), there was no crash again, a
 63.2 GB. On a 64 GB machine with a 48 GB share Windows has only ~15 GB of RAM: give it a large pagefile.
 
 **The earlier 64K start** (`--tables-gpu --ctx 65536 --slots 1 --kv8 --kv-gib 1 --no-vision --snapshots 8`, the
-Nibbler App's choice for 64 GB) works too: 44.85 GiB in the share (its 8,192-row chunks), 0.17 GiB of graphs, 46.02 of
+Hyperpan App's choice for 64 GB) works too: 44.85 GiB in the share (its 8,192-row chunks), 0.17 GiB of graphs, 46.02 of
 47.41 GiB with the headroom, `ok`, `minShareGb` 48; tested with the simulated share: 1,536 tokens at 260 tok/s, a 16K
 read at 5,505 tok/s.
 
@@ -307,7 +307,7 @@ prompt at 5,441 tok/s. With `--prompt-chunk 4096` the block is 44.86 GiB, 1.4 Gi
 32 MiB cache that would leave about 0.3 GiB.
 
 ```
-nibbler.exe --tables-gpu --ctx 131072 --slots 1 --kv8 --kv-gib 1.5 --prompt-chunk 4096 --no-vision --snapshots 8
+hyperpan.exe --tables-gpu --ctx 131072 --slots 1 --kv8 --kv-gib 1.5 --prompt-chunk 4096 --no-vision --snapshots 8
 ```
 
 **With the n-gram table on the SSD** (`--ngram-ssd`, off by default; src/engine/README "N-gram table on the SSD";
@@ -326,7 +326,7 @@ instead of 8, a small picture cache or none, a conversation cache of 92K (138K) 
 790K and 64.
 Speed is the same: the tables are read from the share as fast as from pinned RAM (measured below).
 
-`nibbler.exe --plan` with the same options says before a start whether it fits and, if not, what to change; the start
+`hyperpan.exe --plan` with the same options says before a start whether it fits and, if not, what to change; the start
 refuses with the same sentence.
 
 **Measured on this laptop (128 GB, 64 GiB share), `--tables-gpu` against tables pinned**, the server's defaults, one

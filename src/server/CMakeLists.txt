@@ -2,7 +2,7 @@
 # interface (engine_api.h), the FakeEngine that stands in for src/engine, images and video (vision.cpp on fp4_media;
 # http(s) URLs fetched with WinHTTP in fetch.cpp, on Linux with the system's libcurl in fetch_linux.cpp, from public
 # addresses only unless --image-fetch-private (fetch_guard.cpp, both systems); the GPU tower
-# in gpu_tower.cpp, nibbler.exe only), the dashboard page and nibbler.exe (Linux: nibbler).
+# in gpu_tower.cpp, hyperpan.exe only), the dashboard page and hyperpan.exe (Linux: hyperpan).
 
 # The dashboard page (GET /, /dashboard) is compiled in: embed.cmake writes its bytes into a generated header.
 set(FP4_DASHBOARD_H "${CMAKE_CURRENT_BINARY_DIR}/generated/dashboard_html.h")
@@ -66,8 +66,3 @@ add_executable(hyperpan main.cpp $<$<TARGET_EXISTS:fp4_vision>:${CMAKE_CURRENT_S
 target_link_libraries(hyperpan PRIVATE fp4_server $<TARGET_NAME_IF_EXISTS:fp4_engine> $<TARGET_NAME_IF_EXISTS:fp4_vision>)
 target_compile_definitions(hyperpan PRIVATE $<$<TARGET_EXISTS:fp4_engine>:FP4_WITH_ENGINE>
                                             $<$<TARGET_EXISTS:fp4_vision>:FP4_WITH_VISION>)
-if(UNIX)
-    add_custom_command(TARGET hyperpan POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E create_symlink hyperpan "$<TARGET_FILE_DIR:hyperpan>/nibbler"
-        COMMENT "Creating nibbler compatibility symlink -> hyperpan")
-endif()

@@ -38,7 +38,7 @@ inline constexpr int kHead2BitsLd = (kHeadVocab + 31) / 32;   // 7,760 words
 
 // The converted head: planes (the former BF16 buffer) and the per-id table {s_v, e2_v} (f32 pairs): s_v the row
 // scale (amax / 32639), e2_v = sqrt(sum_i l_i^2) rounded up (the Cauchy-Schwarz bound of the low plane).
-// Approximate head (README "Approximate head", engine NIBBLER_HEAD_APPROX=C): with approx = C > 0 and `screen` an NVFP4
+// Approximate head (README "Approximate head", engine HYPERPAN_HEAD_APPROX=C): with approx = C > 0 and `screen` an NVFP4
 // copy of the whole BF16 head (draft_screen_build with hot = 0: 248,320 x 2048), head2 and head2_full score every id
 // with the screen (y_v, prod on the f16 rows), keep per row the ids with y_v >= the C-th largest y_v (C ids, more on a
 // tie) and take every result from their exact two-plane values: screened rows rescore them (no interval, no bound),

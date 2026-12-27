@@ -18,17 +18,17 @@
 
 namespace fp4::server {
 
-// The product version, as released: /props (build_info and nibbler.version) and the first line of nibbler --help.
+// The product version, as released: /props (build_info and hyperpan.version) and the first line of hyperpan --help.
 // tools/release/package.ps1 -Version writes the same number into package.json; keep the two equal.
 inline constexpr const char* kVersion = "0.4.15";
 
 struct ServerConfig {
     std::string address = "127.0.0.1";              // "0.0.0.0" for the LAN
     uint16_t port = 8086;                            // 0: any free port (tests)
-    std::string model_id = "qwen4-35b-a3b-nibbler";
+    std::string model_id = "qwen4-35b-a3b-hyperpan";
     std::string api_key;                             // set: every route but /health needs it
     // llmtop reads /metrics only when build_info starts with "basalt" (S14 question 3).
-    std::string build_info = std::string("basalt-compatible nibbler ") + kVersion;
+    std::string build_info = std::string("basalt-compatible hyperpan ") + kVersion;
     std::string model_path;                          // shown in /props
     std::string checkpoint;                          // the checkpoint folder's own name, never its path: /v1/status
                                                      // "checkpoint" (null when empty), what --alias would hide
@@ -49,7 +49,7 @@ struct ServerConfig {
     std::vector<std::string> trusted_origins;
     // Images and video (docs/design/vision.md 5): on when the server is given a tower and this is enabled.
     VisionConfig vision;
-    // GET /health's "memory" (nibbler with the engine: gpu::held): a --plan beside this server on Linux counts it
+    // GET /health's "memory" (hyperpan with the engine: gpu::held): a --plan beside this server on Linux counts it
     // as free (gpu.h server_on_port). Empty: no "memory" (the FakeEngine).
     std::function<gpu::Held()> held_memory;
     // Tests only (tests/server), called on a request's connection thread: answer_sent right after its answer, or its

@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $log = Join-Path $root 'build\gpu-jobs.log'
-$mutex = [System.Threading.Mutex]::new($false, 'nibbler-gpu')
+$mutex = [System.Threading.Mutex]::new($false, 'hyperpan-gpu')
 $held = $false
 $code = 1
 $waited = [Diagnostics.Stopwatch]::StartNew()

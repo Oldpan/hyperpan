@@ -37,8 +37,8 @@ goto next
 if not exist "%B%\tmp" mkdir "%B%\tmp"
 set "TEMP=%B%\tmp"
 set "TMP=%B%\tmp"
-rem NIBBLER_CMAKE_ARGS: more cmake options, e.g. -DNIBBLER_RELEASE=ON (tools\release\build-release.ps1)
-cmake -S "%ROOT%." -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DFP4_COMPONENTS=%COMP%" %NIBBLER_CMAKE_ARGS% >"%B%\configure.log" 2>&1
+rem HYPERPAN_CMAKE_ARGS: more cmake options, e.g. -DHYPERPAN_RELEASE=ON (tools\release\build-release.ps1)
+cmake -S "%ROOT%." -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DFP4_COMPONENTS=%COMP%" %HYPERPAN_CMAKE_ARGS% >"%B%\configure.log" 2>&1
 if errorlevel 1 (
     type "%B%\configure.log"
     exit /b 1

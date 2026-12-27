@@ -1,6 +1,6 @@
 // mx8.h - MXFP8 for the dense prompt products (item D3 of docs/research/basalt-0.8-hc-dense.md): E4M3 values with a
 // power-of-two scale per 32 values along K, the operand format of the block-scaled 8-bit mma. Here: the gate's
-// emulation of that form in bf16 (score mode only, engine NIBBLER_GATE_DFAKE, tests/gate/README.md "D3 again").
+// emulation of that form in bf16 (score mode only, engine HYPERPAN_GATE_DFAKE, tests/gate/README.md "D3 again").
 #pragma once
 
 #include <cuda_runtime.h>

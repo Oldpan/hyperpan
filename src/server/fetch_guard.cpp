@@ -914,7 +914,7 @@ AddressGuard::AddressGuard(const FetchLimits& lim) : active_(!lim.allow_private)
 
 void AddressGuard::log(const std::string& line) const {
     if (log_) log_(line);
-    else std::fprintf(stderr, "nibbler: %s\n", line.c_str());
+    else std::fprintf(stderr, "hyperpan: %s\n", line.c_str());
 }
 
 AddressKind AddressGuard::kind(const IpAddress& a) const {

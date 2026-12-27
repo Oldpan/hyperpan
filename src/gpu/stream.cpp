@@ -13,7 +13,7 @@
 #include <cstdlib>
 
 #include "src/gpu/kernels.h"
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -24,7 +24,7 @@
 
 namespace fp4::gpu {
 
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
 namespace probe {
 const void* exit_kernel_fn();   // kernels.cu
 }
@@ -129,12 +129,12 @@ Result<void> Stream::sync() const { return check(cudaStreamSynchronize(s_), "cud
 
 namespace {
 
-// NIBBLER_GRAPH_MEM=1 (development, issue #4): one stderr line per graph with the device memory its capture and its
+// HYPERPAN_GRAPH_MEM=1 (development, issue #4): one stderr line per graph with the device memory its capture and its
 // instantiation took, from cudaMemGetInfo and from Windows' dedicated counter of this process, and the driver's
 // per-thread local memory (cudaLimitStackSize: the driver grows it for the largest stack a launched kernel needs,
 // for all 48 x 1,536 threads at once: 72 KiB per byte)
 struct GraphProbe {
-    bool on = std::getenv("NIBBLER_GRAPH_MEM") != nullptr;
+    bool on = std::getenv("HYPERPAN_GRAPH_MEM") != nullptr;
     int n = 0;
     size_t free0 = 0, free_begin = 0;   // cudaMemGetInfo's free bytes before the first capture and before this one
     uint64_t ded0 = 0, ded_begin = 0;
@@ -175,7 +175,7 @@ Result<Graph> Graph::finish(cudaGraph_t graph, cudaStream_t stream) {
     params.uploadStream = stream;
     const size_t free_captured = g_probe.on ? cuda_free() : 0;
     if (e == cudaSuccess) e = cudaGraphInstantiateWithParams(&out.exec_, graph, &params);
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
     if (e == cudaSuccess) probe_keep(graph, out.exec_);   // the graph stays: its node handles name the exec's nodes
     else
 #endif
@@ -206,7 +206,7 @@ Result<Graph> Graph::finish(cudaGraph_t graph, cudaStream_t stream) {
 }
 
 Graph::~Graph() {
-#ifdef NIBBLER_PROBE
+#ifdef HYPERPAN_PROBE
     if (exec_) probe_forget(exec_);
 #endif
     if (exec_) cudaGraphExecDestroy(exec_);

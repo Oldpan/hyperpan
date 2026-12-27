@@ -1,6 +1,6 @@
-Nibbler - a fast server for Qwen4-35B-A3B (4-bit NVFP4) on NVIDIA N1X laptops
+Hyperpan - a fast server for Qwen4-35B-A3B (4-bit NVFP4) on NVIDIA N1X laptops
 ==============================================================================
-https://github.com/HelgeMagnusKeck/Nibbler
+https://github.com/Oldpan/hyperpan
 
 What it needs
   - A Windows 11 on Arm laptop with the NVIDIA N1X (RTX Spark) GPU and 128 GB of memory
@@ -10,19 +10,19 @@ What it needs
   - NVIDIA graphics driver 616.41 or newer
   - 50 GB of free disk space, and the internet for the 45 GB model download from Hugging Face
   - For video, and pictures other than JPEG, PNG, BMP and GIF (WebP, which browsers and chat apps often send, and
-    others): FFmpeg (ffmpeg.exe and ffprobe.exe) on the PATH. Optional, and not included: Nibbler runs it as a
+    others): FFmpeg (ffmpeg.exe and ffprobe.exe) on the PATH. Optional, and not included: Hyperpan runs it as a
     separate program when it finds it; without it such a picture is refused ("not a JPEG, PNG, BMP or GIF, and
     ffprobe is not on PATH").
 
 Install
   1. Unpack this zip to a folder.
-  2. Double-click "Install Nibbler.cmd". It checks this PC first and says how to fix anything that is missing,
-     then copies Nibbler to %LOCALAPPDATA%\Nibbler and downloads the model files (every file is checked by its
+  2. Double-click "Install Hyperpan.cmd". It checks this PC first and says how to fix anything that is missing,
+     then copies Hyperpan to %LOCALAPPDATA%\Hyperpan and downloads the model files (every file is checked by its
      sha256). A download that stops resumes when you run the installer again.
      A GPU share too large for this PC is a warning with the largest share that fits, not a stop (the share can be
-     changed after the install); at the end the installed server checks its memory plan again (nibbler.exe --plan).
-  Options (add them after "Install Nibbler.cmd" in a terminal):
-     -Target D:\Nibbler        install somewhere else
+     changed after the install); at the end the installed server checks its memory plan again (hyperpan.exe --plan).
+  Options (add them after "Install Hyperpan.cmd" in a terminal):
+     -Target D:\Hyperpan        install somewhere else
      -Source E:\models -Link   take the model files from a folder instead of downloading them (found by file
                                name); -Link makes hard links instead of copies when it is on the same drive
      -ModelDir D:\Models\Qwen4 keep the checkpoint (43.7 GB of the 45) in a folder of your own instead of the
@@ -38,24 +38,24 @@ Install
                                kept; a first install asks (yes by default)
      -Port 8086                another port for the server
      -DesktopShortcuts         Start and Stop on the desktop too;  -NoShortcuts: no shortcuts at all
-     -Autostart                start Nibbler when you sign in to Windows (the installer asks; no by default)
+     -Autostart                start Hyperpan when you sign in to Windows (the installer asks; no by default)
      -Unattended               ask nothing;  -Verify: check every model file again;  -Force: skip failed checks
   Running the installer again repairs or updates an installation; model files that are already right are kept.
   A file is replaced only once the new one is downloaded and checked: a download that stops leaves the old file.
   The model is NVIDIA's checkpoint. Its last file (model-00004-of-00004.safetensors) is accepted in both versions
-  on Hugging Face: the later one changed only weights Nibbler does not load. Downloads fetch the earlier one.
+  on Hugging Face: the later one changed only weights Hyperpan does not load. Downloads fetch the earlier one.
   An installation with RadixArk's checkpoint (11 shards, earlier versions) gets NVIDIA's in its place: the
   installer asks, downloads it and then removes RadixArk's files from the install folder. A model folder of
   your own that holds RadixArk's is refused and left as it is.
 
 Use
-  Start Menu > Nibbler > Start Nibbler. The model loads in about 10-15 s; the server then listens on
+  Start Menu > Hyperpan > Start Hyperpan. The model loads in about 10-15 s; the server then listens on
   http://127.0.0.1:8085 with an OpenAI-style API (/v1/chat/completions, /v1/completions, /v1/responses), an
-  Anthropic-style API (/v1/messages), and a dashboard at http://127.0.0.1:8085/ (Start Menu > Nibbler Dashboard).
-  The model id is qwen4-35b-a3b-nibbler. Stop Nibbler frees the GPU memory again.
+  Anthropic-style API (/v1/messages), and a dashboard at http://127.0.0.1:8085/ (Start Menu > Hyperpan Dashboard).
+  The model id is qwen4-35b-a3b-hyperpan. Stop Hyperpan frees the GPU memory again.
   Started with Windows (-Autostart, or "yes" when the installer asks), its window opens minimized at sign-in and
   holds about 29 GB of GPU memory until you stop it. Run the installer again to change that.
-  The Nibbler App (https://github.com/HelgeMagnusKeck/Nibbler-App) does the same from the tray: it installs,
+  The Hyperpan App (https://github.com/HelgeMagnusKeck/Nibbler-App) does the same from the tray: it installs,
   starts and stops the server, edits its settings and shows the speed and the model's experts at work.
 
 Settings
@@ -80,14 +80,14 @@ Settings
   that others use), "kvDiskDir": a folder (keeps the cached conversations across a restart, at most "kvDiskGib"
   GiB, default 8; it stores what users wrote, so use a folder only you can read) and "kvOnDemand": true (the
   conversation cache takes GPU memory as conversations need it, 16 GiB less at the start with the automatic cache).
-  The comment at the top of start-nibbler.ps1 lists every key. Keys of options the server no
+  The comment at the top of start-hyperpan.ps1 lists every key. Keys of options the server no
   longer has (lateSystemAsUser, buildInfo, promptR16, promptHc2, promptGdnc, promptK4x2, promptA16, hc2Level, sel8,
   blockVerify, k8Tma, qfuse, pickParts, sc5) are ignored.
 
 Uninstall
-  Start Menu > Nibbler > Uninstall Nibbler. It asks whether to keep the model files (kept by default). A model
+  Start Menu > Hyperpan > Uninstall Hyperpan. It asks whether to keep the model files (kept by default). A model
   folder of your own (-ModelDir) is never touched.
 
 Licenses
-  Nibbler: MIT (LICENSE). Not Nibbler's work, each under its own license (see THIRD-PARTY-NOTICES.md):
-  stb_image (built into nibbler.exe; MIT) and the model files.
+  Hyperpan: MIT (LICENSE). Not Hyperpan's work, each under its own license (see THIRD-PARTY-NOTICES.md):
+  stb_image (built into hyperpan.exe; MIT) and the model files.

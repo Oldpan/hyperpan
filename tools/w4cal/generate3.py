@@ -2,14 +2,14 @@
 
 generate.py's machinery (tools, simulated workspaces, the Qwen4 chat rendering by the server's /apply-template) with
 five new categories and the downloaded public repositories (corpus.py PUB_REPOS, release tarballs under --pub-root,
-read as text, never run) as material besides the Python stdlib and Nibbler:
+read as text, never run) as material besides the Python stdlib and Hyperpan:
   code3      new code in the speed test's form (a class or module, doc comments, a few tests), mostly without thinking;
              tasks not in generate.py's GEN_TASKS and not in draftprobe.py's held-out TASKS, no LRU / TTL cache
   edit       multi-turn code edits: a file (60-260 lines) to change and return complete (or as a diff), then one or two
              follow-up requests on the result: long copies of code the model has read
   json       answers as JSON objects (escaped prose and code inside strings), as API clients ask for them
   longdoc    a long document (4K-12K tokens: a module, a chapter, a README) and two or three questions on it
-  agentlong  agent sessions of up to --steps requests (default 14) on the stdlib, Nibbler or a public repository
+  agentlong  agent sessions of up to --steps requests (default 14) on the stdlib, Hyperpan or a public repository
 Each conversation goes to the same JSONL format as generate.py (corpus.py --gen reads both). Ids start with 'h'.
 
 usage: python -I generate3.py --out gen3.jsonl --pub-root <dir> [--url http://127.0.0.1:8087] [--jobs 8]
@@ -167,7 +167,7 @@ def code_window(text, rng, lo=60, hi=260, max_chars=9000):
 
 
 def pick_code(srcs, pub, rng, lo=60, hi=260, max_chars=9000):
-    """(group, label, code): a piece of a public repository's file (70 %), the stdlib or Nibbler"""
+    """(group, label, code): a piece of a public repository's file (70 %), the stdlib or Hyperpan"""
     for _ in range(80):
         x = rng.random()
         if x < 0.7:
@@ -179,7 +179,7 @@ def pick_code(srcs, pub, rng, lo=60, hi=260, max_chars=9000):
             g, t, label = 'py', srcs.stdlib(rel), 'Lib/' + rel
         else:
             rel = rng.choice([r for r in srcs.nib_code if r.endswith(('.cpp', '.h', '.cu', '.cuh'))])
-            g, t, label = 'cpp', srcs.nibbler(rel), rel
+            g, t, label = 'cpp', srcs.hyperpan(rel), rel
         w = code_window(t, rng, lo, hi, max_chars) if t else None
         if w:
             return g, label, w
@@ -187,7 +187,7 @@ def pick_code(srcs, pub, rng, lo=60, hi=260, max_chars=9000):
 
 
 def pick_doc(srcs, pub, rng, lo_chars, hi_chars):
-    """(label, text) of lo..hi characters: a stdlib module, a Markdown file (public repos, Nibbler) or pydoc topics"""
+    """(label, text) of lo..hi characters: a stdlib module, a Markdown file (public repos, Hyperpan) or pydoc topics"""
     for _ in range(200):
         x = rng.random()
         if x < 0.35:
@@ -202,7 +202,7 @@ def pick_doc(srcs, pub, rng, lo_chars, hi_chars):
             label, t = rel, pub.text(repo, rel)
         else:
             rel = rng.choice(srcs.nib_docs)
-            label, t = rel, srcs.nibbler(rel)
+            label, t = rel, srcs.hyperpan(rel)
         if t and lo_chars <= len(t):
             if len(t) > hi_chars:
                 cut = t.rfind('\n', 0, hi_chars)
@@ -309,7 +309,7 @@ def build_jobs3(srcs, pub, counts, seed=SEED):
                   'map': {f: f for f in fl}, 'repo': repo}
             msgs = [{'role': 'system', 'content': system}, {'role': 'user', 'content': task}]
         else:
-            kind = 'pylib' if x < 0.7 else 'nibbler' if x < 0.9 else 'empty'
+            kind = 'pylib' if x < 0.7 else 'hyperpan' if x < 0.9 else 'empty'
             ag = G.make_agent_job(kind, srcs, rng, ui)
             msgs = ag.pop('messages')
         add('agentlong', msgs, lang=ui, tools_style=ag['style'], agent=ag, effort=effort3(rng, 0.6), max_tokens=3072)
@@ -407,8 +407,8 @@ def main():
     lock = threading.Lock()
     t0 = time.time()
     stats = {'n': 0, 'tok': 0, 'err': 0, 'skipped': 0}
-    meta = {'server': 'Nibbler (dense_w4 off)', 'model': 'Qwen4-35B-A3B NVFP4', 'date': '2026-12-20',
-            'tool': 'Nibbler tools/w4cal/generate3.py', 'seed': a.seed, 'counts': counts, 'agent_steps': a.steps}
+    meta = {'server': 'Hyperpan (dense_w4 off)', 'model': 'Qwen4-35B-A3B NVFP4', 'date': '2026-12-20',
+            'tool': 'Hyperpan tools/w4cal/generate3.py', 'seed': a.seed, 'counts': counts, 'agent_steps': a.steps}
 
     def work(j):
         if a.minutes and time.time() - t0 > 60 * a.minutes:

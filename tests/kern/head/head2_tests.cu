@@ -8,7 +8,7 @@
 //   kern_head2_tests approx [rows] [h.f32]         the approximate head (Head2::approx, README "Approximate head") for
 //     C = 32, 64, 128: screened rows == full rows (masked) bit for bit, the masked full rows' finite logits == the exact
 //     full pass, top-K against the exact head (rows: the h.f32 file's rows, f32 [n][2048], e.g. gate_run with
-//     NIBBLER_DUMP_H, every n/rows-th; else make_rows), rows identical to the row alone, and speed against head2; the
+//     HYPERPAN_DUMP_H, every n/rows-th; else make_rows), rows identical to the row alone, and speed against head2; the
 //     engine's many-row head (head2_screen_rows, then head2 screened per 32 rows) with and without the screen's maxima
 //     per 128 ids (lever 20h): bits and time.
 //   kern_head2_tests mask                          masked rows (kHead2Masked, the forced tool call's name constraint),
@@ -36,8 +36,8 @@ constexpr int V = kHeadVocab, H = kHeadHidden;
 const char* kRealH = "<ref>/scratch/07-output-head-verify/H64.npy";   // 34 x 2048 f64, spec 07
 const char* kRealZ = "<ref>/scratch/07-output-head-verify/Z64.npy";   // 34 x 248320 f64 logits
 #else
-// Linux: the folder with the same two files is named by NIBBLER_SPEC07_DIR; not set, the test runs on random rows only.
-const std::string kRealDir = std::getenv("NIBBLER_SPEC07_DIR") ? std::getenv("NIBBLER_SPEC07_DIR") : ".";
+// Linux: the folder with the same two files is named by HYPERPAN_SPEC07_DIR; not set, the test runs on random rows only.
+const std::string kRealDir = std::getenv("HYPERPAN_SPEC07_DIR") ? std::getenv("HYPERPAN_SPEC07_DIR") : ".";
 const std::string kRealHPath = kRealDir + "/H64.npy", kRealZPath = kRealDir + "/Z64.npy";
 const char* kRealH = kRealHPath.c_str();
 const char* kRealZ = kRealZPath.c_str();
@@ -559,7 +559,7 @@ int main(int argc, char** argv) {
     if (mode == "approx") {
         std::vector<float> ha = hs;
         int na = nscreen;
-        if (argc > 3) {   // real rows from a file (gate_run NIBBLER_DUMP_H): every (total / nscreen)-th
+        if (argc > 3) {   // real rows from a file (gate_run HYPERPAN_DUMP_H): every (total / nscreen)-th
             FILE* fh = std::fopen(argv[3], "rb");
             if (!fh) return std::printf("FAIL cannot open %s\n", argv[3]), 1;
             std::fseek(fh, 0, SEEK_END);

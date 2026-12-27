@@ -112,9 +112,9 @@ int parse_stage(const std::string& v) {
     if (v == "1") return 0;
     if (v == "2") return static_cast<int>(engine::kStageAvailable);
 #ifdef _MSC_VER
-    _putenv_s("NIBBLER_STAGE2", v.c_str());
+    _putenv_s("HYPERPAN_STAGE2", v.c_str());
 #else
-    setenv("NIBBLER_STAGE2", v.c_str(), 1);
+    setenv("HYPERPAN_STAGE2", v.c_str(), 1);
 #endif
     return static_cast<int>(engine::stage2_from_env());
 }
@@ -320,7 +320,7 @@ int run_trace(const std::vector<std::string>& args) {
     size_t max_tokens = 0;
     for (size_t i = 1; i < args.size(); ++i) {
         const std::string& a = args[i];
-        if (a == "--null") {   // --null [n]: null candidate n (engine NIBBLER_GATE_NULL, gate_run --null)
+        if (a == "--null") {   // --null [n]: null candidate n (engine HYPERPAN_GATE_NULL, gate_run --null)
             null_cand = true;
             if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] >= '0' && args[i + 1][0] <= '9') null_sel = args[++i];
             continue;
@@ -345,11 +345,11 @@ int run_trace(const std::vector<std::string>& args) {
     if (!ref_dir.empty() && !read_trace(ref_dir, docs, ref)) return 1;
     if (!force_dir.empty() && !read_trace(force_dir, docs, force)) return 1;
 #ifdef _MSC_VER
-    if (null_cand) _putenv_s("NIBBLER_GATE_NULL", null_sel.c_str()), stage = 0;
-    if (!fakeq.empty()) _putenv_s("NIBBLER_GATE_FAKEQ", fakeq.c_str()), stage = 0;
+    if (null_cand) _putenv_s("HYPERPAN_GATE_NULL", null_sel.c_str()), stage = 0;
+    if (!fakeq.empty()) _putenv_s("HYPERPAN_GATE_FAKEQ", fakeq.c_str()), stage = 0;
 #else
-    if (null_cand) setenv("NIBBLER_GATE_NULL", null_sel.c_str(), 1), stage = 0;
-    if (!fakeq.empty()) setenv("NIBBLER_GATE_FAKEQ", fakeq.c_str(), 1), stage = 0;
+    if (null_cand) setenv("HYPERPAN_GATE_NULL", null_sel.c_str(), 1), stage = 0;
+    if (!fakeq.empty()) setenv("HYPERPAN_GATE_FAKEQ", fakeq.c_str(), 1), stage = 0;
 #endif
     auto core = open(false, true, stage, static_cast<int>(longest) + 64);
     if (!core) return 1;

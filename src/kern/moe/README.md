@@ -192,7 +192,7 @@ stage's launch shape, chains and tree (`prodcore::run` / `k8core::run` take the 
 atomicInc back to 0, zeroed once by `moe_scratch`) routes every row with the top-k kernel's body (`topk_body`, 256
 threads, logits read from L2). Same bits: `kern_moe_tests check` (rows equal the row alone, PDL graph = plain
 launches, moe_prompt = moe() per row) and `prompta8q` pass; the identity tests of the engine pass unchanged. With the
-dense_a8 shared expert (`NIBBLER_A8_SHARED=1`) the three kernels stayed as they were; that path and the separate
+dense_a8 shared expert (`HYPERPAN_A8_SHARED=1`) the three kernels stayed as they were; that path and the separate
 top-k kernel it used were removed on 2026-12-22.
 
 nsys (`batch_probe same N`, serving set, us per call, exclusive time): 1 at once router 7.4-11 + top-k 5.2 + shared
@@ -437,7 +437,7 @@ Tests (`kern_moe_tests prompt16`: `prompt` with y as f16, layers 0 and 20): moe_
 binary): shared down + combine 1.44-1.48 -> 0.81-0.83 ms; the routed kernel 3.92-3.95 -> 3.77-3.92 ms (its y stores
 overlap the mma work). Block (`kern_moe_tests prompt` vs `prompt16`, x16 rows, best of 5 (median)): 256 rows 1,701
 (1,705) -> 1,637 (1,641) us, 1,024 2,640 (2,641) -> 2,301 (2,303), 4,096 6,057 (6,077) -> 5,234 (5,289): -13.6 % at
-4,096 rows. End to end (`forward_tests prompt speed 4096 32768`, NIBBLER_STAGE2 = the M9 serving set without and
+4,096 rows. End to end (`forward_tests prompt speed 4096 32768`, HYPERPAN_STAGE2 = the M9 serving set without and
 with moe_y, same binary, 6 runs each in A B B A order, medians (best)): 4,096 tokens 808.8 (795.4) -> 772.3 (764.9)
 ms, 5,064 -> 5,304 tok/s (-4.5 %); 32,768 tokens 7,113 (6,759) -> 6,956 (6,774) ms, 4,607 -> 4,711 tok/s (-2.2 %;
 the run-to-run spread is 5 % and more there, one run of each fell by 15 %). Decode (`forward_tests drafted m5`, one
@@ -529,7 +529,7 @@ Bytes (20 layers): 3.15 M weights per layer, K8 3.16 MB -> NVFP4 1.77 MB; 63.2 -
 Quality (branch pr-w4def, own GPTQ values from the shared expert's own Hessians, src/kern/prod README "W4
 defaults"): on top of the other dense_w4 matrices the shared expert adds +0.004 forced output dNLL and +0.0044 KLD
 (about as much as the whole GDN in_proj), and with attn_v and the index q/k the free gate fails. It is in the
-default skip list: the served shared expert stays K8 (`NIBBLER_W4_SKIP` without `shared` makes it NVFP4).
+default skip list: the served shared expert stays K8 (`HYPERPAN_W4_SKIP` without `shared` makes it NVFP4).
 
 ## Measurement M-A: activation forms of the routed experts (design A8, 2026-12-09)
 
@@ -537,14 +537,14 @@ The measurement code of this section (the emulation `MoeLayer::afake`, the A4 pr
 kern_moe_tests `prompta4` / `prompta4n`) is not on master: it lives on branch pr-moe8 (commit 12aaa64). Below, as
 it is there.
 
-`MoeLayer::afake` (debug, engine `NIBBLER_GATE_AFAKE`, tests/gate README "M-A"): `moe_prompt()` rounds x (after the
+`MoeLayer::afake` (debug, engine `HYPERPAN_GATE_AFAKE`, tests/gate README "M-A"): `moe_prompt()` rounds x (after the
 shared gate+up, into `xh` of the scratch) and h (between a gate+up-only and a down-only run of the routed kernel,
 `ExpertFusedT` MODE 1 and 2) to an emulated form, quantised and dequantised to f16 (`p_afake_kernel`). `moe()` ignores
 it. Result: A16 stays (the table and the reasons are in tests/gate/README.md).
 
 ### A4 prototype (two NVFP4 terms on mxf4nvf4; not a stage-2 group)
 
-`MoeLayer::a4` (engine: `NIBBLER_GATE_AFAKE=k4x2`, prompt path only; `moe()` has no A4 form, so prompt and decode
+`MoeLayer::a4` (engine: `HYPERPAN_GATE_AFAKE=k4x2`, prompt path only; `moe()` has no A4 form, so prompt and decode
 rows differ and the identity tests do not hold with it): the a4x2c form on the tensor cores.
 - x: `p_a4x_kernel` writes each row in the A4 row form (moe.h `moe_a4_row_bytes`: per K step 64 code bytes in the
   mxf4nvf4 B fragment order, lane t's 16 bytes = term 0 values 8t..8t+7 and 32+8t..39+8t, then term 1; per 4 steps 32
@@ -585,22 +585,22 @@ instructions per K step (that would also speed up A16).
 ## W4A8: routed experts on the 8-bit tensor rate (stage 2 `moe_a8`, 2026-12-09, branch pr-ea8)
 
 A budgeted quality loss for speed (the user's decision of 2026-12-09; quality is judged by the emulation run
-elsewhere, not here). `MoeLayer::a8` (engine: stage-2 group `moe_a8`, `NIBBLER_STAGE2=...,moe_a8`; in
+elsewhere, not here). `MoeLayer::a8` (engine: stage-2 group `moe_a8`, `HYPERPAN_STAGE2=...,moe_a8`; in
 `kStageAvailable`, in `kStageServe` since int28) runs the routed experts as W4A8, decode and prompt alike: `moe()` in calls
 of 1..32 rows gives every row the bits of `moe_prompt()` (A1). Code: `moe_a8.cuh` (arithmetic, x quantiser, decode
 kernels), `moe_a8_prompt.cuh` (prompt kernel).
 
-One form today, H4. Two more, E2 and E1 (`MoeLayer::a8form`, engine `NIBBLER_MOE_A8=gu` / `=full`), were removed
+One form today, H4. Two more, E2 and E1 (`MoeLayer::a8form`, engine `HYPERPAN_MOE_A8=gu` / `=full`), were removed
 on 2026-12-22 with their kernels (`ExpertDnGatedT`, the f16-h and MXFP8-h epilogues); the sections below keep their
 record. The routed gate+up is W4A8 (MXFP8 x, transcoded weights) in all three; they differ in h and the down product:
 - H4, the default since the later 2026-12-09 section below: h as int8 with a power of two per 32 values, the down
   weights as int8 with a power of two per 32 values (transcoded in registers), s8 x s8 mma with the block scales
   applied in f32. Inside the budget (emulation, branch pr-q8emu ed30a80, tests/gate/README.md "h forms for the down
   product": forced output dNLL +0.0001; with the dense W8A8 (D2) and E2 it passes the cumulative gate).
-- E2 (`NIBBLER_MOE_A8=gu`, removed): h is stored as f16, as in A16, and down runs on the A16 kernels (NVFP4 x f16 h).
+- E2 (`HYPERPAN_MOE_A8=gu`, removed): h is stored as f16, as in A16, and down runs on the A16 kernels (NVFP4 x f16 h).
   Inside the quality budget on every measure (pr-q8emu, tests/gate/README.md "W8A8 / W4A8 emulation": forced output
   dNLL -0.0024, free -0.0055).
-- E1 (`NIBBLER_MOE_A8=full`, removed; for comparison): down W4A8 as well, h as MXFP8. Over the budget in free generation
+- E1 (`HYPERPAN_MOE_A8=full`, removed; for comparison): down W4A8 as well, h as MXFP8. Over the budget in free generation
   (output dNLL +0.0124, KLD 0.0138), mostly from h in MXFP8.
 
 Arithmetic (`moe_a8.cuh` header; the form of the leading engine Flux, MXFP8 activations and transcoded weights):
@@ -822,12 +822,12 @@ stage = x quantiser + kernel):
 two reads each): `expert_kernel` 29.7 -> 20.2 us per token, the x quantiser 1.0 in both; the other stages also ran
 5-7 % faster in the k4x2 profile (GPU clock), so about -8 us per token from k4x2.
 
-Engine (`CoreOptions::prompt_k4x2` 1 / 0 / -1 = `NIBBLER_PROMPT_K4X2=1`; always on in the server, whose switches
+Engine (`CoreOptions::prompt_k4x2` 1 / 0 / -1 = `HYPERPAN_PROMPT_K4X2=1`; always on in the server, whose switches
 for it were removed 2026-12-22): the K8 chunk graphs (`pk8` in `record_chunk`, reads of `prompt_k8_min`
-tokens and more; score graphs with `NIBBLER_SCORE_FORM=prompt`) pass `moe_prompt` a copy of the layer with `a4` set;
+tokens and more; score graphs with `HYPERPAN_SCORE_FORM=prompt`) pass `moe_prompt` a copy of the layer with `a4` set;
 `describe_layers` fills `sx`, `sh` from the experts' input_scale (the start fails with the option on if a layer's
 experts do not share them). Rows are quantised one by one, so a K8 read does not depend on where its chunks are cut:
-`forward_tests cache k8` passes 59/59 with it on and off (with `NIBBLER_PROMPT_K8_MIN=0`, so the reads are K8).
+`forward_tests cache k8` passes 59/59 with it on and off (with `HYPERPAN_PROMPT_K8_MIN=0`, so the reads are K8).
 
 Reads (`forward_tests prompt speed 4096 32768 chunk=16384`, serving set + kv8, `prompt_r16` and `prompt_gdnc` on,
 median of 3 per run; three series, other agents' GPU jobs ran between the runs, so the spread is 5-10 %):
@@ -841,7 +841,7 @@ median of 3 per run; three series, other agents' GPU jobs ran between the runs, 
 Runs at the same temperature (64-67 C): 32K H4 6,485-6,936, k4x2 6,720-7,254, about +4-5 %; 4K from no gain to
 +10 %. The first run of a series is cooler and faster whichever form it is.
 
-Gate (`NIBBLER_SCORE_FORM=prompt`, serving set without kv8, against F, cumulative bounds):
+Gate (`HYPERPAN_SCORE_FORM=prompt`, serving set without kv8, against F, cumulative bounds):
 
 | | forced KLD < 2048 (95 %) | p99 | top-1 decided | forced dNLL (95 %) | free dNLL output (95 %) | safe steps lost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -857,7 +857,7 @@ The router (256 x 2048 BF16) and the gate vector are read in every layer: 40 x 1
 Tried: both as one K8 matrix of 272 rows (router rows, the gate vector as row 256, 15 zero rows; `prod8_quantize`,
 one f32 scale per row, made at load over the router's own bytes), K-plan 8 as the BF16 router. Decode ran the router
 CTAs of `start_kernel` on `k8core::run` (2 steps per load, the row scale in the store), prompt chunks on the int8
-tiles (`TileCfg<kInt8, 8>`); a stage-2 group `router8` (not served), `NIBBLER_ROUTER8=1`, server `--router8`. Exact
+tiles (`TileCfg<kInt8, 8>`); a stage-2 group `router8` (not served), `HYPERPAN_ROUTER8=1`, server `--router8`. Exact
 where it should be: integer weights times 2^-6 gave the BF16 router's bits (moe() 1,024 rows, moe_prompt 300 rows),
 moe() rows equal the row alone (n = 1..32), moe_prompt (f32, x16, n_live in a PDL graph) equals moe() per row, with
 the K8 and the BF16 shared expert: 0 values differ. The code was not kept.
@@ -869,7 +869,7 @@ Why it is not kept:
   int8 with a scale per 32 would be 0.6-0.8 %, E4M3 with a power-of-two scale per 32 (the Mistral fork's plan) 2.7 %
   in every layer, no better than the row form. Router logits on random rows (layer 0): 3.4 % rel. rms error.
 - **Routing flips are not rare.** gate_run on G (34,860 positions), router8 in one layer only
-  (`NIBBLER_GATE_LAYERS`, all earlier layers identical, so these are flips on the same real hidden states): another
+  (`HYPERPAN_GATE_LAYERS`, all earlier layers identical, so these are flips on the same real hidden states): another
   expert set at 16.1 % of the positions in layer 0, 11.1 % in layer 20, 15.8 % in layer 39 (1.4-2.0 % of the 8
   choices: mostly one expert at the edge); another rank order at 38-46 %.
 - **It fails the gate on top of the serving set** (S = gdn, hc, head, attn_q, attn_k, attn_o, shared, moe_y,
@@ -882,7 +882,7 @@ Why it is not kept:
   0.06279 -> 0.06284, same top token 90.19 -> 89.89 %; code 0.02728 -> 0.02723, 95.91 -> 95.77 %: no change beyond
   the noise (+-0.0013). The flips are noise around a model already 0.03-0.06 from BF16, but the gate holds S's own
   bar.
-- **The gain is small.** `nibbler-run --profile 300` (one decode pass, W = 1, served checkpoint, A B B A B A A B):
+- **The gain is small.** `hyperpan-run --profile 300` (one decode pass, W = 1, served checkpoint, A B B A B A A B):
   MoE family 3.208 / 3.181 / 3.498 / 3.521 ms (A) against 3.108 / 3.119 / 3.130 / 3.446 (B), per pair -0.06 to -0.10
   ms (-0.37 in one hot pair), as the byte model says (797.3 -> 777.5 MB, -0.071 ms at 280 GB/s); full pass -0.03 to
   -0.17 ms of 10.1-11.0. On a 17 ms round that is about 0.5 %. `moe8_tests` (40 calls, K8 shared expert, A B A B):
@@ -931,7 +931,7 @@ C B A above 8K +3.0 %, 32K +4.9 %; a second A B B A (old, new, new, old) 8K 6,87
 a K8 read (the nsys numbers above), so the kernel numbers predict +0.2-0.8 %. Bits: 64-column jobs with and without
 the early reads equal bit for bit (the same promptk4w check, 18 row counts in layers 0 and 20).
 Tests with it (serving set + kv8): `kern_moe_tests promptk4` (rel. rms 2.08e-4 / 2.07e-4 as before), `check`,
-`prompt16`, `prompta8q` pass; `forward_tests prompt identity short` 51/51; `cache k8` (NIBBLER_PROMPT_K8_MIN=0) 58/59,
+`prompt16`, `prompta8q` pass; `forward_tests prompt identity short` 51/51; `cache k8` (HYPERPAN_PROMPT_K8_MIN=0) 58/59,
 the same output as master e333c4e, which fails the same check (fork case, branch 1: the cached read resumes 273
 tokens where the check expects a read from nothing; not this change).
 

@@ -250,7 +250,7 @@ cudaError_t select(const Layer& L, int rows_cap, cudaStream_t s, bool pdl = true
 cudaError_t attend(const Layer& L, int rows_cap, cudaStream_t s, bool pdl = true);
 cudaError_t merge(const Layer& L, int rows_cap, cudaStream_t s, bool pdl = true);
 cudaError_t forward(const Layer& L, int rows_cap, cudaStream_t s, bool pdl = true);
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
 // Optional device destinations for the last rows of the final score tile, before pick reuses the scratch.
 struct BoundSample {
     int rows = 0;
@@ -283,7 +283,7 @@ inline constexpr int kPickWaveMin = 8192;
 // 4 rows runs pick_part_kernel with min(64, kPickPartsCtas / rows) partitions per row of more than kPickPartsMin groups
 // (256K positions), each of at least 2,048 groups; prompt tiles and wider windows none. The same selection bits. Test hook
 // (the engine keeps the policy): n partitions per row for every launch that follows (prompt tiles too), 0 or 1 none; -1
-// the default policy again. NIBBLER_PICK_PARTS_MIN=<groups> (read once) instead of kPickPartsMin.
+// the default policy again. HYPERPAN_PICK_PARTS_MIN=<groups> (read once) instead of kPickPartsMin.
 void set_pick_parts(int parts);
 inline constexpr int kPickPartsCtas = 96;
 inline constexpr int kPickPartsMin = 65536;

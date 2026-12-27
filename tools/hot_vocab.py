@@ -19,7 +19,7 @@ draft_screen_build takes the 33 added tokens, then the order in src/kern/draft/h
          --out are skipped (it appends), so short server sessions add up; --seconds stops sending new jobs.
   rank   python -I tools/hot_vocab.py rank answers.jsonl [...] --base <old .inc> [--min-count 1] [--inc out] [--bin out]
          The ids the model wrote by count (ties: id), then the base order's other ids. --inc: the C list for
-         src/kern/draft/hot_vocab.inc; --bin: int32 ids for NIBBLER_DRAFT_VOCAB_ORDER (A B runs with one binary).
+         src/kern/draft/hot_vocab.inc; --bin: int32 ids for HYPERPAN_DRAFT_VOCAB_ORDER (A B runs with one binary).
   cover  python -I tools/hot_vocab.py cover eval.jsonl [...] --orders a.inc b.bin [--sizes 65536,98304,131072]
          The share of the tokens in gen files (answers to held-out prompts) that lie in the engine's hot set of N
          rows for each order (the set draft_screen_build makes).
@@ -81,7 +81,7 @@ def text(a) -> None:
     for root in a.roots:
         budget = a.max_bytes
         for dp, dns, fns in os.walk(root):
-            dns[:] = sorted(d for d in dns if d not in SKIP and not d.startswith('Nibbler-pr'))
+            dns[:] = sorted(d for d in dns if d not in SKIP and not d.startswith('Hyperpan-pr'))
             for fn in sorted(fns):
                 if os.path.splitext(fn)[1].lower() not in EXTS:
                     continue

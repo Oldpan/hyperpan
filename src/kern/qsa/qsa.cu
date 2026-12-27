@@ -1545,7 +1545,7 @@ __device__ __forceinline__ void hist_add(uint32_t row, uint32_t lb) {
 // __syncthreads per block all 8 warps ran their mma at the same time, then all their epilogues), and no prefetch
 // registers are live across the mma. M1, M2: the norms of the block's groups from the stage (groups past gb with the
 // norms of a zero key). The forms with one barrier per block and with each CTA converting the f32 keys itself
-// (NIBBLER_BOUND_FORM 1, 2) gave the same bounds bit for bit; removed 2026-12-22.
+// (HYPERPAN_BOUND_FORM 1, 2) gave the same bounds bit for bit; removed 2026-12-22.
 // Joint chunks (lever 21, src/engine README "Joint prompt chunks"): the rows of a chunk may belong to several slots,
 // each slot's f16 keys at its own offset in L.kg16 (kg16_offset). A CTA whose rows hold several selecting slots runs
 // one pass per slot over that slot's groups (the other rows' stores and counts masked off); the ring's stages and
@@ -2953,7 +2953,7 @@ __device__ __forceinline__ void store_sel_u(const Layer& L, int r, int j, int w,
 }
 
 // BF16 pages only: kv8 rows that select run prompt_sel8 (below). Its kv8 form of 2026-12-09 (the same pieces through
-// registers, 5 barriers per chunk; NIBBLER_SEL8=old) gave prompt_sel8's bits and was removed 2026-12-22.
+// registers, 5 barriers per chunk; HYPERPAN_SEL8=old) gave prompt_sel8's bits and was removed 2026-12-22.
 __global__ void __launch_bounds__(32 * kSplitWarps) prompt_sel_kernel(const Layer L) {
     pdl_trigger();
     extern __shared__ __align__(128) uint8_t dsm[];
@@ -3636,11 +3636,11 @@ int pick_parts(int rows, bool tile) {
     const int n = kPickPartsCtas / rows;
     return tile || n < kPickPartsLeast ? 0 : n > kPartsMax ? kPartsMax : n;
 }
-// Rows of more groups than this take the partitioned pass: NIBBLER_PICK_PARTS_MIN=<groups> (read once), else
+// Rows of more groups than this take the partitioned pass: HYPERPAN_PICK_PARTS_MIN=<groups> (read once), else
 // kPickPartsMin; never fewer than wave_min (the one-pass gather is what gets partitioned).
 int part_min() {
     if (g_part_min == -2) {
-        const char* e = std::getenv("NIBBLER_PICK_PARTS_MIN");
+        const char* e = std::getenv("HYPERPAN_PICK_PARTS_MIN");
         g_part_min = e ? std::atoi(e) : kPickPartsMin;
     }
     return g_part_min > g_wave_min ? g_part_min : g_wave_min;
@@ -3708,7 +3708,7 @@ cudaError_t forward(const Layer& L, int rows_cap, cudaStream_t s, bool pdl) {
     return e;
 }
 
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
 cudaError_t prompt(const Layer& L, int rows_cap, int tile_rows, cudaStream_t s, bool pdl, BoundSample sample) {
 #else
 cudaError_t prompt(const Layer& L, int rows_cap, int tile_rows, cudaStream_t s, bool pdl) {
@@ -3727,10 +3727,10 @@ cudaError_t prompt(const Layer& L, int rows_cap, int tile_rows, cudaStream_t s, 
     }
     // Native bounds remain available for diagnostics, partition experiments and
     // small/unaligned scratch. Vector loads use aligned groups of eight.
-    const char* setting = std::getenv("NIBBLER_QSA_BOUND12");
+    const char* setting = std::getenv("HYPERPAN_QSA_BOUND12");
     bool compact = (!setting || setting[0] != '0') && L.ld_scores % 8 == 0 && !L.keep_cand_list &&
                    L.ld_scores > kPackMin && g_pick_parts <= 0 && g_wave_min == kPickWaveMin;
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
     if (sample.rows) compact = false;
 #endif
     for (int t0 = 0; t0 < rows_cap && e == cudaSuccess; t0 += tile_rows) {
@@ -3741,7 +3741,7 @@ cudaError_t prompt(const Layer& L, int rows_cap, int tile_rows, cudaStream_t s, 
         const int ns = ns0 > ns1 ? ns0 : ns1;
         e = launch(compact ? bound2_kernel<true> : bound2_kernel<false>, dim3(nrb, ns), dim3(32 * kBdWarps), 0,
                    s, pdl, L, t0, t0 + nt);
-#ifdef NIBBLER_ENABLE_PROBES
+#ifdef HYPERPAN_ENABLE_PROBES
         if (sample.rows && e == cudaSuccess && t0 + nt == rows_cap) {
             if (sample.rows < 0 || sample.rows > nt || !sample.codes || !sample.norms) return cudaErrorInvalidValue;
             const size_t first = nt - sample.rows, pitch = sizeof(float) * L.ld_scores;

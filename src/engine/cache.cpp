@@ -42,7 +42,7 @@ void match_by_rank(std::span<const int> fixed, std::span<int> ids) {
 
 ConvCache::ConvCache(Core& core, int max_snaps) : core_(core), max_snaps_(std::max(2, max_snaps)) {
     snap_ref_.assign(static_cast<size_t>(std::max(0, core_.snapshot_count())), 0);
-    if (const char* e = std::getenv("NIBBLER_HOST_WAIT"); e && *e == '0') host_wait_ = false;
+    if (const char* e = std::getenv("HYPERPAN_HOST_WAIT"); e && *e == '0') host_wait_ = false;
     set_host(true);
 }
 

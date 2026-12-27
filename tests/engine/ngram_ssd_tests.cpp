@@ -149,7 +149,7 @@ int cpu(const std::string& model_dir) {
         if (!(*s)->prepare(rows.data(), static_cast<int>(n / 2), got.data())) return std::printf("ERROR: warm-up\n"), 1;
         std::vector<double> us;
         uint64_t reads = 0;
-        const int gap_ms = std::getenv("NIBBLER_NGRAM_GAP_MS") ? std::atoi(std::getenv("NIBBLER_NGRAM_GAP_MS")) : 0;   // a GPU round between calls
+        const int gap_ms = std::getenv("HYPERPAN_NGRAM_GAP_MS") ? std::atoi(std::getenv("HYPERPAN_NGRAM_GAP_MS")) : 0;   // a GPU round between calls
         for (size_t j = n / 2; j + 16 <= n && us.size() < 150; j += 16) {
             if (gap_ms > 0) {   // spin like the launch thread waiting for the done word
                 const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(gap_ms);

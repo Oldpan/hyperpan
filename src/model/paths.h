@@ -1,6 +1,6 @@
 // paths.h - where the model files are: a models root (--models, or <exe dir>\..\models, the installed layout) or,
-// without one, this machine's development folders. Header-only and standard library only, so nibbler.exe (also when
-// it is built without the engine), nibbler-run.exe and the engine's defaults share it without linking a library.
+// without one, this machine's development folders. Header-only and standard library only, so hyperpan.exe (also when
+// it is built without the engine), hyperpan-run.exe and the engine's defaults share it without linking a library.
 #pragma once
 
 #include <exception>
@@ -14,7 +14,7 @@
 
 namespace fp4::model {
 
-// This machine's development folders (kDev*, NIBBLER_MODELS): src/model/devdirs.h.
+// This machine's development folders (kDev*, HYPERPAN_MODELS): src/model/devdirs.h.
 
 // A models root: qwen4-nvfp4\ (the checkpoint), dflash2\ (the DFlash 2 drafter) and w4\dense-nvfp4.safetensors (our
 // dense_w4 side file). The side file needs a folder of its own: the loader reads every *.safetensors of a folder.
@@ -93,7 +93,7 @@ inline ModelPaths find_models(const ModelFlags& f, const std::filesystem::path& 
 
 // One line for the start log: where the model files come from.
 inline std::string describe_models(const ModelPaths& p) {
-    const std::string dev = dev_from_env() ? std::format("NIBBLER_MODELS {}", std::getenv("NIBBLER_MODELS"))
+    const std::string dev = dev_from_env() ? std::format("HYPERPAN_MODELS {}", std::getenv("HYPERPAN_MODELS"))
                                            : std::string("this machine's development folders");
     std::string s = p.root.empty()  ? std::format("{} (no {})", dev, p.exe_root)
                     : p.root_found ? std::format("{} (next to the program)", p.root)
@@ -126,7 +126,7 @@ inline std::string missing_model_file(const ModelPaths& p, bool weights, bool dr
                                : std::format("a model file is missing: {}\n", (d / name).string());
         s += std::format("  The {} folder {} must hold {}.\n", what, d.string(), holds);
         s += where(flag, flag_name);
-        s += "  Run the Nibbler installer again to put the model files in place, or start the program with --models "
+        s += "  Run the Hyperpan installer again to put the model files in place, or start the program with --models "
              "<folder>, the folder that holds qwen4-nvfp4\\, dflash2\\ and w4\\.\n";
         return s;
     };

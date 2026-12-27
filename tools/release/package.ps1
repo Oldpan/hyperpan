@@ -1,6 +1,6 @@
-# package.ps1 - makes the release for other N1X laptops: a staging folder and Nibbler-<version>-win-arm64.zip with
-# bin\nibbler.exe from a build and any CUDA DLL it needs (none today: AGENTS.md wants none; one would come unchanged
-# from the toolkit the build used, as NVIDIA's EULA lets an application ship it), the installer (Install Nibbler.cmd, install.ps1,
+# package.ps1 - makes the release for other N1X laptops: a staging folder and Hyperpan-<version>-win-arm64.zip with
+# bin\hyperpan.exe from a build and any CUDA DLL it needs (none today: AGENTS.md wants none; one would come unchanged
+# from the toolkit the build used, as NVIDIA's EULA lets an application ship it), the installer (Install Hyperpan.cmd, install.ps1,
 # uninstall.ps1, models.json), the start/stop scripts, the shortcuts' icon, the licenses, INSTALL.txt, a side file that
 # models.json marks "bundled" (none since 0.1.1: the installer downloads it from Hugging Face) and SHA256SUMS. It
 # refuses an exe that needs a DLL which is neither Windows' own nor in the package (dumpbin), runs it once with --fake
@@ -11,9 +11,9 @@
 #   package.ps1 -Build int40 -Version 0.4.15 -Out D:\release
 #   package.ps1 -SideFile <dense-nvfp4.safetensors>   (must match its entry in installer\models.json)
 #   package.ps1 -CudaBin <folder>            where the CUDA DLLs come from when the build has no CMakeCache.txt
-# The smoke test takes its tokenizer from the installed model files (NIBBLER_MODELS, else %LOCALAPPDATA%\Nibbler\models).
+# The smoke test takes its tokenizer from the installed model files (HYPERPAN_MODELS, else %LOCALAPPDATA%\Hyperpan\models).
 param(
-    [string]$Build = '',            # a folder under build\ or a path; empty: the newest build with bin\nibbler.exe
+    [string]$Build = '',            # a folder under build\ or a path; empty: the newest build with bin\hyperpan.exe
     [string]$Version = '0.4.15',     # the server's kVersion (src/server/server.h): keep the two equal
     [string]$Out = '',              # empty: build\release
     [string]$SideFile = '',         # empty: w4\dense-nvfp4.safetensors of the installed model files
@@ -27,13 +27,13 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-# The model files live in the installation since 2026-12-11 (AGENTS.md); NIBBLER_MODELS names them for development
-$ModelsRoot = if ($env:NIBBLER_MODELS) { $env:NIBBLER_MODELS } else { Join-Path $env:LOCALAPPDATA 'Nibbler\models' }
+# The model files live in the installation since 2026-12-11 (AGENTS.md); HYPERPAN_MODELS names them for development
+$ModelsRoot = if ($env:HYPERPAN_MODELS) { $env:HYPERPAN_MODELS } else { Join-Path $env:LOCALAPPDATA 'Hyperpan\models' }
 if (-not $SideFile) { $SideFile = Join-Path $ModelsRoot 'w4\dense-nvfp4.safetensors' }
-# The checkpoint's folder: NIBBLER_MODEL_DIR, else the models root's qwen4-nvfp4, else the model folder the
+# The checkpoint's folder: HYPERPAN_MODEL_DIR, else the models root's qwen4-nvfp4, else the model folder the
 # installation keeps it in (settings.json "modelDir" beside the models root: install.ps1 -ModelDir)
 if (-not $TokenizerDir) {
-    $TokenizerDir = if ($env:NIBBLER_MODEL_DIR) { $env:NIBBLER_MODEL_DIR } else { Join-Path $ModelsRoot 'qwen4-nvfp4' }
+    $TokenizerDir = if ($env:HYPERPAN_MODEL_DIR) { $env:HYPERPAN_MODEL_DIR } else { Join-Path $ModelsRoot 'qwen4-nvfp4' }
     if (-not (Test-Path -LiteralPath (Join-Path $TokenizerDir 'tiktoken.model'))) {
         try {
             $md = [string](Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $ModelsRoot) 'settings.json') -ErrorAction Stop | ConvertFrom-Json).modelDir
@@ -58,21 +58,21 @@ $PublicNames = @('HelgeMagnusKeck', 'HelgeKeck')
 $Allowed = @{ 'LICENSE' = (@(Get-Content -LiteralPath (Join-Path $Repo 'LICENSE') | Where-Object { $_ -like 'Copyright*' }) | Select-Object -First 1) }
 # repo path -> name at the top of the package
 $Payload = [ordered]@{
-    'installer\Install Nibbler.cmd' = 'Install Nibbler.cmd'; 'installer\Uninstall Nibbler.cmd' = 'Uninstall Nibbler.cmd'
+    'installer\Install Hyperpan.cmd' = 'Install Hyperpan.cmd'; 'installer\Uninstall Hyperpan.cmd' = 'Uninstall Hyperpan.cmd'
     'installer\install.ps1' = 'install.ps1'; 'installer\uninstall.ps1' = 'uninstall.ps1'; 'installer\models.json' = 'models.json'
     'installer\INSTALL.txt' = 'INSTALL.txt'; 'installer\THIRD-PARTY-NOTICES.md' = 'THIRD-PARTY-NOTICES.md'
-    'tools\start-nibbler.ps1' = 'start-nibbler.ps1'; 'tools\stop-nibbler.ps1' = 'stop-nibbler.ps1'; 'tools\banner.ps1' = 'banner.ps1'
-    'tools\Start Nibbler.cmd' = 'Start Nibbler.cmd'; 'tools\Stop Nibbler.cmd' = 'Stop Nibbler.cmd'; 'LICENSE' = 'LICENSE'
+    'tools\start-hyperpan.ps1' = 'start-hyperpan.ps1'; 'tools\stop-hyperpan.ps1' = 'stop-hyperpan.ps1'; 'tools\banner.ps1' = 'banner.ps1'
+    'tools\Start Hyperpan.cmd' = 'Start Hyperpan.cmd'; 'tools\Stop Hyperpan.cmd' = 'Stop Hyperpan.cmd'; 'LICENSE' = 'LICENSE'
 }
 # copied byte for byte (the shortcuts' icon: tools\release\make_icon.py)
-$Binary = [ordered]@{ 'installer\nibbler.ico' = 'nibbler.ico' }
-# The DLLs nibbler.exe needs (dumpbin /dependents; the same for every DLL the package takes) must be one of:
+$Binary = [ordered]@{ 'installer\hyperpan.ico' = 'hyperpan.ico' }
+# The DLLs hyperpan.exe needs (dumpbin /dependents; the same for every DLL the package takes) must be one of:
 # - Windows' own: an API set, or a DLL in System32 that Microsoft made;
 # - the Visual C++ runtime: install.ps1 checks for it (package.json's vcRuntime), though the build links it statically;
 # - the NVIDIA driver's: install.ps1 checks for the driver;
 # - a CUDA DLL that NVIDIA's CUDA Toolkit EULA lets an application ship with it (Attachment A: cudart, cublas,
-#   cublasLt), copied unchanged from the toolkit the build used into bin\ next to nibbler.exe, where Windows looks first.
-# Anything else stops the package: nibbler.exe would not start on another laptop.
+#   cublasLt), copied unchanged from the toolkit the build used into bin\ next to hyperpan.exe, where Windows looks first.
+# Anything else stops the package: hyperpan.exe would not start on another laptop.
 $ApiSetDll = '^(api-ms-win-|ext-ms-)'
 $VcRuntimeDll = '^(MSVCP140|VCRUNTIME140|CONCRT140|VCCORLIB140|VCOMP140)'
 $DriverDll = '^(nvcuda|nvml)\.dll$'
@@ -89,19 +89,19 @@ function Get-Sha256([string]$Path) {
 # ---- The build -----------------------------------------------------------------------------------------------------
 if ($Build) {
     $bd = if (Test-Path -LiteralPath $Build -PathType Container) { (Resolve-Path -LiteralPath $Build).Path } else { Join-Path $Repo "build\$Build" }
-} elseif (Test-Path -LiteralPath (Join-Path $Repo 'build\relbuild\bin\nibbler.exe')) {
+} elseif (Test-Path -LiteralPath (Join-Path $Repo 'build\relbuild\bin\hyperpan.exe')) {
     $bd = Join-Path $Repo 'build\relbuild'   # tools\release\build-release.ps1
 } else {
     $found = Get-ChildItem (Join-Path $Repo 'build') -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { Get-Item (Join-Path $_.FullName 'bin\nibbler.exe') -ErrorAction SilentlyContinue } |
+        ForEach-Object { Get-Item (Join-Path $_.FullName 'bin\hyperpan.exe') -ErrorAction SilentlyContinue } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $found) { Fail "No build with bin\nibbler.exe under $Repo\build." }
+    if (-not $found) { Fail "No build with bin\hyperpan.exe under $Repo\build." }
     $bd = Split-Path -Parent (Split-Path -Parent $found.FullName)
 }
-$exe = Join-Path $bd 'bin\nibbler.exe'
-if (-not (Test-Path -LiteralPath $exe)) { Fail "No nibbler.exe in $bd\bin." }
+$exe = Join-Path $bd 'bin\hyperpan.exe'
+if (-not (Test-Path -LiteralPath $exe)) { Fail "No hyperpan.exe in $bd\bin." }
 if (-not $Out) { $Out = Join-Path $Repo 'build\release' }
-$name = "Nibbler-$Version-win-arm64"
+$name = "Hyperpan-$Version-win-arm64"
 $stage = Join-Path $Out $name
 $zip = "$stage.zip"
 Say "Packaging $exe as $name"
@@ -109,7 +109,7 @@ Say "Packaging $exe as $name"
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'bin') | Out-Null
-Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'bin\nibbler.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'bin\hyperpan.exe')
 
 # ---- Text files: ASCII only, Windows line ends -----------------------------------------------------------------------
 foreach ($k in $Payload.Keys) {
@@ -153,12 +153,12 @@ if (-not $dumpbin) {
         $dumpbin = & $vswhere -latest -products * -prerelease -find 'VC\Tools\MSVC\**\bin\Hostarm64\arm64\dumpbin.exe' 2>$null | Select-Object -First 1
     }
 }
-# Without dumpbin the DLLs nibbler.exe needs are unknown, and a package that lacks one does not start elsewhere
-if (-not $dumpbin) { Fail 'dumpbin.exe not found (Visual Studio Build Tools, ARM64 tools): the DLLs nibbler.exe needs cannot be checked.' }
+# Without dumpbin the DLLs hyperpan.exe needs are unknown, and a package that lacks one does not start elsewhere
+if (-not $dumpbin) { Fail 'dumpbin.exe not found (Visual Studio Build Tools, ARM64 tools): the DLLs hyperpan.exe needs cannot be checked.' }
 function Get-Dependents([string]$Path) {
     @(& $dumpbin /nologo /dependents $Path | ForEach-Object { if ($_ -match '^\s+(\S+\.dll)\s*$') { $Matches[1] } })
 }
-# The CUDA DLLs come from the toolkit the build was made with: the ones nibbler.exe was linked against
+# The CUDA DLLs come from the toolkit the build was made with: the ones hyperpan.exe was linked against
 if (-not $CudaBin) {
     $cache = Join-Path $bd 'CMakeCache.txt'
     $nvcc = $null
@@ -171,12 +171,12 @@ if (-not $CudaBin) {
     }
 }
 $exeDeps = Get-Dependents $exe
-Say ("  nibbler.exe needs: {0}" -f ($exeDeps -join ', '))
+Say ("  hyperpan.exe needs: {0}" -f ($exeDeps -join ', '))
 $vc = @(); $lacking = @()
-$Shipped = New-Object System.Collections.ArrayList   # file names in bin\ besides nibbler.exe, in the order found
+$Shipped = New-Object System.Collections.ArrayList   # file names in bin\ besides hyperpan.exe, in the order found
 $dllFrom = @{}                                       # name -> the toolkit's file
 $todo = New-Object System.Collections.ArrayList      # (who, path) whose DLLs are to be checked
-[void]$todo.Add(@('nibbler.exe', $exe))
+[void]$todo.Add(@('hyperpan.exe', $exe))
 for ($i = 0; $i -lt $todo.Count; $i++) {
     $who = $todo[$i][0]
     $deps = if ($i -eq 0) { $exeDeps } else { Get-Dependents $todo[$i][1] }
@@ -196,7 +196,7 @@ for ($i = 0; $i -lt $todo.Count; $i++) {
 }
 if ($lacking.Count) {
     $where = if ($CudaBin) { $CudaBin } else { 'the build''s toolkit, which its CMakeCache.txt does not name (-CudaBin)' }
-    Fail ("  nibbler.exe needs DLLs that are neither Windows' own nor in the package: {0}. The package takes only the CUDA DLLs NVIDIA lets an application ship (cudart, cublas, cublasLt), from {1}." -f ($lacking -join ', '), $where)
+    Fail ("  hyperpan.exe needs DLLs that are neither Windows' own nor in the package: {0}. The package takes only the CUDA DLLs NVIDIA lets an application ship (cudart, cublas, cublasLt), from {1}." -f ($lacking -join ', '), $where)
 }
 foreach ($n in $Shipped) {
     # NVIDIA's own file, unchanged: the EULA lets an application ship it, not change it
@@ -211,7 +211,7 @@ foreach ($n in $Shipped) {
 $vcRuntime = ''
 if ($vc.Count) {
     $vcRuntime = $linker
-    Say ("  WARNING: nibbler.exe uses {0}: the user's PC needs the Visual C++ runtime (ARM64) {1} or newer; install.ps1 checks for it. A static runtime (/MT) would remove this." -f ($vc -join ', '), $linker) Yellow
+    Say ("  WARNING: hyperpan.exe uses {0}: the user's PC needs the Visual C++ runtime (ARM64) {1} or newer; install.ps1 checks for it. A static runtime (/MT) would remove this." -f ($vc -join ', '), $linker) Yellow
 }
 $ascii = [Text.Encoding]::ASCII.GetString($bytes)
 $hits = @([regex]::Matches($ascii, '[ -~]{0,40}' + $Private + '[ -~]{0,40}') | ForEach-Object { $_.Value })
@@ -227,25 +227,25 @@ foreach ($skip in 0, 1) {
 $hits = @($hits | Sort-Object -Unique)
 if ($hits.Count) {
     # A development build has this machine's folders and the source paths of -lineinfo in it; a release build
-    # (tools\release\build-release.ps1, NIBBLER_RELEASE) has neither.
-    $msg = "nibbler.exe holds {0} private strings (development folders, source paths), e.g. {1}. Build it with tools\release\build-release.ps1." -f $hits.Count, $hits[0]
+    # (tools\release\build-release.ps1, HYPERPAN_RELEASE) has neither.
+    $msg = "hyperpan.exe holds {0} private strings (development folders, source paths), e.g. {1}. Build it with tools\release\build-release.ps1." -f $hits.Count, $hits[0]
     if (-not $AllowPrivateExe) { Fail "  $msg" }
     Say "  WARNING: $msg" Yellow
-} else { Say '  no private strings in nibbler.exe' Green }
+} else { Say '  no private strings in hyperpan.exe' Green }
 
-# ---- package.json: what install.ps1 and start-nibbler.ps1 read --------------------------------------------------------
+# ---- package.json: what install.ps1 and start-hyperpan.ps1 read --------------------------------------------------------
 $commit = ''
 if (Get-Command git -ErrorAction SilentlyContinue) { $commit = (& git -C $Repo rev-parse --short HEAD 2>$null) }
-# bin: every file of the package's bin\, which install.ps1 and the Nibbler app require before they install anything
-$pkg = [ordered]@{ name = 'Nibbler'; version = $Version; commit = [string]$commit; build = (Split-Path -Leaf $bd); vcRuntime = $vcRuntime
-                   bin = @(@($Shipped) + 'nibbler.exe') }
+# bin: every file of the package's bin\, which install.ps1 and the Hyperpan app require before they install anything
+$pkg = [ordered]@{ name = 'Hyperpan'; version = $Version; commit = [string]$commit; build = (Split-Path -Leaf $bd); vcRuntime = $vcRuntime
+                   bin = @(@($Shipped) + 'hyperpan.exe') }
 [IO.File]::WriteAllText((Join-Path $stage 'package.json'), (($pkg | ConvertTo-Json) -replace "`r?`n", "`r`n") + "`r`n", [Text.Encoding]::ASCII)
 
 # ---- Smoke test: the packaged exe with the fake engine (no GPU), /health --------------------------------------------
 if (-not $NoSmoke) {
     if (-not (Test-Path -LiteralPath (Join-Path $TokenizerDir 'tiktoken.model'))) { Fail "Smoke test: no tiktoken.model in $TokenizerDir (-TokenizerDir, or -NoSmoke)." }
     if (Get-NetTCPConnection -State Listen -LocalPort $SmokePort -ErrorAction SilentlyContinue) { Fail "Smoke test: port $SmokePort is in use (-SmokePort)." }
-    $logDir = Join-Path ([IO.Path]::GetTempPath()) ("nibbler-package-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $logDir = Join-Path ([IO.Path]::GetTempPath()) ("hyperpan-package-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
     # The package's own copies of the DLLs, as on another laptop: PATH folders that hold one too (a toolkit's) are
     # left out of the server's environment
@@ -255,7 +255,7 @@ if (-not $NoSmoke) {
         $dir -and -not @($Shipped | Where-Object { try { Test-Path -LiteralPath (Join-Path $dir $_) } catch { $false } }).Count
     }) -join ';')
     try {
-        $p = Start-Process -FilePath (Join-Path $stage 'bin\nibbler.exe') -ArgumentList "--fake --port $SmokePort --model-dir `"$TokenizerDir`"" `
+        $p = Start-Process -FilePath (Join-Path $stage 'bin\hyperpan.exe') -ArgumentList "--fake --port $SmokePort --model-dir `"$TokenizerDir`"" `
             -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $logDir 'out.txt') -RedirectStandardError (Join-Path $logDir 'err.txt')
     } finally { $env:PATH = $pathBefore }
     $ok = $false; $t0 = Get-Date
@@ -267,8 +267,8 @@ if (-not $NoSmoke) {
     if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(5000) }
     $tail = @(Get-Content (Join-Path $logDir 'out.txt'), (Join-Path $logDir 'err.txt') -ErrorAction SilentlyContinue)
     Remove-Item -LiteralPath $logDir -Recurse -Force -ErrorAction SilentlyContinue
-    if (-not $ok) { $tail | Select-Object -Last 10 | ForEach-Object { Say "    $_" }; Fail 'Smoke test: nibbler.exe --fake did not answer /health within 10 s.' }
-    Say ("  smoke test: nibbler.exe --fake answered /health after {0:N1} s" -f $secs) Green
+    if (-not $ok) { $tail | Select-Object -Last 10 | ForEach-Object { Say "    $_" }; Fail 'Smoke test: hyperpan.exe --fake did not answer /health within 10 s.' }
+    Say ("  smoke test: hyperpan.exe --fake answered /health after {0:N1} s" -f $secs) Green
 }
 
 # ---- No private strings in the text files ---------------------------------------------------------------------------

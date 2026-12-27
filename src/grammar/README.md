@@ -471,7 +471,7 @@ bound the up lists are walked ("Known costs"); every median and p99 is within th
   almost-tags, every tenth long, taken exactly when valid and free of them, the cut 12 everywhere; six different
   strings in one grammar, each keeping out exactly the two tags); strict-mode errors and their paths.
   `schema_tests --print-call raw|json <schema>` prints the grammar of a string parameter inside a call and its cut.
-- `toolgrammar_tests [model folder]` (the tokenizer: NIBBLER_MODEL_DIR or the argument): 5000 calls drawn from the
+- `toolgrammar_tests [model folder]` (the tokenizer: HYPERPAN_MODEL_DIR or the argument): 5000 calls drawn from the
   grammar of 10 tools, tokenized and read by chat::Parser: one call, the right name, arguments equal to the text's
   meaning and valid by the strict schemas; 8000 free values and 2000 JSON strings made of `<` and almost-tags, 8000
   values in write_markup's constrained parameters (a pattern with `<`, `maxLength` 60 and 700, JSON strings of 40),

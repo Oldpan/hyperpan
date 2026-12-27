@@ -1,9 +1,9 @@
-# vision_real.py - images through the REAL nibbler (GPU tower and engine), end to end: starts nibbler.exe, waits for
+# vision_real.py - images through the REAL hyperpan (GPU tower and engine), end to end: starts hyperpan.exe, waits for
 # /health, checks the capabilities, sends a drawn picture whose content is known (a red circle left of a blue square on
-# white) as a data: URL, prints the answer, sends it again (a cache hit: /metrics engine.vision), and stops nibbler.
+# white) as a data: URL, prints the answer, sends it again (a cache hit: /metrics engine.vision), and stops hyperpan.
 # GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I itself), the model paths after the exe, e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 240 <basalt>\.venv\Scripts\python.exe -Is tests\server\vision_real.py
-#        build\<name>\bin\nibbler.exe --model-dir D:\Nibbler\RadixArk-Qwen4-35B-A3B-NVFP4 --drafter-dir ...
+#        build\<name>\bin\hyperpan.exe --model-dir D:\Hyperpan\RadixArk-Qwen4-35B-A3B-NVFP4 --drafter-dir ...
 # Exit 0 when the answer names both shapes and both colours and the resend hit the cache.
 import base64
 import io
@@ -67,7 +67,7 @@ def vision_stats():
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: vision_real.py nibbler.exe [nibbler arguments ...]")
+        print("usage: vision_real.py hyperpan.exe [hyperpan arguments ...]")
         return 2
     server = subprocess.Popen([args[0], "--host", "127.0.0.1", "--port", str(PORT), "--slots", "2", "--ctx", "16384",
                                *args[1:]])
@@ -76,7 +76,7 @@ def main():
         t0 = time.perf_counter()
         while True:
             if server.poll() is not None:
-                print(f"vision_real: nibbler exited with {server.returncode}")
+                print(f"vision_real: hyperpan exited with {server.returncode}")
                 return 1
             try:
                 if http("GET", "/health", timeout=1)[0] == 200:
@@ -84,12 +84,12 @@ def main():
             except OSError:
                 pass
             if time.perf_counter() - t0 > 180:   # the checkpoint from the USB SSD: about 110 s cold
-                print("vision_real: nibbler did not answer /health in 180 s")
+                print("vision_real: hyperpan did not answer /health in 180 s")
                 return 1
             time.sleep(0.25)
-        print(f"vision_real: nibbler ready in {time.perf_counter() - t0:.1f} s", flush=True)
+        print(f"vision_real: hyperpan ready in {time.perf_counter() - t0:.1f} s", flush=True)
         props = json.loads(http("GET", "/props")[1])
-        print(f"vision_real: /props modalities {props.get('modalities')}, capabilities {props.get('nibbler', {}).get('capabilities')}")
+        print(f"vision_real: /props modalities {props.get('modalities')}, capabilities {props.get('hyperpan', {}).get('capabilities')}")
         ok &= bool(props.get("modalities", {}).get("vision"))
 
         url = picture()

@@ -10,16 +10,16 @@
 # auto a call to read_file (not offered) comes as a call, never as text. 5 (2026-12-23): the next turn after a one-call
 # reply (parallel_tool_calls false, a named choice, required and not parallel; T = 0 and T = 1, thinking off and high,
 # each run with its own cache_salt): the first exchange as the template writes it plus a tool result must be cached
-# whole, with no divergence line (NIBBLER_CACHE_TRACE) for it; prints how many were, and the tokens read again where
+# whole, with no divergence line (HYPERPAN_CACHE_TRACE) for it; prints how many were, and the tokens read again where
 # not (informational: the engine's stop at </tool_call>, RequestSpec::one_call, is what makes them all whole). It
-# starts nibbler (port 8094, never 8085; it refuses a port that already answers), waits for /health, runs, and stops
+# starts hyperpan (port 8094, never 8085; it refuses a port that already answers), waits for /health, runs, and stops
 # only that process; the server's stderr goes to toolmask_real_stderr.txt in the temp folder. GPU: through
 # tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 300 python.exe -Is tests\server\toolmask_real.py
-#        build\<name>\bin\nibbler.exe default|bv|cache [model dir]
+#        build\<name>\bin\hyperpan.exe default|bv|cache [model dir]
 # default: the server's defaults (DFlash 2 and lookup drafts, block verification of sampled drafts, the engine's
 #   ThinkControl), sections 1-5.
-# bv: --ultra (Ultra's lossy acceptance on top of block verification) and NIBBLER_THINK_CONTROL=0 (the server writes
+# bv: --ultra (Ultra's lossy acceptance on top of block verification) and HYPERPAN_THINK_CONTROL=0 (the server writes
 #   the opening after </think> in a second pass).
 # cache: the defaults, section 5 alone.
 import json
@@ -101,8 +101,8 @@ def start(env_extra, args, model_dir):
         raise SystemExit(f"port {PORT} already answers: stop that server first (this script stops only its own)")
     except OSError:
         pass
-    # NIBBLER_CACHE_TRACE: the server logs where a next turn left the cached conversation (section 5 reads it)
-    env = dict(os.environ, NIBBLER_CACHE_TRACE="1", **env_extra)
+    # HYPERPAN_CACHE_TRACE: the server logs where a next turn left the cached conversation (section 5 reads it)
+    env = dict(os.environ, HYPERPAN_CACHE_TRACE="1", **env_extra)
     cmd = [EXE, "--host", "127.0.0.1", "--port", str(PORT), "--ctx", "16384", "--slots", "2"] + args
     if model_dir:
         cmd += ["--model-dir", model_dir]
@@ -111,7 +111,7 @@ def start(env_extra, args, model_dir):
     t0 = time.perf_counter()
     while True:
         if server.poll() is not None:
-            raise SystemExit(f"nibbler exited (its log: {LOG})")
+            raise SystemExit(f"hyperpan exited (its log: {LOG})")
         try:
             if http("GET", "/health", timeout=1)[0] == 200:
                 break
@@ -119,9 +119,9 @@ def start(env_extra, args, model_dir):
             pass
         if time.perf_counter() - t0 > 180:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 180 s")
+            raise SystemExit("hyperpan did not answer /health in 180 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(args) or 'defaults'})", flush=True)
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(args) or 'defaults'})", flush=True)
     return server
 
 
@@ -235,7 +235,7 @@ def next_turn_section():
 
 
 def run(mode, model_dir):
-    args, env = (["--ultra"], {"NIBBLER_THINK_CONTROL": "0"}) if mode == "bv" else ([], {})
+    args, env = (["--ultra"], {"HYPERPAN_THINK_CONTROL": "0"}) if mode == "bv" else ([], {})
     server = start(env, args, model_dir)
     t_start = time.perf_counter()
     names = {}   # name -> times returned under required / any
@@ -415,7 +415,7 @@ def main():
     global EXE
     args = sys.argv[1:]
     if not args:
-        print("usage: toolmask_real.py nibbler.exe default|bv|cache [model dir]")
+        print("usage: toolmask_real.py hyperpan.exe default|bv|cache [model dir]")
         return 2
     EXE = args[0]
     mode = args[1] if len(args) > 1 else "default"

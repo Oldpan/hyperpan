@@ -7,7 +7,7 @@
 // usage: load_reader [--gib N] [--buffers N] [--in-flight N] [--block MiB] [--dir folder] [--speed] [--pinned]
 //                    [--buffered]
 //   --pinned: the ring is pinned mapped CUDA memory from the arena, as in a load (opens a CUDA context: run it through
-//             the GPU lock; on Linux NIBBLER_PIN_MODE chooses how it is pinned)
+//             the GPU lock; on Linux HYPERPAN_PIN_MODE chooses how it is pinned)
 //   --buffered (Linux): without O_DIRECT, the way of a file system that refuses it
 // Exit 0 = pass.
 #include <algorithm>

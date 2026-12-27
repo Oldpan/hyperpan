@@ -1257,19 +1257,19 @@ cudaError_t tensor_maps(const Read& r, CUtensorMap* ta, CUtensorMap* tb) {
     return cudaSuccess;
 }
 
-// NIBBLER_HC_DNQ=0 (tests only): down's parity tiles at every row count, for lever 20e's A/B.
+// HYPERPAN_HC_DNQ=0 (tests only): down's parity tiles at every row count, for lever 20e's A/B.
 static bool dn_quarters() {
     static const bool on = [] {
-        const char* e = std::getenv("NIBBLER_HC_DNQ");
+        const char* e = std::getenv("HYPERPAN_HC_DNQ");
         return !(e && e[0] == '0' && !e[1]);
     }();
     return on;
 }
 
-// NIBBLER_HC_SMALL=0 (tests only): prep and up as before lever 20h at up to 64 rows, for its A/B.
+// HYPERPAN_HC_SMALL=0 (tests only): prep and up as before lever 20h at up to 64 rows, for its A/B.
 static bool small_forms() {
     static const bool on = [] {
-        const char* e = std::getenv("NIBBLER_HC_SMALL");
+        const char* e = std::getenv("HYPERPAN_HC_SMALL");
         return !(e && e[0] == '0' && !e[1]);
     }();
     return on;
@@ -1318,7 +1318,7 @@ cudaError_t read_chunk(const Read& r, int ncap, cudaStream_t stream, bool pdl) {
     if (lv >= 1) up = e4 ? up_kernel<true, true, 1> : up_kernel<false, true, 1>;
     if (lv >= 3) up = e4 ? up_kernel<true, true, 1, true> : up_kernel<false, true, 1, true>;
     // A read of at most 64 rows (the many-row decode windows) with f32 streams: prep_s, and up on the live n8 tiles (lever
-    // 20h; README "prep and up at up to 64 rows"). NIBBLER_HC_SMALL=0, for tests, keeps prep and up.
+    // 20h; README "prep and up at up to 64 rows"). HYPERPAN_HC_SMALL=0, for tests, keeps prep and up.
     const bool small = !r.R16 && ncap <= 64 && small_forms();
     if (small) up = e4 ? up_kernel<true, false, 0, false, true> : up_kernel<false, false, 0, false, true>;
     cudaError_t e;
@@ -1344,7 +1344,7 @@ cudaError_t read_chunk(const Read& r, int ncap, cudaStream_t stream, bool pdl) {
         // Up to 64 rows the parity tiles give 12 CTAs: chain quarters over 64 columns give 24 (lever 20e; README
         // "Chain quarters at up to 64 rows": 40 rows 48.8 -> 43.1 us per read alone; 32 columns, 48 CTAs, were faster
         // alone, 42.0, but slower in the round, where they keep up's CTAs off the SMs until down ends; at 128 rows
-        // neither gained). NIBBLER_HC_DNQ=0, for tests, keeps the parity tiles.
+        // neither gained). HYPERPAN_HC_DNQ=0, for tests, keeps the parity tiles.
         const int qc = tdown || n > 64 || !dn_quarters() ? 0 : 64;
         auto down = tdown ? down_kernel<true, true> : qc ? (e4 ? down_kernel<true, false, 64> : down_kernel<false, false, 64>)
                           : HC_FMT(r, down_kernel);

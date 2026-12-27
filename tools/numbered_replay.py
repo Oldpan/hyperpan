@@ -1,20 +1,20 @@
 # numbered_replay.py - lever 10 (docs/LEVERS.md): an agent's edit and rewrite of a file its read tool showed with line
 # numbers. Each case asks once for the file back (a whole rewrite with one name changed, or one region of it changed),
 # from a prompt that shows the file in one of the read tools' formats (cat -n "     1\t", "     1→", "1: ", "   1 | ")
-# or as is, greedy and sampled; it prints the drafts offered and kept, the tokens per round (NIBBLER_TRACE's request
-# lines) and the speed as a by-product. It starts nibbler on port 8096 (never 8085), runs, and stops it.
+# or as is, greedy and sampled; it prints the drafts offered and kept, the tokens per round (HYPERPAN_TRACE's request
+# lines) and the speed as a by-product. It starts hyperpan on port 8096 (never 8085), runs, and stops it.
 # GPU: run it through tools\gpu.ps1 (-Is: gpu.ps1 takes a bare -I for itself), e.g.
 #   pwsh -File tools\gpu.ps1 -TimeoutSec 600 <basalt>\.venv\Scripts\python.exe -Is tools\numbered_replay.py
-#        build\<name>\bin\nibbler.exe [quick]
-# quick: only the cat -n and as-is cases. REPLAY_ARGS: nibbler's arguments (an environment variable, since gpu.ps1 would
+#        build\<name>\bin\hyperpan.exe [quick]
+# quick: only the cat -n and as-is cases. REPLAY_ARGS: hyperpan's arguments (an environment variable, since gpu.ps1 would
 # take arguments that start with - for its own); default "--model-dir D:\Models\nvidia-Qwen4-35B-NVFP4 --ctx 65536
 # --slots 8".
 # The file is src/engine/policy.cpp as of master 7ba1965 (read with git show, so later edits do not change the case).
-# Lever 10b: app=<Nibbler-App folder> replays the app benchmark's "Files with line numbers" cases instead (the C++
+# Lever 10b: app=<Hyperpan-App folder> replays the app benchmark's "Files with line numbers" cases instead (the C++
 # sample include/search/text_index.h read from the app's BenchmarkSamples.cpp, its prompts as tools/appbench.py builds
 # them, the server's default sampling with seed 42, as the app sends them; greedy as well). only=<text>: only the
 # cases whose name holds it. rounds=<folder>: one file per case with every round (rows offered, tokens written, the
-# text it wrote; NIBBLER_TRACE's rows and the reply's logprobs tokens). REPLAY_PORT: the port (default 8096).
+# text it wrote; HYPERPAN_TRACE's rows and the reply's logprobs tokens). REPLAY_PORT: the port (default 8096).
 import json
 import os
 import subprocess
@@ -46,13 +46,13 @@ def http(path, body=None, timeout=600):
 
 
 def start(exe, extra, trace):
-    env = dict(os.environ, NIBBLER_TRACE=trace)
+    env = dict(os.environ, HYPERPAN_TRACE=trace)
     server = subprocess.Popen([exe, "--host", "127.0.0.1", "--port", str(PORT)] + extra, env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.perf_counter()
     while True:
         if server.poll() is not None:
-            raise SystemExit("nibbler exited")
+            raise SystemExit("hyperpan exited")
         try:
             if http("/health", timeout=1)[0] == 200:
                 break
@@ -60,9 +60,9 @@ def start(exe, extra, trace):
             pass
         if time.perf_counter() - t0 > 120:
             server.kill()
-            raise SystemExit("nibbler did not answer /health in 120 s")
+            raise SystemExit("hyperpan did not answer /health in 120 s")
         time.sleep(0.2)
-    print(f"nibbler ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra)})", flush=True)
+    print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s ({' '.join(extra)})", flush=True)
     return server
 
 
@@ -156,7 +156,7 @@ def once(b, trace):
 
 def dump_rounds(path, r):
     # One line per round: its rows (drafts + 1), the tokens it wrote, and their text (escaped). The last round's end
-    # token has no logprobs entry, so its text is one token short. (NIBBLER_SOURCE_TRACE tells more: the source of
+    # token has no logprobs entry, so its text is one token short. (HYPERPAN_SOURCE_TRACE tells more: the source of
     # each round's drafts and the proposal a refused copy made.)
     pieces = r["pieces"]
     with open(path, "w", encoding="utf-8") as f:

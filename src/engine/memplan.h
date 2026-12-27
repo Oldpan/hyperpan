@@ -32,7 +32,7 @@ namespace fp4::engine {
 // (1.7 GiB, loaded before the engine) leave a 32 GiB share too little for a 4 GiB pool. The headroom is what the
 // driver keeps beyond what the adapter counter shows: 2026-12-11, 32 GiB share with images, a 28.69 GiB block with
 // 0.43 GiB of the free share left over spilled 0.33 GiB, so ~0.76 GiB; 1 GiB keeps a margin. 2026-12-20, a 64 GiB
-// share made to look like 46.6 GiB (NIBBLER_DEV_SHARE_FREE_GIB): a 44.85 GiB block with 0.20 GiB left spilled 0.31 GiB,
+// share made to look like 46.6 GiB (HYPERPAN_DEV_SHARE_FREE_GIB): a 44.85 GiB block with 0.20 GiB left spilled 0.31 GiB,
 // ~0.5 GiB; with 0.75 GiB left it and 0.12 GiB of graphs stayed in the share.
 // Since 2026-12-20 (issue #4) every plan, also one with a set pool, keeps PoolAsk::graph_bytes (the CUDA graphs, built
 // in the share after the block) and the headroom free above the block: a 64 GB machine with a 48 GiB share and a set
@@ -138,8 +138,8 @@ struct PoolPlan {
 
 PoolPlan plan_pool(const SystemMemory& m, const PoolAsk& a);
 
-// The machine as a start would find it once the server it replaces has stopped (--plan while a nibbler server
-// listens on the same port: the Nibbler app's memory preview asks with the server loaded). That server's memory is
+// The machine as a start would find it once the server it replaces has stopped (--plan while a hyperpan server
+// listens on the same port: the Hyperpan app's memory preview asks with the server loaded). That server's memory is
 // free again: `device` its bytes in the share (Windows' Dedicated Usage of the process), `shared` the Windows RAM it
 // maps for the GPU (Shared Usage: its pinned memory, and any of its block that spilled out of the share), which comes
 // back as free RAM too, as does `ram`, the rest of its resident RAM. Unified memory: all three come out of the one

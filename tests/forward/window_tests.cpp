@@ -382,10 +382,10 @@ int run_drafted(std::vector<std::string> args) {
                 acc += std::format(" {}/{}", on.flash_kept[j], on.flash_offered[j]);
             std::printf("%-22s   DFlash drafts kept / offered by slot 1..7:%s\n", "", acc.c_str());
         }
-        // speculative sampling (NIBBLER_SPEC=rs) keeps the distribution, not the tokens: sampled cases are not compared
-        const char* spec = std::getenv("NIBBLER_SPEC");
+        // speculative sampling (HYPERPAN_SPEC=rs) keeps the distribution, not the tokens: sampled cases are not compared
+        const char* spec = std::getenv("HYPERPAN_SPEC");
         const bool rs = c.temperature > 0 && spec && std::string(spec) == "rs";
-        if (rs) std::printf("%-22s   NIBBLER_SPEC=rs: sampled output not compared with undrafted output\n", "");
+        if (rs) std::printf("%-22s   HYPERPAN_SPEC=rs: sampled output not compared with undrafted output\n", "");
         ck.expect(equal || rs, "%s: drafting on and off give different outputs (first difference at token %zu)", g.name.c_str(), same);
         ms_off += off.ms, ms_on += on.ms, tok_off += static_cast<int64_t>(n_off), tok_on += static_cast<int64_t>(n_on);
     }

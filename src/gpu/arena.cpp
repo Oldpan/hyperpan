@@ -71,7 +71,7 @@ Result<std::unique_ptr<Arena>> Arena::create(size_t device_capacity, bool commit
                     "the {:.1f} GiB share are free (other programs hold {:.1f} GiB). {}Set the GPU memory share in the "
                     "NVIDIA app > System > Advanced > GPU memory (set at least {} GB), then restart the computer",
                     device_capacity / kGiB, free_share / kGiB, d.share_bytes / kGiB, *used / kGiB,
-                    share_small ? "" : "Close the other programs that use the GPU (another Nibbler server?) and start "
+                    share_small ? "" : "Close the other programs that use the GPU (another Hyperpan server?) and start "
                                        "again, or give the GPU a larger share. ",
                     want_gb);
     }
@@ -86,27 +86,27 @@ Result<std::unique_ptr<Arena>> Arena::create(size_t device_capacity, bool commit
     if (!pool) return std::unexpected(pool.error());
     a->pool_used_before_ = pool->total - pool->free;
     // How the mapped memory is pinned (arena.h): read once here, so that a wrong value stops the start before the load.
-    if (const char* e = std::getenv("NIBBLER_PIN_MODE"); e && *e) {
+    if (const char* e = std::getenv("HYPERPAN_PIN_MODE"); e && *e) {
         const std::string_view m = e;
-        if (m != "register" && m != "alloc") return fail("NIBBLER_PIN_MODE: {} (register or alloc)", m);
+        if (m != "register" && m != "alloc") return fail("HYPERPAN_PIN_MODE: {} (register or alloc)", m);
         a->pin_register_ = m == "register";
     }
-    if (const char* e = std::getenv("NIBBLER_PIN_THREADS"); e && *e) {
+    if (const char* e = std::getenv("HYPERPAN_PIN_THREADS"); e && *e) {
         char* end = nullptr;
         const long n = std::strtol(e, &end, 10);
-        if (*end || n < 1 || n > 256) return fail("NIBBLER_PIN_THREADS: {} (1..256)", e);
+        if (*end || n < 1 || n > 256) return fail("HYPERPAN_PIN_THREADS: {} (1..256)", e);
         a->pin_threads_ = static_cast<int>(n);
     } else {
         a->pin_threads_ = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
     }
-    if (const char* e = std::getenv("NIBBLER_PIN_HUGE"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_PIN_HUGE: {} (0 or 1)", e);
+    if (const char* e = std::getenv("HYPERPAN_PIN_HUGE"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_PIN_HUGE: {} (0 or 1)", e);
         a->pin_huge_ = std::string_view(e) == "1";
     }
     if (device_capacity > pool->free)
         return fail("not enough GPU memory: the model needs {:.1f} GiB of GPU memory, but only {:.1f} GiB of the {:.1f} "
                     "GiB are free (other programs hold {:.1f} GiB). Close the other programs that use the memory "
-                    "(another Nibbler server?) and start again{}",
+                    "(another Hyperpan server?) and start again{}",
                     device_capacity / kGiB, pool->free / kGiB, pool->total / kGiB, a->pool_used_before_ / kGiB,
                     pool->unified ? ". The GPU and all programs share this computer's memory; files the system keeps "
                                     "in memory are counted as free"
@@ -201,7 +201,7 @@ Result<HostSpan> Arena::mapped_registered(size_t bytes, std::string_view tag) {
     const size_t length = (std::max<size_t>(bytes, 1) + page - 1) / page * page;
     void* host = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (host == MAP_FAILED)
-        return fail("mmap({}, {:.3f} GiB): {} (NIBBLER_PIN_MODE=alloc pins with cudaHostAlloc instead)", tag,
+        return fail("mmap({}, {:.3f} GiB): {} (HYPERPAN_PIN_MODE=alloc pins with cudaHostAlloc instead)", tag,
                     length / kGiB, std::strerror(errno));
     // Pinned pages of a private mapping would be copied into a child at fork() (the server's children are made
     // with CLONE_VM and never fork, but nothing should copy 20 GiB by accident).
@@ -209,7 +209,7 @@ Result<HostSpan> Arena::mapped_registered(size_t bytes, std::string_view tag) {
     if (pin_huge_) (void)madvise(host, length, MADV_HUGEPAGE);
     fault_in(static_cast<uint8_t*>(host), length, pin_threads_, 4096);
     if (auto r = check(cudaHostRegister(host, length, cudaHostRegisterMapped | cudaHostRegisterPortable),
-                       std::format("cudaHostRegister({}, {:.3f} GiB) (NIBBLER_PIN_MODE=alloc pins with cudaHostAlloc "
+                       std::format("cudaHostRegister({}, {:.3f} GiB) (HYPERPAN_PIN_MODE=alloc pins with cudaHostAlloc "
                                    "instead)", tag, length / kGiB));
         !r) {
         munmap(host, length);
@@ -231,7 +231,7 @@ Result<HostSpan> Arena::mapped_registered(size_t bytes, std::string_view tag) {
 std::string Arena::pin_how() const {
     return pin_register_ ? std::format("cudaHostRegister, pages faulted in by up to {} threads{}", pin_threads_,
                                        pin_huge_ ? ", huge pages asked for" : "")
-                         : std::string("cudaHostAlloc (NIBBLER_PIN_MODE=alloc)");
+                         : std::string("cudaHostAlloc (HYPERPAN_PIN_MODE=alloc)");
 }
 #endif
 

@@ -64,11 +64,11 @@ Result<std::unique_ptr<Weights>> load(LoadPlan&& plan, gpu::Arena& arena, cudaSt
     // while the loop below reads the blocks that only fill device regions; the blocks with a piece in a mapped region
     // wait for it. At worst that is pinning first (fast reads wait for it; cudaHostRegister holds the loader's CUDA
     // calls only while it runs). On a GB10 with a ~1 GB/s disk (issue #6, two starts each) it hid the 4.3-5.8 s of
-    // pinning: start 49.7-49.8 s against 52.6-53.7 s, reads waited 0 s. NIBBLER_PIN_OVERLAP=0: pinning first.
+    // pinning: start 49.7-49.8 s against 52.6-53.7 s, reads waited 0 s. HYPERPAN_PIN_OVERLAP=0: pinning first.
     st.pin_how = arena.pin_how();
     bool overlap = true;
-    if (const char* e = std::getenv("NIBBLER_PIN_OVERLAP"); e && *e) {
-        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("NIBBLER_PIN_OVERLAP: {} (0 or 1)", e);
+    if (const char* e = std::getenv("HYPERPAN_PIN_OVERLAP"); e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_PIN_OVERLAP: {} (0 or 1)", e);
         overlap = std::string_view(e) == "1";
     }
     auto pin_all = [&p, &arena, &st]() -> Result<void> {

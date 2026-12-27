@@ -1,7 +1,7 @@
 // gpu_tower.h - src/vision's tower behind the server's TowerBackend (vision.h): loaded before the engine, so the
 // automatic KV pool is sized from what is left (design 5 step 7); its own normal-priority stream next to the
 // engine's high-priority one; the embedding cache's arena in device memory; the tower's float32 rows turned into
-// the BF16 rows the engine reads. Linked into nibbler.exe only (CUDA), never into the CPU tests.
+// the BF16 rows the engine reads. Linked into hyperpan.exe only (CUDA), never into the CPU tests.
 #pragma once
 
 #include <cstdint>

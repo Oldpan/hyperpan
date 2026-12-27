@@ -220,9 +220,9 @@ cudaError_t draft_screen_rows(const ProdMatrix& m, const uint16_t* x16, int ldx,
     // Above 64 rows (9..16 drafted slots: 112 rows) the 128 x 128 tiles with the keys in their epilogue (lever 20h):
     // kern_draft_tests rowspeed hotscreen, us per call with the running maxima, staged -> tiles: 112 rows 1,529-1,574
     // -> 1,228-1,279, 84 of 112 live 1,269 -> 1,120, 56 of 112 1,014 -> 931, 28 of 112 748 -> 791 (README "The hot
-    // screen on tiles"). NIBBLER_SCREEN_EPI=0 (tests only, as g_draft_screen_tiles 0) keeps the staged rows.
+    // screen on tiles"). HYPERPAN_SCREEN_EPI=0 (tests only, as g_draft_screen_tiles 0) keeps the staged rows.
     static const bool env_on = [] {
-        const char* e = std::getenv("NIBBLER_SCREEN_EPI");
+        const char* e = std::getenv("HYPERPAN_SCREEN_EPI");
         return !(e && e[0] == '0');
     }();
     if (ncap > 64 && g_draft_screen_tiles != 0 && env_on) {

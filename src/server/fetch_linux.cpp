@@ -317,7 +317,7 @@ Result<std::vector<uint8_t>> fetch_download(FetchSession& session, std::string_v
         curl_easy_reset(h.easy);   // options only: the connections and the certificate store stay
         curl_easy_setopt(h.easy, CURLOPT_PROTOCOLS_STR, "http,https");
         curl_easy_setopt(h.easy, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));   // what WinHTTP speaks
-        curl_easy_setopt(h.easy, CURLOPT_USERAGENT, "Nibbler");   // a plain name and nothing about this machine
+        curl_easy_setopt(h.easy, CURLOPT_USERAGENT, "Hyperpan");   // a plain name and nothing about this machine
         curl_easy_setopt(h.easy, CURLOPT_ACCEPT_ENCODING, "gzip, deflate");   // asked for and decoded, as on Windows
         curl_easy_setopt(h.easy, CURLOPT_FOLLOWLOCATION, 0L);   // redirects are followed below, under our rules
         curl_easy_setopt(h.easy, CURLOPT_NOSIGNAL, 1L);         // threads: no SIGALRM for the name lookup

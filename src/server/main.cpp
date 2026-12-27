@@ -1,9 +1,9 @@
-// main.cpp - nibbler.exe, the server program: the real engine (src/engine, linked when that component is built), or with
+// main.cpp - hyperpan.exe, the server program: the real engine (src/engine, linked when that component is built), or with
 // --fake the FakeEngine, which serves every route with deterministic replies at a chosen speed. Images and video: the
 // GPU tower (src/vision, when built) before the engine, or the CPU fake tower with --fake; --no-vision leaves it out.
-// On Linux the program is `nibbler`; SIGINT (Ctrl+C), SIGTERM (systemd, kill) and SIGHUP (the terminal went away) stop
+// On Linux the program is `hyperpan`; SIGINT (Ctrl+C), SIGTERM (systemd, kill) and SIGHUP (the terminal went away) stop
 // it as Ctrl+C and a closed console do on Windows. Windows has no SIGTERM: a program without the server's console (the
-// App, the stop script) asks for the clean stop by setting the named event Local\nibbler-stop-<pid>.
+// App, the stop script) asks for the clean stop by setting the named event Local\hyperpan-stop-<pid>.
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -55,11 +55,11 @@ BOOL WINAPI on_ctrl(DWORD) {
 // with --kv-disk-dir the cached conversations are written first. A session-local name, so only programs of this
 // logon session can set it; null when it cannot be made (then only Ctrl+C and killing the process stop it).
 HANDLE make_stop_event() {
-    const std::wstring name = L"Local\\nibbler-stop-" + std::to_wstring(GetCurrentProcessId());
+    const std::wstring name = L"Local\\hyperpan-stop-" + std::to_wstring(GetCurrentProcessId());
     return CreateEventW(nullptr, TRUE, FALSE, name.c_str());
 }
 
-// The folder of nibbler.exe: an installed server finds its models in <exe dir>\..\models.
+// The folder of hyperpan.exe: an installed server finds its models in <exe dir>\..\models.
 std::filesystem::path exe_dir() {
     std::wstring path(32768, L'\0');
     const DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
@@ -105,7 +105,7 @@ bool wait_for_stop_signal() {
     return true;
 }
 
-// The folder of nibbler: an installed server finds its models in <program dir>/../models.
+// The folder of hyperpan: an installed server finds its models in <program dir>/../models.
 std::filesystem::path exe_dir() { return fp4::sys::exe_path().parent_path(); }
 #endif
 
@@ -156,12 +156,12 @@ std::filesystem::path exe_dir() { return fp4::sys::exe_path().parent_path(); }
 }
 
 void usage() {
-    std::printf("nibbler %s - the Nibbler server\n", fp4::server::kVersion);
+    std::printf("hyperpan %s - the Hyperpan server\n", fp4::server::kVersion);
     std::printf(
         "  --fake                 serve with the fake engine (no GPU); without it the real engine (src/engine)\n"
         "  --host ADDR            listen address (127.0.0.1; 0.0.0.0 for the LAN)\n"
         "  --port N               port (8086)\n"
-        "  --alias NAME           model id (qwen4-35b-a3b-nibbler)\n"
+        "  --alias NAME           model id (qwen4-35b-a3b-hyperpan)\n"
         "  --models DIR           models folder: DIR" FP4_SEP "qwen4-nvfp4, DIR" FP4_SEP "dflash2, DIR" FP4_SEP "w4" FP4_SEP "dense-nvfp4.safetensors\n"
         "                         (default: the program's .." FP4_SEP "models if it exists, else this machine's own folders)\n"
         "  --model-dir DIR        checkpoint folder (overrides the one in --models; the fake engine reads the tokenizer)\n"
@@ -239,7 +239,7 @@ void usage() {
         "                         pinned " FP4_HOST_RAM " each, up to 4 per conversation) from which a later turn goes on\n"
         "                         in ~60 ms instead of reading the whole conversation again (47K tokens: 6.3 s). auto\n"
         "                         (default): 32, or 64 when the GPU share and the RAM have room, fewer when short; 0:\n"
-        "                         none, every turn reads its whole prompt again. Wins over NIBBLER_SNAPSHOTS\n"
+        "                         none, every turn reads its whole prompt again. Wins over HYPERPAN_SNAPSHOTS\n"
         "  --kv-on-demand         the conversation cache takes GPU memory as conversations need it (8 MiB at a time,\n"
         "                         given back while idle) instead of its whole size at start: 16 GiB less at start\n"
         "                         with the automatic 16 GiB cache, the same tokens. A program that fills the GPU\n"
@@ -297,7 +297,7 @@ void usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    // The start's parts in seconds, for the line before "nibbler: engine" (issues #6/#7 asked where a start's time goes)
+    // The start's parts in seconds, for the line before "hyperpan: engine" (issues #6/#7 asked where a start's time goes)
     const auto t_main = std::chrono::steady_clock::now();
     auto since = [](std::chrono::steady_clock::time_point t) {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
@@ -322,23 +322,23 @@ int main(int argc, char** argv) {
     double host_cache_gib = 0;  // --host-cache-gib: 0 = off, the default
     int qsa_key16 = -1;         // --qsa-key16, --no-qsa-key16
     bool tables_gpu = false;    // --tables-gpu
-    int snapshots = -1;         // --snapshots: -1 = auto (or NIBBLER_SNAPSHOTS)
+    int snapshots = -1;         // --snapshots: -1 = auto (or HYPERPAN_SNAPSHOTS)
     // Lossy prompt paths, off by default. -1 inherits the environment. Only single-sequence K8 chunks qualify.
     int prompt_fp4 = -1;
     int prompt_fp4_dense = -1;
     int prompt_fp4_moe = -1;
     int prompt_gdn_ba_fp8 = -1;
     int prompt_fp4_bf16 = -1;
-    int prompt_k8_min = -1;     // --prompt-k8-min: -1 = the engine's default (4,096 or NIBBLER_PROMPT_K8_MIN)
-    int snap_stride = -1;       // --snap-stride: -1 = the server's default (8,192, or NIBBLER_SNAP_STRIDE)
+    int prompt_k8_min = -1;     // --prompt-k8-min: -1 = the engine's default (4,096 or HYPERPAN_PROMPT_K8_MIN)
+    int snap_stride = -1;       // --snap-stride: -1 = the server's default (8,192, or HYPERPAN_SNAP_STRIDE)
     double prompt_slice_ms = 0;    // --prompt-slice-ms: 0 = one chunk part per round, the default
     double agent_slice_ms = -1;    // --agent-slice-ms: -1 = the server's default (off; lever 22)
     bool ngram_ssd = false;
     int ngram_cache_mib = 1024;
     bool kv_on_demand = false;  // --kv-on-demand, --no-kv-on-demand
-    int gdn16 = -1;             // --gdn16: 1 (bf16); -1 = NIBBLER_GDN16, else off
+    int gdn16 = -1;             // --gdn16: 1 (bf16); -1 = HYPERPAN_GDN16, else off
     // The switches of the kernel forms of 2026-12-21 and the expert scale codes, removed 2026-12-23 (those forms always
-    // run): an older Nibbler app still passes them, so they are taken and ignored, each with a line in the start log
+    // run): an older Hyperpan app still passes them, so they are taken and ignored, each with a line in the start log
     std::vector<std::string> gone_switches;
     // Ultra mode (src/engine/README.md "Ultra mode"): the master switch; the tunings act only with it (-1: defaults)
     bool ultra = false;
@@ -377,7 +377,7 @@ int main(int argc, char** argv) {
             const auto result = std::from_chars(v.data(), v.data() + v.size(), dest);
             if (result.ec != std::errc{} || result.ptr != v.data() + v.size() ||
                 (outer ? dest < 0 || dest > 20 : dest != 0 && (dest < 8 || dest > 256))) {
-                std::fprintf(stderr, "nibbler: %s expects %s\n", a.c_str(), outer ? "0..20" : "0 or 8..256");
+                std::fprintf(stderr, "hyperpan: %s expects %s\n", a.c_str(), outer ? "0..20" : "0 or 8..256");
                 return 1;
             }
         }
@@ -420,7 +420,7 @@ int main(int argc, char** argv) {
             const bool digits = !v.empty() && v.size() <= 4 && v.find_first_not_of("0123456789") == std::string::npos;
             copy_corpus_mib = digits ? std::atoi(v.c_str()) : -1;
             if (copy_corpus_mib < 0 || copy_corpus_mib > 4096) {
-                std::fprintf(stderr, "nibbler: --copy-corpus takes MiB 0..4096 (0 off), not %s\n", v.c_str());
+                std::fprintf(stderr, "hyperpan: --copy-corpus takes MiB 0..4096 (0 off), not %s\n", v.c_str());
                 return 2;
             }
         }
@@ -433,7 +433,7 @@ int main(int argc, char** argv) {
             ultra_k = std::atoi(v.c_str());
             ultra_alpha = c == std::string::npos ? -1 : std::atof(v.c_str() + c + 1);
             if (ultra_k < 0 || ultra_k > 16 || (ultra_k > 0 && c != std::string::npos && !(ultra_alpha > 0 && ultra_alpha <= 1))) {
-                std::fprintf(stderr, "nibbler: --ultra-accept takes K,A with K 0..16 and A in (0, 1], not %s\n", v.c_str());
+                std::fprintf(stderr, "hyperpan: --ultra-accept takes K,A with K 0..16 and A in (0, 1], not %s\n", v.c_str());
                 return 2;
             }
         }
@@ -444,7 +444,7 @@ int main(int argc, char** argv) {
             ultra_salpha = c == std::string::npos ? -1 : std::atof(v.c_str() + c + 1);
             if (ultra_sk < 0 || ultra_sk > 16 ||
                 (ultra_sk > 0 && c != std::string::npos && !(ultra_salpha > 0 && ultra_salpha <= 1))) {
-                std::fprintf(stderr, "nibbler: --ultra-accept-sampled takes K,A with K 0..16 and A in (0, 1], not %s\n",
+                std::fprintf(stderr, "hyperpan: --ultra-accept-sampled takes K,A with K 0..16 and A in (0, 1], not %s\n",
                              v.c_str());
                 return 2;
             }
@@ -471,7 +471,7 @@ int main(int argc, char** argv) {
     }
 #ifndef FP4_WITH_ENGINE
     if (!fake) {
-        std::fprintf(stderr, "nibbler: built without src/engine; start with --fake\n");
+        std::fprintf(stderr, "hyperpan: built without src/engine; start with --fake\n");
         return 2;
     }
     // The engine's options are read above and have no user in this build (GCC warns about each otherwise).
@@ -483,24 +483,24 @@ int main(int argc, char** argv) {
     (void)ngram_ssd, (void)gdn16, (void)copy_corpus_mib, (void)kv_disk_gib, (void)kv_on_demand;
 #endif
     for (const std::string& g : gone_switches)
-        std::fprintf(stderr, "nibbler: ignored %s: %s\n", g.c_str(),
+        std::fprintf(stderr, "hyperpan: ignored %s: %s\n", g.c_str(),
                      g.starts_with("--no-") ? "the fallback kernels are gone" : "that form always runs");
     if (!ultra && ultra_k >= 0)
-        std::fprintf(stderr, "nibbler: --ultra-accept acts only with --ultra (ignored)\n");
+        std::fprintf(stderr, "hyperpan: --ultra-accept acts only with --ultra (ignored)\n");
     if (!ultra && ultra_sk >= 0)
-        std::fprintf(stderr, "nibbler: --ultra-accept-sampled acts only with --ultra (ignored)\n");
+        std::fprintf(stderr, "hyperpan: --ultra-accept-sampled acts only with --ultra (ignored)\n");
     if (no_w4) mf.w4_file.clear();   // --no-w4 wins: the start log names no side file
 
     // 4,194,304 pixels = 16,384 patch rows, the largest call the tower's workspace is sized and measured for.
     if (cfg.vision.image_max_pixels < cfg.vision.image_min_pixels || cfg.vision.image_max_pixels > 4'194'304 ||
         cfg.vision.cache_mib < 16 || cfg.vision.cache_mib > 65536) {
-        std::fprintf(stderr, "nibbler: --image-max-pixels must be %lld..4194304 and --image-cache-mib 16..65536\n",
+        std::fprintf(stderr, "hyperpan: --image-max-pixels must be %lld..4194304 and --image-cache-mib 16..65536\n",
                      static_cast<long long>(cfg.vision.image_min_pixels));
         return 2;
     }
     // checked here, so --plan refuses it as a start would (NgramSsd::open checks it again)
     if (ngram_cache_mib < 64 || ngram_cache_mib > 65536) {
-        std::fprintf(stderr, "nibbler: --ngram-cache-mib must be 64..65536, not %d\n", ngram_cache_mib);
+        std::fprintf(stderr, "hyperpan: --ngram-cache-mib must be 64..65536, not %d\n", ngram_cache_mib);
         return 2;
     }
     // The tower first: it must outlive the engine (a running request holds rows of its cache), and on the GPU it is
@@ -566,17 +566,17 @@ int main(int argc, char** argv) {
         std::printf("%s\n", json.c_str());
         return json.find("\"ok\":true") != std::string::npos ? 0 : 1;
 #else
-        std::fprintf(stderr, "nibbler: built without src/engine: --plan needs it\n");
+        std::fprintf(stderr, "hyperpan: built without src/engine: --plan needs it\n");
         return 2;
 #endif
     }
 
     // Where the model files are, and all there before anything big starts (the fake engine needs the tokenizer only).
     const fp4::model::ModelPaths mp = fp4::model::find_models(mf, exe_dir());
-    std::printf("nibbler: model files: %s\n", fp4::model::describe_models(mp).c_str());
+    std::printf("hyperpan: model files: %s\n", fp4::model::describe_models(mp).c_str());
     std::fflush(stdout);
     if (const std::string missing = fp4::model::missing_model_file(mp, !fake, true); !missing.empty()) {
-        std::fprintf(stderr, "nibbler: %s", missing.c_str());
+        std::fprintf(stderr, "hyperpan: %s", missing.c_str());
         return 1;
     }
     const std::string& model_dir = mp.model_dir;
@@ -585,7 +585,7 @@ int main(int argc, char** argv) {
     fp4::text::Tokenizer tok;
     std::string err;
     if (!tok.load(model_dir, &err)) {
-        std::fprintf(stderr, "nibbler: tokenizer (%s): %s\n", model_dir.c_str(), err.c_str());
+        std::fprintf(stderr, "hyperpan: tokenizer (%s): %s\n", model_dir.c_str(), err.c_str());
         return 1;
     }
 #ifdef FP4_WITH_ENGINE
@@ -593,7 +593,7 @@ int main(int argc, char** argv) {
     // too old or no N1X is the machine's fault, not the tower's, and --no-vision would not get past it either.
     if (!fake) {
         if (auto d = fp4::gpu::start(); !d) {
-            std::fprintf(stderr, "nibbler: %s\n", d.error().message.c_str());
+            std::fprintf(stderr, "hyperpan: %s\n", d.error().message.c_str());
             return 1;
         }
     }
@@ -609,22 +609,22 @@ int main(int argc, char** argv) {
 #ifdef FP4_WITH_VISION
             auto t = fp4::server::open_gpu_tower({model_dir, max_patch_rows, cache_rows});
             if (!t) {
-                std::fprintf(stderr, "nibbler: the vision tower did not start: %s (start with --no-vision to serve text only)\n",
+                std::fprintf(stderr, "hyperpan: the vision tower did not start: %s (start with --no-vision to serve text only)\n",
                              t.error().message.c_str());
                 return 1;
             }
             tower = std::move(*t);
 #else
-            std::printf("nibbler: built without src/vision: images and video are off\n");
+            std::printf("hyperpan: built without src/vision: images and video are off\n");
 #endif
         }
-        if (tower) std::printf("nibbler: vision: %s; pictures up to %lld pixels; http(s) URLs %s\n", tower->describe().c_str(),
+        if (tower) std::printf("hyperpan: vision: %s; pictures up to %lld pixels; http(s) URLs %s\n", tower->describe().c_str(),
                                static_cast<long long>(cfg.vision.image_max_pixels),
                                !cfg.vision.image_fetch              ? "refused (--no-image-fetch)"
                                : cfg.vision.fetch.allow_private     ? "fetched from any address (--image-fetch-private)"
                                                                     : "fetched from public addresses");
     } else {
-        std::printf("nibbler: vision off (--no-vision)\n");
+        std::printf("hyperpan: vision off (--no-vision)\n");
     }
     const double t_tower = since(t_main);
     std::unique_ptr<fp4::Engine> engine;
@@ -635,7 +635,7 @@ int main(int argc, char** argv) {
 #ifdef FP4_WITH_ENGINE
         auto e = fp4::Engine::open(engine_settings(mp));
         if (!e) {
-            std::fprintf(stderr, "nibbler: the engine did not start: %s\n", e.error().message.c_str());
+            std::fprintf(stderr, "hyperpan: the engine did not start: %s\n", e.error().message.c_str());
             return 1;
         }
         engine = std::move(*e);
@@ -647,18 +647,18 @@ int main(int argc, char** argv) {
     const double t_engine = since(t_main);
     fp4::server::ApiServer server(cfg, *engine, tok, tower.get());
     if (!server.start()) {
-        std::fprintf(stderr, "nibbler: %s\n", server.error());
+        std::fprintf(stderr, "hyperpan: %s\n", server.error());
         return 1;
     }
-    std::printf("nibbler: start %.2f s: model files %.2f, tokenizer and GPU %.2f, vision tower %.2f, engine %.2f, "
+    std::printf("hyperpan: start %.2f s: model files %.2f, tokenizer and GPU %.2f, vision tower %.2f, engine %.2f, "
                 "listening %.2f\n",
                 since(t_main), t_files, t_gpu - t_files, t_tower - t_gpu, t_engine - t_tower, since(t_main) - t_engine);
     if (fake)
-        std::printf("nibbler: fake engine, %s on http://%s:%u, %d slots, context %d, %.0f tok/s, read %.0f tok/s\n",
+        std::printf("hyperpan: fake engine, %s on http://%s:%u, %d slots, context %d, %.0f tok/s, read %.0f tok/s\n",
                     cfg.model_id.c_str(), cfg.address.c_str(), server.port(), fo.slots, fo.n_ctx, fo.decode_tok_s,
                     fo.prompt_tok_s);
     else
-        std::printf("nibbler: engine, %s on http://%s:%u, context %d\n", cfg.model_id.c_str(), cfg.address.c_str(),
+        std::printf("hyperpan: engine, %s on http://%s:%u, context %d\n", cfg.model_id.c_str(), cfg.address.c_str(),
                     server.port(), engine->status().n_ctx);
     std::fflush(stdout);
 #ifdef _WIN32
@@ -672,12 +672,12 @@ int main(int argc, char** argv) {
     }
 #else
     if (!wait_for_stop_signal()) {
-        std::fprintf(stderr, "nibbler: the wait for a stop signal could not be set up (%s)\n", std::strerror(errno));
+        std::fprintf(stderr, "hyperpan: the wait for a stop signal could not be set up (%s)\n", std::strerror(errno));
         server.stop(2000);
         return 1;
     }
 #endif
-    std::printf("nibbler: stopping\n");
+    std::printf("hyperpan: stopping\n");
     server.stop(2000);
     return 0;
 }

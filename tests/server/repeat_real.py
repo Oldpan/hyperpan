@@ -1,14 +1,14 @@
 # repeat_real.py - exact repeats (src/engine/README "Exact repeats", docs/LEVERS.md 84) against the REAL engine: per
 # prompt size, a first request (a fresh cache_salt, so it is read cold) and then the same request again, streamed:
 # the client's time to the first token, the cached tokens and the engine's prompt_ms of each, and whether every
-# repeat's reply equals the first one (greedy, and sampled with a seed: run the server with NIBBLER_SPEC=match, the
-# rule under which a seed fixes the text whatever the rounds). Run it once with NIBBLER_REPEAT=0 and once without to
+# repeat's reply equals the first one (greedy, and sampled with a seed: run the server with HYPERPAN_SPEC=match, the
+# rule under which a seed fixes the text whatever the rounds). Run it once with HYPERPAN_REPEAT=0 and once without to
 # compare. Last a raw /v1/completions prompt of ~20K tokens (no chat template, so no turn header near its end: before
 # the lever its repeat resumed at the last 8,192-token stride point; the completions usage carries no cached count, so
-# only the client times and replies are shown). It starts nibbler on port 8098 (refuses a busy port), waits for /health, runs, and stops the server it
+# only the client times and replies are shown). It starts hyperpan on port 8098 (refuses a busy port), waits for /health, runs, and stops the server it
 # started (also on failure). GPU: through tools\gpu.ps1, e.g.
-#   pwsh -File tools\gpu.ps1 -TimeoutSec 300 <python> -Is tests\server\repeat_real.py build\<name>\bin\nibbler.exe
-#        [repeats=3] [reply=32] [args for nibbler ...]
+#   pwsh -File tools\gpu.ps1 -TimeoutSec 300 <python> -Is tests\server\repeat_real.py build\<name>\bin\hyperpan.exe
+#        [repeats=3] [reply=32] [args for hyperpan ...]
 import glob
 import json
 import os
@@ -115,7 +115,7 @@ def expect(ok, what):
 def main():
     global REPLY
     if len(sys.argv) < 2:
-        raise SystemExit("usage: repeat_real.py nibbler.exe [repeats=3] [reply=32] [nibbler args ...]")
+        raise SystemExit("usage: repeat_real.py hyperpan.exe [repeats=3] [reply=32] [hyperpan args ...]")
     exe = os.path.abspath(sys.argv[1])
     repeats, extra = 3, []
     for a in sys.argv[2:]:
@@ -136,17 +136,17 @@ def main():
         t0 = time.perf_counter()
         while True:
             if server.poll() is not None:
-                raise SystemExit("nibbler exited")
+                raise SystemExit("hyperpan exited")
             try:
                 if get("/health", timeout=1) == 200:
                     break
             except OSError:
                 pass
             if time.perf_counter() - t0 > 120:
-                raise SystemExit("nibbler did not answer /health in 120 s")
+                raise SystemExit("hyperpan did not answer /health in 120 s")
             time.sleep(0.2)
-        env = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith("NIBBLER_") and k != "NIBBLER_MODELS")
-        print(f"nibbler ready in {time.perf_counter() - t0:.1f} s; {env or 'no NIBBLER_ options'} {' '.join(extra)}",
+        env = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith("HYPERPAN_") and k != "HYPERPAN_MODELS")
+        print(f"hyperpan ready in {time.perf_counter() - t0:.1f} s; {env or 'no HYPERPAN_ options'} {' '.join(extra)}",
               flush=True)
         run = time.time_ns()
         prompts = [
@@ -177,7 +177,7 @@ def main():
                     ttft_rep[name] = sorted(r[0] for r in rows[1:])[len(rows[1:]) // 2]
                 expect(rows[0][1] == 0, f"{name} {mode}: the first request is read cold (cached {rows[0][1]})")
                 expect(all(r[3] == rows[0][3] for r in rows[1:]), f"{name} {mode}: every repeat's reply equals the first")
-                if os.environ.get("NIBBLER_REPEAT", "1") != "0":
+                if os.environ.get("HYPERPAN_REPEAT", "1") != "0":
                     expect(all(r[1] == r[2] - 1 for r in rows[1:]),
                            f"{name} {mode}: every repeat resumes at P - 1 (cached {[r[1] for r in rows[1:]]})")
         # raw completions: the prompt is the text itself, nothing after it
