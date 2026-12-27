@@ -96,7 +96,7 @@ template <class Backend> class Scheduler {
     std::condition_variable ready;
     std::deque<Job*> waiting;
     std::vector<Job*> running;
-    size_t turn = 0, decode_cursor = 0, background_turn = 0;
+    size_t turn = 0, decode_cursor = 0, background_turn = 0, background_cursor = 0;
     std::jthread worker;
     struct Ahead {
         std::vector<int> ids;
@@ -135,7 +135,7 @@ template <class Backend> class Scheduler {
             while (step.position < n && !cancelled()) {
                 int left = n - step.position;
                 int rows = std::min({left, chunk - step.position % chunk, options.w4a16_prefill ? 64 : 128});
-                engine.prefill(step, std::span(task.ids).subspan(step.position, rows), left, true);
+                engine.prefill(step, std::span(task.ids).subspan(step.position, rows), left, true, {}, false);
                 step.position += rows;
                 ahead_tokens += rows;
             }
@@ -393,7 +393,7 @@ template <class Backend> class Scheduler {
         bool done = false;
         // A matching bonus at position 64 becomes the second pass's
         // anchor. It is sampled once and its KV is written on that pass.
-        for (int pass = 0; pass < 2 && emitted < int(proposal.size()); ++pass) {
+        for (int pass = 0; pass < 2 && int(proposal.size()) - emitted >= 5; ++pass) {
             int room = options.ctx - step.position;
             if (room < 16 || j->cancelled())
                 break;
@@ -542,9 +542,13 @@ template <class Backend> class Scheduler {
                 std::ranges::any_of(running, [](auto j) { return j && j->watched && j->step.anchor >= 0; });
             if (!watched)
                 background_turn = turn;
+            // The 16-turn pacing interval can be a multiple of the
+            // active set size. Rotate independently on eligible turns.
+            size_t first = watched && turn >= background_turn ? background_cursor : turn;
             bool sliced = false;
             for (size_t k = 0; k < running.size(); ++k) {
-                auto& j = running[(turn + k) % running.size()];
+                size_t index = (first + k) % running.size();
+                auto& j = running[index];
                 if (!j || j->step.anchor >= 0)
                     continue;
                 bool large = j->prompt_n - j->step.position > (watched ? 256 : chunk);
@@ -557,6 +561,7 @@ template <class Backend> class Scheduler {
                     if (turn < background_turn)
                         continue;
                     background_turn = turn + 16;
+                    background_cursor = index + 1;
                 }
                 sliced |= large;
                 try {

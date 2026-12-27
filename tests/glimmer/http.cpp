@@ -19,12 +19,12 @@ struct Scripted {
     std::span<const float> scores(int) { return logits; }
     void release_prefill(int) {}
     int prefill(const Step& step, std::span<const int> ids, int remaining, bool,
-                const std::function<bool()>& = {}) {
+                const std::function<bool()>& = {}, bool sample_first = true) {
         ++slices;
         auto& state = states.at(step.slot);
         state.next = state.reply.size();
         run(step.slot, step.position, ids);
-        return remaining == int(ids.size()) ? state.reply.front() : -1;
+        return sample_first && remaining == int(ids.size()) ? state.reply.front() : -1;
     }
     Round round(std::span<const Step> steps, std::span<const int> = {}) {
         Round result{};
@@ -82,6 +82,57 @@ struct Scripted {
         return logits;
     }
 };
+void prompt_copy_cases(const Tokenizer& tok) {
+    for (bool sampled : {false, true}) {
+        for (int left : {0, 9, 15, 16, 23, 24, 48}) {
+            std::vector<int> prompt(12 + left);
+            std::iota(prompt.begin(), prompt.end(), 501);
+            prompt.insert(prompt.end(), {eot, start, 781, message});
+            CopyState echo(tok, prompt, {}, 160, false, false, sampled);
+            for (int id : std::span(prompt).first(12))
+                echo.push(id);
+            auto proposal = echo.propose(128, 256, nullptr);
+            int usable = left < (sampled ? 24 : 16) ? 0 : left;
+            require(std::ranges::equal(proposal, std::span(prompt).subspan(12, usable)),
+                    "Prompt echo displaced DFlash or crossed EOT");
+        }
+    }
+    // Side views with fewer than 16 tokens left are still valuable.
+    auto view = [&](string input, string output) {
+        auto expected = tok.encode(output);
+        require(expected.size() >= 14, "Short view fixture");
+        CopyState copy(tok, tok.encode(input), {}, 160, false, false, true);
+        for (int id : std::span(expected).first(expected.size() - 8))
+            copy.push(id);
+        require(std::ranges::equal(copy.propose(128, 256, nullptr), std::span(expected).last(8)),
+                "Short edit view suppressed");
+    };
+    view("1: a = 10\n2: b = 20\n3: c = 30\n4: d = 40\n", "a = 10\nb = 20\nc = 30\nd = 40\n");
+    view("patch\na = 10\nb = 20\nc = 30\nd = 40\n", "+patch\n+a = 10\n+b = 20\n+c = 30\n+d = 40\n");
+    view("JSON\na = 10\nb = 20\nc = 30\nd = 40\n", "JSON\\na = 10\\nb = 20\\nc = 30\\nd = 40\\n");
+
+    // Learn a rename on a long run. After four resync tokens the
+    // replacement must still be carried through the short final tail.
+    std::vector<int> source(36);
+    std::iota(source.begin(), source.end(), 501);
+    source[30] = source[20];
+    source.push_back(eot);
+    CopyState rename(tok, source, {}, 160, false, false, false);
+    CopyStats stats;
+    for (int id : std::span(source).first(12))
+        rename.push(id);
+    auto first = rename.propose(128, 256, nullptr);
+    require(first.size() == 24, "File copy lost");
+    for (int id : first.first(8))
+        rename.push(id);
+    rename.push(888);
+    rename.observe(stats, 24, 8, 9);
+    for (int id : std::span(source).subspan(21, 4))
+        rename.push(id);
+    rename.observe(stats, 0, 0, 4);
+    auto tail = rename.propose(128, 256, nullptr);
+    require(tail.size() >= 11 && tail.front() == source[25] && tail[5] == 888, "Lost learned rename");
+}
 void guard_cases(const char* dir) {
     require(prefill_tma(99, 21, false) && !prefill_tma(chunk, 21, false) &&
                 !prefill_tma(99, 21, true), "Cached extension changed projection precision");
@@ -113,6 +164,8 @@ void guard_cases(const char* dir) {
     require(nonfinite, "Non-finite logits were accepted");
     Options opts{.ctx = 8192};
     Scripted backend(dir, opts);
+    prompt_copy_cases(backend.tokenizer);
+    std::cerr << "Prompt control boundaries, sampled thresholds, file, patch, JSON and rename passed\n";
     // Shared history is opt-in. A private job may use a predicted
     // continuation, but cannot learn from or publish to another tenant.
     require(opts.copy_wide == 128 && opts.copy_corpus == 0 && opts.read_ahead, "Unsafe copy defaults");

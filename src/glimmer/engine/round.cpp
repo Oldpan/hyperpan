@@ -196,7 +196,7 @@ void Engine::stage_blocks(Workspace& x, int slot, int pos, int m, int remaining)
 }
 
 int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context,
-                    const std::function<bool()>& cancelled) {
+                    const std::function<bool()>& cancelled, bool sample_first) {
     int pos = step.position, m = int(ids.size());
     require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos + remaining <= options_.ctx,
             "Invalid prefill slice");
@@ -232,18 +232,19 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     int skip = std::clamp(remaining - window, 0, m);
     Taps taps{nullptr, d_.taps, skip};
     bool capture = retain_context && d_.taps && skip < m;
-    forward(s, w_, slot, x, pos, m, m == remaining, capture ? &taps : nullptr, nullptr,
+    forward(s, w_, slot, x, pos, m, m == remaining && sample_first, capture ? &taps : nullptr, nullptr,
             prefill_tma(pos, remaining, options_.w4a16_prefill));
     if (capture)
         absorb(s, a_, w_.freq, x, d_, ring_base(step.slot), pos + skip, m - skip);
-    if (m != remaining) {
+    if (m == remaining)
+        release_prefill(step.slot);
+    if (m != remaining || !sample_first) {
         if (pipeline)
             GLIMMER_CUDA(cudaEventRecord(consumed_[index], s));
         else
             sync_result(stream_->sync());
         return -1;
     }
-    release_prefill(step.slot);
     Step last = step;
     last.position += m - 1;
     upload({&last, 1}, 1);
@@ -470,6 +471,7 @@ void Engine::transfer(int slot, Snapshot& snap, bool restore) {
 }
 Snapshot Engine::snapshot(int slot, int end) {
     require(end >= 0 && end <= options_.ctx, "Invalid snapshot size");
+    require(!options_.kv_on_demand || end <= backing_.at(slot).end, "Snapshot exceeds mapped KV");
     Snapshot snap{.end = end};
     if (end > 0)
         transfer(slot, snap, false);

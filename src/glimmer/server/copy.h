@@ -112,10 +112,19 @@ class CopyState {
         int n = std::min(match.avail, want);
         if (match.length < minimum || n < 5)
             return {};
+        auto proposal = history.proposal(match).first(n);
+        // A prose echo is only evidence for the rest of that message.
+        // History also contains the next header and our own response.
+        if (!match.side && !match.corpus && !continuing && !edits.edit_class() && match.start < prompt_size) {
+            auto boundary = std::ranges::find_if(proposal, [](int id) { return id >= bos; });
+            proposal = proposal.first(boundary - proposal.begin());
+            if (proposal.size() < (sampled ? 24u : 16u))
+                return {};
+        }
         // The lookup may alias history's growing token vector. Keep a
         // stable chain across streaming callbacks and the second pass.
-        std::ranges::copy(history.proposal(match).first(n), chain.begin());
-        return {chain.data(), size_t(n)};
+        std::ranges::copy(proposal, chain.begin());
+        return {chain.data(), proposal.size()};
     }
     void observe(CopyStats& stats, int offered, int accepted, int emitted) {
         continuing = accepted >= fp4::engine::EditCopy::kMinRun && accepted == offered;

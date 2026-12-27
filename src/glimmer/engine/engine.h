@@ -123,9 +123,9 @@ class Engine {
     size_t graph_nodes(int slot = 0) const { return graphs_.at(slot).nodes(); }
     Snapshot snapshot(int slot, int end);
     void restore(int slot, Snapshot snapshot);
-    // One prefill slice. The last slice also samples the pending root.
+    // Idle priming fills the same KV and tap rings without drawing a root.
     int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true,
-                const std::function<bool()>& cancelled = {});
+                const std::function<bool()>& cancelled = {}, bool sample_first = true);
     void release_prefill(int slot) noexcept;
     std::array<int, 4> prefill_group(std::span<const PromptSlice> slices);
     Round round(std::span<const Step> steps, std::span<const int> copy = {});

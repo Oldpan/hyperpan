@@ -27,6 +27,13 @@ void run(const fs::path& model, const fs::path& assistant) {
     Tokenizer tok(model);
     Snapshot late;
     Engine e(model, {.ctx = 32768, .slots = 4, .drafter = assistant});
+    bool rejected = false;
+    try {
+        e.snapshot(0, 1);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected, "Snapshot beyond mapped KV was accepted");
     const std::array<string, 5> queries = {
         R"({"messages":[{"role":"user","content":"Write an essay on how coastal lighthouses influenced seafaring."}],"reasoning_effort":"none"})",
         R"({"messages":[{"role":"user","content":"Implement a Python binary search tree with insert, delete and traversal. Include tests."}],"reasoning_effort":"none"})",
@@ -55,7 +62,13 @@ void run(const fs::path& model, const fs::path& assistant) {
                 reference.assign(v.begin(), v.end());
             require(std::equal(v.begin(), v.end(), reference.begin()), "Prefill differs across slots");
         }
-        std::cout << "{\"repeat_prefill\":" << n << ",\"bit_equal\":true}\n";
+        Step idle{3, 0, -1, {1, 0, .95f, 1, true}};
+        require(e.prefill(idle, std::span(ids).first(n - 1), n - 1, true, {}, false) == -1,
+                "Idle prefill drew a token");
+        idle.position = n - 1;
+        e.prefill(idle, std::span(ids).last(1), 1);
+        require(std::ranges::equal(reference, e.scores(0)), "Idle prefill changed resumed logits");
+        std::cout << "{\"repeat_prefill\":" << n << ",\"idle_resume\":true,\"bit_equal\":true}\n";
     }
     // Uneven segments must retain their own positions, KV, logprobs
     // and sampling parameters, including the single-row gather case.
