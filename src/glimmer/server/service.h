@@ -39,7 +39,7 @@ struct Config {
 };
 Config parse(int argc, char** argv) {
     Config cfg;
-    cfg.options.mempool_warm_mib = 14336;
+    cfg.options.mempool_warm_mib = 2048;
     for (int i = 1; i < argc; ++i) {
         string_view opt = argv[i];
         auto value = [&]() {
@@ -68,6 +68,10 @@ Config parse(int argc, char** argv) {
             cfg.options.profile = true;
         else if (opt == "--mempool-warm-mib")
             cfg.options.mempool_warm_mib = std::stoi(value());
+        else if (opt == "--kv-on-demand")
+            cfg.options.kv_on_demand = true;
+        else if (opt == "--no-kv-on-demand")
+            cfg.options.kv_on_demand = false;
         else if (opt == "--kv-gib")
             cfg.options.kv_gib = std::stod(value());
         else if (opt == "--kv-bf16")
@@ -79,8 +83,8 @@ Config parse(int argc, char** argv) {
         else if (opt == "--help") {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
-                         "[--ctx 1048576] [--slots 1] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph] "
-                         "[--drafter PATH | --no-draft] [--mempool-warm-mib 14336] [--profile-rounds]\n";
+                         "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph] "
+                         "[--drafter PATH | --no-draft] [--mempool-warm-mib 2048] [--profile-rounds]\n";
             std::exit(0);
         } else
             throw std::invalid_argument("Unknown option " + string(opt));
@@ -157,6 +161,8 @@ template <class Backend> struct Service {
             metric("cached_tokens_total", t.cache_reused);
             metric("completion_tokens_total", scheduler.generated);
             metric("kv_bytes", o.kv_bytes());
+            if constexpr (requires { engine.mapped_bytes(); })
+                metric("kv_mapped_bytes", engine.mapped_bytes());
             metric("cache_reused", t.cache_reused);
             metric("drafts_offered", t.drafts_offered);
             metric("drafts_accepted", t.drafts_accepted);

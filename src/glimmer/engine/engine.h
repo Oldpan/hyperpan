@@ -1,6 +1,8 @@
 #pragma once
 #include "src/glimmer/load/weights.h"
 #include "src/gpu/stream.h"
+#include "src/gpu/vmm.h"
+#include <atomic>
 #include <span>
 #include <functional>
 #include <vector>
@@ -14,7 +16,8 @@ struct Options {
     bool bf16 = false, graph = true, w4a16_prefill = false;
     std::filesystem::path drafter;
     int mempool_warm_mib = 0;
-    bool profile = false;
+    bool profile = false, kv_on_demand = true;
+    size_t static_kv_bytes() const;
     size_t kv_bytes() const;
 };
 
@@ -53,7 +56,14 @@ struct Round {
 // Positions are absolute. The prefix through pos-1 must still be resident in that slot.
 class Engine {
     Options options_;
-    fp4::gpu::Stream stream_;
+    std::shared_ptr<fp4::gpu::Stream> stream_;
+    struct Backing {
+        std::unique_ptr<fp4::gpu::VirtualRange> range;
+        int end = 0;
+    };
+    std::vector<Backing> backing_;
+    std::atomic<size_t> mapped_{};
+    void ensure_kv(int slot, int end, bool reset = false);
     Arena weights_, cache_, scratch_;
     Weights w_;
     Workspace x_;
@@ -89,6 +99,7 @@ class Engine {
     Engine(const std::filesystem::path& dir, Options opts);
     ~Engine();
     const Options& options() const { return options_; }
+    size_t mapped_bytes() const { return mapped_.load(); }
     size_t graph_nodes(int slot = 0) const { return graphs_.at(slot).nodes(); }
     Snapshot snapshot(int slot, int end);
     void restore(int slot, Snapshot snapshot);

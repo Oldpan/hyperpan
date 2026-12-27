@@ -33,6 +33,42 @@ size_t Options::kv_bytes() const {
     require(!kv_gib || bytes <= kv_gib * (1ull << 30), "KV budget cannot hold --ctx for every slot");
     return bytes;
 }
+size_t Options::static_kv_bytes() const {
+    return kv_on_demand ? size_t(slots) * 39 * ring * page * 2 * (bf16 ? 512 : 272) : kv_bytes();
+}
+
+// All 26 full K/V planes share one reservation per slot. Plane boundaries
+// need not coincide with VMM granules, including for small contexts.
+void Engine::ensure_kv(int slot, int end, bool reset) {
+    if (!options_.kv_on_demand)
+        return;
+    auto& b = backing_.at(slot);
+    auto& v = *b.range;
+    size_t stride = slots_[slot].kv[3].stride() * sizeof(Bf);
+    size_t pitch = size_t((options_.ctx + page - 1) / page) * page * stride;
+    size_t grain = v.chunk_bytes();
+    if (!reset && b.end >= end)
+        return;
+    auto before = v.mapped_bytes();
+    // Evict stale tails only after pending snapshots have finished reading.
+    if (reset && b.end > end && size_t(b.end - end) * stride >= grain) {
+        ensure(stream_->sync());
+        b.end = 0;
+        for (size_t c = 0; c < v.chunks(); ++c) {
+            size_t lo = c * grain;
+            if (lo % pitch >= size_t(end) * stride && pitch - lo % pitch >= grain)
+                ensure(v.unmap(c));
+        }
+    }
+    for (size_t i = 0; i < 26; ++i) {
+        size_t first = (i * pitch + size_t(b.end) * stride) / grain;
+        size_t last = (i * pitch + size_t(end) * stride + grain - 1) / grain;
+        for (size_t c = first; c < last; ++c)
+            ensure(v.map(c));
+    }
+    b.end = std::max(end, b.end);
+    mapped_ += v.mapped_bytes() - before;
+}
 size_t Engine::available_memory() const {
     size_t free = 0, total = 0;
     GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
@@ -58,24 +94,26 @@ size_t Engine::available_memory() const {
 }
 Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
     auto kv = options_.kv_bytes();
-    stream_ = take(fp4::gpu::Stream::create());
+    stream_ = std::make_shared<fp4::gpu::Stream>(take(fp4::gpu::Stream::create()));
     size_t free = available_memory();
-    require(kv + (22ull << 30) +
+    require(options_.static_kv_bytes() + (22ull << 30) +
                     (opts.drafter.empty() ? 0 : (3ull << 30) + size_t(opts.slots) * 10 * draft_ring * dk * 2) <
                 free,
             "Insufficient free memory for weights, KV and scratch");
     initialize();
-    w_ = load(dir, weights_, stream_.get());
+    w_ = load(dir, weights_, stream_->get());
     if (!opts.drafter.empty())
-        a_ = load_drafter(opts.drafter, assistant_, stream_.get());
+        a_ = load_drafter(opts.drafter, assistant_, stream_->get());
     prepare();
     prepare_rounds();
+    std::fprintf(stderr, "kv_on_demand=%d kv_mapped_bytes=%zu startup_available=%zu\n",
+                 options_.kv_on_demand, mapped_bytes(), available_memory());
     std::fprintf(stderr, "weights=%zu kv=%zu workspace=%zu graph_nodes=%zu\n", weights_.used, kv, scratch_.used,
                  graph_nodes());
 }
 Engine::~Engine() {
-    if (stream_.get())
-        cudaStreamSynchronize(stream_.get());
+    if (stream_->get())
+        cudaStreamSynchronize(stream_->get());
     replay_.clear();
     for (auto e : events_)
         if (e)
@@ -83,9 +121,10 @@ Engine::~Engine() {
 }
 
 void Engine::prepare() {
-    const auto s = stream_.get();
+    const auto s = stream_->get();
     const int pages = (options_.ctx + page - 1) / page;
-    cache_.allocate(options_.kv_bytes() + size_t(options_.slots) * (2 * pages * sizeof(int) + 512));
+    mapped_ = options_.static_kv_bytes();
+    cache_.allocate(options_.static_kv_bytes() + size_t(options_.slots) * (2 * pages * sizeof(int) + 512));
     slots_.resize(options_.slots);
     graphs_.resize(options_.slots);
     std::vector<int> tables(pages * 2);
@@ -93,7 +132,17 @@ void Engine::prepare() {
         tables[i] = i;
         tables[i + pages] = i % ring;
     }
-    for (auto& slot : slots_) {
+    if (options_.kv_on_demand)
+        backing_.resize(options_.slots);
+    for (int j = 0; j < options_.slots; ++j) {
+        auto& slot = slots_[j];
+        Bf* full = nullptr;
+        if (options_.kv_on_demand) {
+            auto bytes = (options_.kv_bytes() - options_.static_kv_bytes()) / options_.slots;
+            auto& range = backing_[j].range;
+            range = take(fp4::gpu::VirtualRange::reserve(bytes, 2u << 20));
+            full = reinterpret_cast<Bf*>(range->base());
+        }
         auto pt = cache_.take<int>(tables.size());
         GLIMMER_CUDA(cudaMemcpy(pt, tables.data(), tables.size() * sizeof(int), cudaMemcpyHostToDevice));
         // Compact all accepted rows in two launches with a constant plane stride per class.
@@ -105,8 +154,14 @@ void Engine::prepare() {
                 kv.fp8 = !options_.bf16;
                 kv.table = pt + (sliding(i) ? pages : 0);
                 size_t n = size_t(sliding(i) ? ring : pages) * page * kv.stride();
-                kv.key = cache_.take<Bf>(n);
-                kv.value = cache_.take<Bf>(n);
+                if (!swa && full) {
+                    kv.key = full;
+                    kv.value = full + n;
+                    full += 2 * n;
+                } else {
+                    kv.key = cache_.take<Bf>(n);
+                    kv.value = cache_.take<Bf>(n);
+                }
             }
     }
     auto& x = x_;
@@ -152,15 +207,16 @@ void Engine::prepare() {
                 return {};
             }));
         }
-    ensure(stream_.sync());
+    ensure(stream_->sync());
 }
 std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, RunOptions run) {
     require(slot >= 0 && slot < options_.slots && pos >= 0 && pos < options_.ctx && !ids.empty() &&
                 ids.size() <= size_t(options_.ctx - pos),
             "Input exceeds slot context");
     require(std::ranges::all_of(ids, [](int i) { return i >= 0 && i < vocab; }), "Invalid token");
+    ensure_kv(slot, pos + int(ids.size()), !pos);
     const int batch = options_.w4a16_prefill || run.w4a16_prefill ? 64 : chunk;
-    auto s = stream_.get();
+    auto s = stream_->get();
     // One upload for all chunks. At M=1 these stable offsets match the captured graph.
     std::iota(input_.get(), input_.get() + ids.size(), pos);
     std::copy(ids.begin(), ids.end(), input_.get() + ids.size());
@@ -187,14 +243,14 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
             }
             forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps ? &taps : nullptr);
             if (rows < left && run.cancelled) {
-                ensure(stream_.sync());
+                ensure(stream_->sync());
                 if (run.cancelled())
                     return {};
             }
         }
     }
     GLIMMER_CUDA(cudaMemcpyAsync(output_.get(), x_.logits, vocab * sizeof(Bf), cudaMemcpyDeviceToHost, s));
-    ensure(stream_.sync()); // sole host dependency: the caller samples these logits
+    ensure(stream_->sync()); // sole host dependency: the caller samples these logits
     for (int i = 0; i < vocab; ++i)
         logits_[i] = std::bit_cast<float>(uint32_t(std::bit_cast<uint16_t>(output_.get()[i])) << 16);
     return logits_;

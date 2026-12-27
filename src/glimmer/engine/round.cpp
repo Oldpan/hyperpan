@@ -20,14 +20,15 @@ Bf* Engine::ring_base(int slot) const {
     return static_cast<Bf*>(rings_.base.get()) + slot * ring_words;
 }
 void Engine::prepare_rounds() {
-    auto s = stream_.get();
+    auto s = stream_->get();
     auto& d = d_;
     bool draft = !options_.drafter.empty();
     if (options_.mempool_warm_mib) {
         size_t free = available_memory();
         uint64_t warm = uint64_t(options_.mempool_warm_mib) << 20;
-        size_t reserve = (12ull << 30) + (draft ? options_.slots * ring_words * 2 : 0);
-        if (free > warm + reserve) {
+        size_t reserve = (16ull << 30) + (draft ? options_.slots * ring_words * 2 : 0);
+        warm = std::min<uint64_t>(warm, free > reserve ? free - reserve : 0);
+        if (warm) {
             cudaMemPool_t pool;
             GLIMMER_CUDA(cudaDeviceGetDefaultMemPool(&pool, 0));
             GLIMMER_CUDA(cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &warm));
@@ -39,8 +40,8 @@ void Engine::prepare_rounds() {
             // Touch them explicitly once, before accepting requests.
             GLIMMER_CUDA(cudaMemsetAsync(scratch_.base.get(), 0, scratch_.used, s));
             for (auto& slot : slots_)
-                GLIMMER_CUDA(cudaMemsetAsync(slot.kv[0].key, 0, options_.kv_bytes() / options_.slots, s));
-            std::fprintf(stderr, "mempool_warm_bytes=%lu kv_pretouch_bytes=%zu\n", warm, options_.kv_bytes());
+                GLIMMER_CUDA(cudaMemsetAsync(slot.kv[0].key, 0, options_.static_kv_bytes() / options_.slots, s));
+            std::fprintf(stderr, "mempool_warm_bytes=%lu kv_pretouch_bytes=%zu\n", warm, options_.static_kv_bytes());
         } else
             std::fprintf(stderr, "mempool warm skipped, free=%zu reserve=%zu\n", free, reserve);
     }
@@ -91,7 +92,7 @@ void Engine::prepare_rounds() {
         std::fprintf(stderr, "drafter_bytes=%zu staging=%zu draft_rings=%zu\n", assistant_.used, staging_.used,
                      rings_.capacity);
     }
-    sync_result(stream_.sync());
+    sync_result(stream_->sync());
 }
 
 void Engine::upload(std::span<const Step> steps, int width) {
@@ -123,15 +124,15 @@ void Engine::upload(std::span<const Step> steps, int width) {
                     m.rings[i][2 * j + v] =
                         reinterpret_cast<long long>(ring_base(slot) + (2 * i + v) * draft_ring * dk);
     }
-    GLIMMER_CUDA(cudaMemcpyAsync(d_.input, &m, sizeof m, cudaMemcpyHostToDevice, stream_.get()));
+    GLIMMER_CUDA(cudaMemcpyAsync(d_.input, &m, sizeof m, cudaMemcpyHostToDevice, stream_->get()));
 }
 void Engine::download(int rows, bool logprobs) {
-    auto s = stream_.get();
+    auto s = stream_->get();
     GLIMMER_CUDA(cudaMemcpyAsync(path_.get(), d_.output, sizeof(RoundOutput), cudaMemcpyDeviceToHost, s));
     if (logprobs)
         GLIMMER_CUDA(cudaMemcpyAsync(output_.get(), x_.logits, size_t(rows) * vocab * sizeof(Bf),
                                      cudaMemcpyDeviceToHost, s));
-    sync_result(stream_.sync());
+    sync_result(stream_->sync());
 }
 std::span<const float> Engine::scores(int row) {
     for (int i = 0; i < vocab; ++i)
@@ -145,7 +146,8 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos + remaining <= options_.ctx,
             "Invalid prefill slice");
     auto& slot = slots_.at(step.slot);
-    auto s = stream_.get();
+    ensure_kv(step.slot, pos + remaining, !pos);
+    auto s = stream_->get();
     auto x = x_;
     x.ids = x.pos + m;
     std::iota(input_.get(), input_.get() + m, pos);
@@ -159,7 +161,7 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     if (capture)
         absorb(s, a_, w_.freq, x, d_, ring_base(step.slot), pos + skip, m - skip);
     if (m != remaining) {
-        sync_result(stream_.sync());
+        sync_result(stream_->sync());
         return -1;
     }
     Step last = step;
@@ -190,13 +192,14 @@ Round Engine::round(std::span<const Step> steps) {
         width = room >= 32 ? 32 : room >= 16 ? 16 : 1;
     if (options_.drafter.empty())
         width = 1;
-    auto s = stream_.get();
+    auto s = stream_->get();
     Batch b{count,     width, (options_.ctx + page - 1) / page,           {},
             width > 1, wide,  options_.profile ? events_.data() : nullptr};
     uint64_t key = width * 2 + wide;
     for (int i = 0; i < count; ++i) {
         key = key * 128 + steps[i].slot + 1;
         b.slots[i] = &slots_.at(steps[i].slot);
+        ensure_kv(steps[i].slot, std::min(options_.ctx, steps[i].position + width + 64));
     }
     auto x = x_;
     x.ids = x.pos + 64;
@@ -264,7 +267,7 @@ namespace glimmer {
 // A snapshot contains only the populated full planes and the live suffix of
 // each circular plane. No page-table pointers survive a slot move.
 void Engine::transfer(int slot, Snapshot& snap, bool restore) {
-    auto s = stream_.get();
+    auto s = stream_->get();
     auto& kv = slots_.at(slot).kv;
     int end = snap.end, keep = std::min(end, window);
     size_t row_bytes = kv[0].stride() * sizeof(Bf);
@@ -276,7 +279,9 @@ void Engine::transfer(int slot, Snapshot& snap, bool restore) {
             return;
         void* data;
         GLIMMER_CUDA(cudaMallocAsync(&data, size, s));
-        snap.data = std::shared_ptr<void>(data, [s](void* p) { cudaFreeAsync(p, s); });
+        snap.data = std::shared_ptr<void>(data, [stream = stream_](void* p) {
+            cudaFreeAsync(p, stream->get());
+        });
         snap.bytes = size;
     }
     auto ptr = static_cast<char*>(snap.data.get());
@@ -301,6 +306,7 @@ void Engine::transfer(int slot, Snapshot& snap, bool restore) {
         copy(ring_base(slot), draft_ring, 10, keep, dk * sizeof(Bf));
 }
 Snapshot Engine::snapshot(int slot, int end) {
+    require(end >= 0 && end <= options_.ctx, "Invalid snapshot size");
     Snapshot snap{.end = end};
     if (end > 0)
         transfer(slot, snap, false);
@@ -309,6 +315,8 @@ Snapshot Engine::snapshot(int slot, int end) {
 void Engine::restore(int slot, Snapshot snap) {
     if (!snap.data)
         throw std::runtime_error("Missing Glimmer snapshot");
+    require(snap.end > 0 && snap.end <= options_.ctx, "Invalid snapshot size");
+    ensure_kv(slot, snap.end, true);
     transfer(slot, snap, true);
 }
 } // namespace glimmer
