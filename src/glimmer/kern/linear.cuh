@@ -259,6 +259,17 @@ extern "C" __global__ void __launch_bounds__(128, 2) tf_mg_w4a16_head_softcap16_
 // for B & sb (K must be a multiple of 256). 2 CTAs/SM (38928 B static SMEM), 0 spills, 100% bit-exact!
 // =================================================================================================
 
+// Each consumer warp arrives once. Only the producer warp waits for
+// all 256 threads before reusing the stage. The two named barriers must
+// remain disjoint from each other and the block's ordinary barrier.
+template <int Stage>
+__device__ __forceinline__ void stage_read_complete() {
+    if (threadIdx.x < 32)
+        asm volatile("barrier.sync %0, 256;" :: "n"(Stage + 1) : "memory");
+    else
+        asm volatile("barrier.arrive %0, 256;" :: "n"(Stage + 1) : "memory");
+}
+
 extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_tma(
     const __grid_constant__ CUtensorMap tmap_a,
     const __grid_constant__ CUtensorMap tmap_sa,
@@ -375,13 +386,13 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
             mg_mbar_wait_sleep(&mbar[0], (ph >> 0) & 1u);
             ph ^= 1u;
             comp(0, s0);
-            __syncthreads();
+            stage_read_complete<0>();
             if (kg2 + 2 < KG2 && tid == 0) issue_one(0, kg2 + 2, s1);
             if (kg2 + 1 < KG2) {
                 mg_mbar_wait_sleep(&mbar[1], (ph >> 1) & 1u);
                 ph ^= 2u;
                 comp(1, s0);
-                __syncthreads();
+                stage_read_complete<1>();
                 if (kg2 + 3 < KG2 && tid == 0) issue_one(1, kg2 + 3, s1);
             }
         };
@@ -576,13 +587,13 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
             mg_mbar_wait_sleep(&mbar[0], (ph >> 0) & 1u);
             ph ^= 1u;
             comp(0, s0);
-            __syncthreads();
+            stage_read_complete<0>();
             if (kg2 + 2 < KG2 && tid == 0) issue_one(0, kg2 + 2, s1);
             if (kg2 + 1 < KG2) {
                 mg_mbar_wait_sleep(&mbar[1], (ph >> 1) & 1u);
                 ph ^= 2u;
                 comp(1, s0);
-                __syncthreads();
+                stage_read_complete<1>();
                 if (kg2 + 3 < KG2 && tid == 0) issue_one(1, kg2 + 3, s1);
             }
         };
