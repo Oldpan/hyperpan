@@ -33,11 +33,33 @@ size_t Options::kv_bytes() const {
     require(!kv_gib || bytes <= kv_gib * (1ull << 30), "KV budget cannot hold --ctx for every slot");
     return bytes;
 }
+size_t Engine::available_memory() const {
+    size_t free = 0, total = 0;
+    GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
+    // GB10 shares LPDDR with Linux. cudaMemGetInfo excludes reclaimable
+    // file-cache pages, which can include most of the checkpoint shards.
+    cudaDeviceProp device{};
+    int id = 0;
+    GLIMMER_CUDA(cudaGetDevice(&id));
+    GLIMMER_CUDA(cudaGetDeviceProperties(&device, id));
+    size_t available = free;
+    if (string_view(device.name).find("GB10") != string_view::npos) {
+        std::ifstream meminfo("/proc/meminfo");
+        string key, units;
+        size_t kb;
+        while (meminfo >> key >> kb >> units)
+            if (key == "MemAvailable:") {
+                available = std::min(total, kb * 1024);
+                break;
+            }
+    }
+    std::fprintf(stderr, "cuda_free=%zu cuda_total=%zu available=%zu\n", free, total, available);
+    return available;
+}
 Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
     auto kv = options_.kv_bytes();
     stream_ = take(fp4::gpu::Stream::create());
-    size_t free = 0, total = 0;
-    GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
+    size_t free = available_memory();
     require(kv + (22ull << 30) +
                     (opts.drafter.empty() ? 0 : (3ull << 30) + size_t(opts.slots) * 10 * draft_ring * dk * 2) <
                 free,

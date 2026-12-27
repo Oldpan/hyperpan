@@ -20,6 +20,8 @@ The verifier reads headers and tensor scales on the CPU. Wait for all downloads 
 "$B/hyperpan-glimmer" --model-dir "$M" --host 127.0.0.1 --port 8888 --alias Muse-Glimmer-1.5 --ctx 1048576 --slots 8 --drafter "$A"
 ```
 
+GB10 shares physical memory with Linux. The server checks MemAvailable, including reclaimable file cache. For swap-free runs under systemd, prefix the server command with `systemd-run --user --scope -p MemorySwapMax=0`. Monitor the process's VmSwap and leave headroom for other applications.
+
 The default context is 1,048,576 positions per slot. Each slot reserves 39 twelve-page sliding rings and 13 full-context page sets. Each 512-token page uses two planes of 272 bytes per token per layer, or 512 bytes per plane with `--kv-bf16`. The optional `--kv-gib` cap rejects configurations that cannot hold every configured slot. The scheduler admits up to four active streams, interleaves prefill slices with decode and keeps inactive slots available for cache hits. The 128-entry graph cache keys on ordered slots and the verification shape. Use `--no-draft` for single-token decoding or `--no-graph` for eager execution. Startup warms the CUDA asynchronous pool with up to 14,336 MiB when memory permits. Set `--mempool-warm-mib 0` to disable warming.
 
 ## API

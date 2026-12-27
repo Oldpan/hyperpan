@@ -24,8 +24,7 @@ void Engine::prepare_rounds() {
     auto& d = d_;
     bool draft = !options_.drafter.empty();
     if (options_.mempool_warm_mib) {
-        size_t free, total;
-        GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
+        size_t free = available_memory();
         uint64_t warm = uint64_t(options_.mempool_warm_mib) << 20;
         size_t reserve = (12ull << 30) + (draft ? options_.slots * ring_words * 2 : 0);
         if (free > warm + reserve) {
