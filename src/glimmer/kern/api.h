@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cuda_runtime_api.h>
+#include <cuda_bf16.h>
+#include <cstdint>
+
+namespace glimmer {
+using Bf = __nv_bfloat16;
+constexpr int H = 6656, I = 19968, Q = 4096, KV = 256, vocab = 202048, layers = 52;
+constexpr int page = 512, ring = 12, window = 2048, chunk = 2304, max_ctx = 1 << 20;
+constexpr int tap_layers[] = {1, 13, 25, 37, 49};
+constexpr bool sliding(int i) {
+    return i % 4 != 3;
+}
+static_assert(window - 1 + chunk <= ring * page);
+
+enum class Precision { w4a16, nvfp4, fp8, bf16 };
+struct Linear {
+    Precision precision{};
+    uint8_t *codes{}, *scales{};
+    float scale{}, act{};
+    int n{}, k{};
+};
+struct Layer {
+    Linear q, k, v, gate, o, up, ff_gate, down;
+    float *input{}, *post_attn{}, *pre_ff{}, *post_ff{};
+};
+struct Weights {
+    Linear embed, head;
+    float *norm{}, *freq{};
+    Layer layer[layers];
+};
+struct Cache {
+    Bf *key{}, *value{};
+    const int* table{};
+    bool fp8{};
+    int stride() const { return fp8 ? 136 : KV; } // in 16-bit elements
+};
+struct Slot {
+    Cache kv[layers];
+};
+struct Workspace {
+    int *pos{}, *ids{};
+    Bf *h{}, *x{}, *sub{}, *q{}, *k{}, *v{}, *gate{}, *attn{}, *q_norm{}, *kv_out{};
+    Bf *up{}, *ff_gate{}, *middle{}, *logits{};
+    uint8_t *a{}, *sa{}, *y{}, *sy{};
+    float *act{}, *po{}, *pm{}, *pl{};
+    void* blocks{};
+};
+// Optional device outputs, each [rows,H] BF16. The graph path never allocates tap storage.
+struct Taps {
+    Bf* raw_embed{};
+    Bf* hidden[5]{};
+};
+void initialize();
+void pack(cudaStream_t s, const Linear& w, const uint8_t* codes, const uint8_t* scales, bool mma);
+void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int rows, bool head,
+             const Taps* taps = nullptr);
+} // namespace glimmer

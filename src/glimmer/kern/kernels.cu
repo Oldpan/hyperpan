@@ -1,0 +1,205 @@
+#include "primitives.cuh"
+#include "tensorfold/pack.cuh"
+#include "norm.cuh"
+#include "attention.cuh"
+#include "linear.cuh"
+#include "api.h"
+#include "src/gpu/kernels.cuh"
+#include "check.h"
+#include <algorithm>
+#include <initializer_list>
+#include <stdexcept>
+
+namespace glimmer {
+namespace {
+constexpr float pre = 1e-5f, post = 1e-8f, scale_q = 3.87f, scale_attn = 0.08838834764831845f;
+constexpr int div_up(int x, int d) {
+    return (x + d - 1) / d;
+}
+inline auto u16(const Bf* x) {
+    return reinterpret_cast<const uint16_t*>(x);
+}
+
+struct Maps {
+    CUtensorMap values, scales;
+    static CUtensorMap encode(void* p, int k, int m, bool blocks) {
+        CUtensorMap map{};
+        cuuint64_t dims[] = {cuuint64_t(k / (blocks ? 16 : 2)), cuuint64_t(m)};
+        cuuint32_t box[] = {blocks ? 16u : 64u, 128}, step[] = {1, 1};
+        auto result = cuTensorMapEncodeTiled(
+            &map, CU_TENSOR_MAP_DATA_TYPE_UINT8, 2, p, dims, dims, box, step, CU_TENSOR_MAP_INTERLEAVE_NONE,
+            blocks ? CU_TENSOR_MAP_SWIZZLE_NONE : CU_TENSOR_MAP_SWIZZLE_64B, CU_TENSOR_MAP_L2_PROMOTION_L2_128B,
+            CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
+        if (result != CUDA_SUCCESS)
+            throw std::runtime_error("cuTensorMapEncodeTiled failed");
+        return map;
+    }
+    Maps() = default;
+    Maps(uint8_t* a, uint8_t* sa, int k, int m) : values(encode(a, k, m, false)), scales(encode(sa, k, m, true)) {}
+};
+
+struct Projection {
+    const Linear& w;
+    Bf* out;
+};
+W4A16PrefillParts parts(std::initializer_list<Projection> list, int tile) {
+    W4A16PrefillParts p{};
+    for (auto [w, out] : list) {
+        int tiles = div_up(w.n, tile);
+        p.p[p.count++] = {w.codes, w.scales, out, w.scale, w.n, w.n, p.total_ct, tiles};
+        p.total_ct += tiles;
+    }
+    return p;
+}
+
+// Only the projections that wait on griddepcontrol are launched with a programmatic edge.
+// Their producers can overlap the first weight load with the activation epilogue.
+template <class Kernel, class... Args>
+void project(cudaStream_t s, int grid, int smem, Kernel kernel, Args... args) {
+    GLIMMER_CUDA(fp4::gpu::launch_pdl(kernel, dim3(grid), dim3(128), smem, s, args...));
+}
+
+void decode(cudaStream_t s, const Bf* in, int m, int k, std::initializer_list<Projection> list) {
+    const auto p = parts(list, 64);
+    auto kernel = m <= 16   ? tf_mg_w4a16_decode_many16_f16_mma4
+                  : m <= 32 ? tf_mg_w4a16_decode_many32_f16_mma4
+                            : tf_mg_w4a16_decode_many64_f16_mma4;
+    project(s, p.total_ct, m <= 16 ? 17408 : m <= 32 ? 25600 : 31488, kernel, u16(in), p, m, k, k, 1);
+}
+void prefill(cudaStream_t s, const Maps& t, float* act, int m, int k, std::initializer_list<Projection> list) {
+    const auto p = parts(list, 128);
+    int tiles = div_up(m, 128);
+    tf_mg_nvfp4_gemm_many_bf16_dyn_tma<<<tiles * p.total_ct, 256, 0, s>>>(t.values, t.scales, act, p, m, k,
+                                                                          std::min(tiles, 16));
+}
+
+void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, bool swa, int pos, int m,
+               bool f16) {
+    const int64_t ps = page * kv.stride();
+    if (m == 1) {
+        AttnSegs seg{};
+        seg.N = 1;
+        seg.KC[0] = kv.key;
+        seg.VC[0] = kv.value;
+        seg.META[0] = x.pos;
+        seg.PT[0] = kv.table;
+        seg.PS = ps;
+        tf_mg_qk_norm_rope_paged_decode<<<1, 256, 0, s>>>(seg, x.q, x.k, x.v, x.pos, freq, x.q_norm, x.kv_out, 32,
+                                                          2, swa, scale_q, pre, kv.fp8);
+        const int splits = swa ? 32 : 64;
+        tf_mg_swa_chunk<<<dim3(1, 2, splits), 512, 0, s>>>(seg, x.q_norm, x.attn, x.po, x.pm, x.pl, 32, 2,
+                                                           swa ? window : 0, splits, scale_attn, kv.fp8);
+        tf_mg_swa_merge<<<dim3(1, 32), 32, 0, s>>>(x.po, x.pm, x.pl, x.attn, x.gate, 32, splits, 1);
+        return;
+    }
+    tf_mg_qk_norm_rope_paged_prefill<<<m, 256, 0, s>>>(x.q, x.k, x.v, freq, kv.key, kv.value, kv.table, ps, pos,
+                                                       32, 2, swa, scale_q, pre, kv.fp8);
+    const int first = swa ? std::max(0, pos + 1 - window) / 32 : 0;
+    int count = div_up(pos + m, 32) - first;
+    tf_mg_pack_kv_bf16_sw<<<dim3(2, count), 256, 0, s>>>(kv.key, kv.value, kv.table, ps, x.blocks, first, count,
+                                                         pos + m, 2, kv.fp8);
+    int groups = div_up(m, 16), pairs = groups / 2;
+    if (pairs) {
+        if (swa)
+            tf_mg_attn_bf16_tma_w8_swa<<<8 * pairs, 256, 65664, s>>>(
+                x.q, x.blocks, x.attn, x.gate, pos, m, 32, 2, window, first, count, scale_attn, f16, 0, pairs);
+        else
+            tf_mg_attn_bf16_tma_w8_global<<<8 * pairs, 256, 65664, s>>>(
+                x.q, x.blocks, x.attn, x.gate, pos, m, 32, 2, first, count, scale_attn, f16, 0, pairs);
+    }
+    if (groups % 2) {
+        if (swa)
+            tf_mg_attn_bf16_tma_w4_swa<<<8, 128, 32896, s>>>(x.q, x.blocks, x.attn, x.gate, pos, m, 32, 2, window,
+                                                             first, count, scale_attn, f16, pairs * 2, 1);
+        else
+            tf_mg_attn_bf16_tma_w4_global<<<8, 128, 32896, s>>>(x.q, x.blocks, x.attn, x.gate, pos, m, 32, 2,
+                                                                first, count, scale_attn, f16, pairs * 2, 1);
+    }
+}
+} // namespace
+
+void initialize() {
+    GLIMMER_CUDA(
+        cudaFuncSetAttribute(tf_mg_nvfp4_gemm_bf16_tma_256, cudaFuncAttributeMaxDynamicSharedMemorySize, 89152));
+    GLIMMER_CUDA(
+        cudaFuncSetAttribute(tf_mg_attn_bf16_tma_w8_global, cudaFuncAttributeMaxDynamicSharedMemorySize, 65664));
+    GLIMMER_CUDA(
+        cudaFuncSetAttribute(tf_mg_attn_bf16_tma_w8_swa, cudaFuncAttributeMaxDynamicSharedMemorySize, 65664));
+}
+void pack(cudaStream_t s, const Linear& w, const uint8_t* c, const uint8_t* b, bool mma) {
+    const int words = w.n * w.k / 8, scales = w.n * w.k / 16;
+    tf_pack_fp4_words<<<div_up(words, 256), 256, 0, s>>>(c, reinterpret_cast<uint32_t*>(w.codes), w.n, w.k, words);
+    tf_pack_fp4_scales<<<div_up(scales, 256), 256, 0, s>>>(b, w.scales, w.n, w.k, scales);
+    if (mma)
+        tf_mg_qmmf_to_mma4_inplace<<<div_up(words, 512), 256, 0, s>>>(reinterpret_cast<uint2*>(w.codes),
+                                                                      words / 64);
+    GLIMMER_CUDA(cudaGetLastError());
+}
+void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int m, bool head,
+             const Taps* taps) {
+    const bool large = m > 64;
+    Maps hidden, query, intermediate;
+    if (large) {
+        hidden = Maps(x.a, x.sa, H, m);
+        query = Maps(x.a, x.sa, Q, m);
+        intermediate = Maps(x.y, x.sy, I, m);
+    }
+    auto embed = [&](Bf* out, int normalized) {
+        tf_mg_embed_nvfp4<<<m, 256, 0, s>>>(x.ids, w.embed.codes, w.embed.scales, w.embed.scale, out, H,
+                                            normalized, pre, nullptr);
+    };
+    if (taps && taps->raw_embed)
+        embed(taps->raw_embed, 0);
+    embed(x.h, 1);
+    if (large)
+        tf_mg_rmsnorm_quant4_dyn<<<m, 256, 0, s>>>(x.h, w.layer[0].input, x.a, x.sa, x.act, H, pre);
+    else
+        tf_mg_rmsnorm<<<m, 256, 0, s>>>(x.h, w.layer[0].input, x.x, H, pre, 1);
+    for (int i = 0; i < layers; ++i) {
+        auto& l = w.layer[i];
+        std::initializer_list<Projection> qkvg = {{l.q, x.q}, {l.k, x.k}, {l.v, x.v}, {l.gate, x.gate}};
+        if (large)
+            prefill(s, hidden, x.act, m, H, qkvg);
+        else
+            decode(s, x.x, m, H, qkvg);
+        attention(s, x, slot.kv[i], w.freq, sliding(i), pos, m, !large);
+        if (large) {
+            tf_mg_quant4_dyn_bf16<<<m, 256, 0, s>>>(x.attn, x.a, x.sa, x.act, Q);
+            prefill(s, query, x.act, m, Q, {{l.o, x.sub}});
+            tf_mg_postnorm_add_rmsnorm_quant4<<<m, 256, 0, s>>>(x.h, x.sub, l.post_attn, l.pre_ff, x.a, x.sa, H,
+                                                                post, pre, 1 / l.ff_gate.act);
+            int tiles = div_up(m, 128);
+            tf_mg_nvfp4_swiglu_quant4_tma<<<tiles*(I / 64), 256, 0, s>>>(
+                hidden.values, hidden.scales, reinterpret_cast<uint32_t*>(l.ff_gate.codes), l.ff_gate.scales,
+                l.ff_gate.scale * l.ff_gate.act, reinterpret_cast<uint32_t*>(l.up.codes), l.up.scales,
+                l.up.scale * l.up.act, 1 / l.down.act, x.y, x.sy, m, I, H, std::min(tiles, 16));
+            tiles = div_up(m, 256);
+            tf_mg_nvfp4_gemm_bf16_tma_256<<<tiles*(H / 128), 256, 89152, s>>>(
+                intermediate.values, intermediate.scales, reinterpret_cast<uint32_t*>(l.down.codes), l.down.scales,
+                l.down.scale * l.down.act, x.sub, m, H, I, std::min(tiles, 8));
+        } else {
+            decode(s, x.attn, m, Q, {{l.o, x.sub}});
+            tf_mg_postnorm_add_rmsnorm<<<m, 256, 0, s>>>(x.h, x.sub, l.post_attn, l.pre_ff, x.x, H, post, pre, 1);
+            decode(s, x.x, m, H, {{l.ff_gate, x.ff_gate}, {l.up, x.up}});
+            tf_mg_silu_mul2<<<div_up(m * I, 2048), 256, 0, s>>>(x.ff_gate, x.up, x.middle, m * I, 1);
+            decode(s, x.middle, m, I, {{l.down, x.sub}});
+        }
+        auto next = i + 1 < layers ? w.layer[i + 1].input : w.norm;
+        if (large && i + 1 < layers)
+            tf_mg_postnorm_add_rmsnorm_quant4_dyn<<<m, 256, 0, s>>>(x.h, x.sub, l.post_ff, next, x.a, x.sa, x.act,
+                                                                    H, post, pre);
+        else
+            tf_mg_postnorm_add_rmsnorm<<<m, 256, 0, s>>>(x.h, x.sub, l.post_ff, next, x.x, H, post, pre, 1);
+        if (taps)
+            for (int t = 0; t < 5; ++t)
+                if (i == tap_layers[t] && taps->hidden[t])
+                    GLIMMER_CUDA(
+                        cudaMemcpyAsync(taps->hidden[t], x.h, m * H * sizeof(Bf), cudaMemcpyDeviceToDevice, s));
+    }
+    if (head)
+        project(s, vocab / 64, 17408, tf_mg_w4a16_head_softcap16_f16, u16(x.x + (m - 1) * H), w.head.codes,
+                w.head.scales, w.head.scale, 0.19611613513818404f, 20.f, x.logits, static_cast<uint32_t*>(nullptr),
+                1, vocab, vocab, H, H, 1);
+    GLIMMER_CUDA(cudaGetLastError());
+}
+} // namespace glimmer

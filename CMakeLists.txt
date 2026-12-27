@@ -96,3 +96,9 @@ foreach(component ${fp4_components})
     endif()
     add_subdirectory(${component})
 endforeach()
+
+# Standalone Linux target. Existing builds and component subsets keep their own dependencies.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FP4_COMPONENTS STREQUAL "all")
+    add_subdirectory(src/glimmer EXCLUDE_FROM_ALL)
+    add_subdirectory(tests/glimmer EXCLUDE_FROM_ALL)
+endif()

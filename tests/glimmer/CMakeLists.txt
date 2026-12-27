@@ -1,0 +1,2 @@
+add_executable(glimmer_verify verify.cpp)
+target_link_libraries(glimmer_verify PRIVATE glimmer_engine)

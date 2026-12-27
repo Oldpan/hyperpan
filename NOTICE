@@ -28,3 +28,21 @@ work from the following open-source projects:
    - Repository: https://github.com/nothings/stb
    - License: MIT License or Public Domain
    - Scope: third_party/stb/stb_image.h (see third_party/README.md).
+
+4. MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark
+   https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark (85b03b3d)
+   Copyright 2026 MiaAI-Lab. Apache License, Version 2.0.
+   Hyperpan adapts selected GB10 sm_121 NVFP4, FP8 paged KV, TMA and FA2
+   kernels from the Muse-Glimmer DFlash-2 patch to a standalone C++ runtime.
+   The chat renderer implements the recipe's recipient and thinking controls.
+   See src/glimmer/kern/NOTICE.MiaAI and LICENSE.Apache-2.0.
+
+5. TensorFold
+   Copyright 2026 TensorFold contributors
+   https://github.com/ashhart/TensorFold (7436b454)
+   Apache License, Version 2.0. Hyperpan uses selected CUDA primitives and
+   ModelOpt packing code and references the muse_glimmer family implementation.
+   See src/glimmer/kern/tensorfold/NOTICE and LICENSE.MIT for earlier work.
+
+Meta Muse-Glimmer-1.5-30B checkpoints and their tokenizer remain external
+and subject to Meta's Muse Model License. No model weights are redistributed.

@@ -1,0 +1,34 @@
+#pragma once
+#include "src/glimmer/kern/api.h"
+#include "src/glimmer/kern/check.h"
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+
+namespace glimmer {
+struct FreeDevice {
+    void operator()(void* p) const noexcept { cudaFree(p); }
+};
+struct Arena {
+    std::unique_ptr<void, FreeDevice> base;
+    size_t capacity = 0, used = 0;
+    void allocate(size_t n) {
+        void* p = nullptr;
+        GLIMMER_CUDA(cudaMalloc(&p, n));
+        base.reset(p);
+        capacity = n;
+        used = 0;
+    }
+    template <class T> T* take(size_t count) {
+        size_t start = (used + 255) & ~size_t(255);
+        if (start > capacity || count > (capacity - start) / sizeof(T))
+            throw std::runtime_error("Glimmer arena capacity exceeded");
+        used = start + count * sizeof(T);
+        return reinterpret_cast<T*>(static_cast<char*>(base.get()) + start);
+    }
+};
+
+// Header validation can run without initializing CUDA.
+void verify_checkpoint(const std::filesystem::path& path);
+Weights load(const std::filesystem::path& path, Arena& storage, cudaStream_t stream);
+} // namespace glimmer
