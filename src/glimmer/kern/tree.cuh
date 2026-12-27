@@ -161,3 +161,37 @@ extern "C" __global__ void __launch_bounds__(256)
         }
     }
 }
+
+// Split merge for tree verification. One warp owns one row and head.
+// Consecutive lanes load four adjacent components and keep split order.
+extern "C" __global__ void tf_mg_tree_merge(
+    const float* __restrict__ po, const float* __restrict__ pm, const float* __restrict__ pl,
+    __nv_bfloat16* __restrict__ out, const __nv_bfloat16* __restrict__ gate, int splits) {
+    qmm_frag::grid_launch();
+    int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+    int base = warp * splits;
+    float peak = -CUDART_INF_F;
+    for (int i = 0; i < splits; ++i)
+        peak = fmaxf(peak, pm[base + i]);
+    float4 acc = {};
+    float total = 0.f;
+    for (int i = 0; i < splits; ++i) {
+        float len = pl[base + i];
+        if (len <= 0.f)
+            continue;
+        float w = expf(pm[base + i] - peak);
+        float4 v = reinterpret_cast<const float4*>(po)[(base + i) * 32 + lane];
+        total += len * w;
+        acc.x += v.x * w;
+        acc.y += v.y * w;
+        acc.z += v.z * w;
+        acc.w += v.w * w;
+    }
+    int at = warp * 32 + lane;
+    uint2 pair = reinterpret_cast<const uint2*>(gate)[at];
+    auto bf = reinterpret_cast<__nv_bfloat16*>(&pair);
+    float inv = total > 0 ? 1.f / total : 0.f;
+    auto value = [&](float x, int j) { return x * inv * (1.f / (1.f + __expf(-float(bf[j])))); };
+    reinterpret_cast<uint2*>(out)[at] = make_uint2(pack_f16_2(value(acc.x, 0), value(acc.y, 1)),
+                                                  pack_f16_2(value(acc.z, 2), value(acc.w, 3)));
+}

@@ -142,10 +142,10 @@ void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, 
             const int splits = swa ? 3 : 6;
             int width = verify->width;
             int blocks = div_up(width, 16) * 4 * splits;
-            tf_mg_tree_attn_tc<<<dim3(blocks, seg.N), 256, tree_smem, s>>>(seg, x.q_norm, x.kv_out, x.pos, verify->ancestors,
-                                                                       x.po, x.pm, x.pl, width, swa ? window : 0,
-                                                                       splits, scale_attn, kv.fp8);
-            tf_mg_swa_merge<<<dim3(m, 32), 32, 0, s>>>(x.po, x.pm, x.pl, x.attn, x.gate, 32, splits, 1);
+            tf_mg_tree_attn_tc<<<dim3(blocks, seg.N), 256, tree_smem, s>>>(
+                seg, x.q_norm, x.kv_out, x.pos, verify->ancestors, x.po, x.pm, x.pl, width,
+                swa ? window : 0, splits, scale_attn, kv.fp8);
+            tf_mg_tree_merge<<<m * 4, 256, 0, s>>>(x.po, x.pm, x.pl, x.attn, x.gate, splits);
             return;
         }
         const int splits = swa ? 32 : 64;

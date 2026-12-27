@@ -462,6 +462,15 @@ void tree_case() {
                 att.compare(out[3 * Q + c], 8.f / 514.f);
             }
             att.finish(.0001);
+            auto gate = b.get<Bf>(n * Q), folded = b.get<Bf>(n * Q);
+            for (int i = 0; i < n * Q; ++i)
+                gate[i] = Bf((i % 17 - 8) * .25f);
+            tf_mg_swa_merge<<<dim3(n, 32), 32>>>(po, pm, pl, out, gate, 32, 3, 1);
+            tf_mg_tree_merge<<<n * 4, 256>>>(po, pm, pl, folded, gate, 3);
+            sync();
+            Test merged{"Vectorized split merge versus scalar half output"};
+            merged.compare(std::memcmp(out, folded, n * Q * sizeof(Bf)), 0);
+            merged.finish(0);
         }
         tf_mg_compact_kv<<<2, 64>>>(sg, d.output, 2, stride);
         sync();
