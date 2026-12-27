@@ -5,6 +5,7 @@
 #include <chrono>
 #include <numeric>
 #include <cstdio>
+#include <thread>
 
 namespace glimmer {
 namespace {
@@ -142,7 +143,40 @@ std::span<const float> Engine::scores(int row) {
     return logits_;
 }
 
-int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context) {
+void Engine::release_prefill(int slot) noexcept {
+    if (packing_.ptr && packing_.slot == slot) {
+        cudaFreeAsync(packing_.ptr, stream_->get());
+        packing_ = {};
+    }
+}
+
+void Engine::stage_blocks(Workspace& x, int slot, int pos, int m, int remaining) {
+    // A single stream owns this staging area. A discontinuity discards
+    // the old version. Other slots can keep using full repacks in x.blocks.
+    auto& p = packing_;
+    if (p.slot == slot && (p.next != pos || p.end != pos + remaining))
+        release_prefill(slot);
+    if (options_.w4a16_prefill || (p.ptr && p.slot != slot))
+        return;
+    int blocks = (pos + remaining + 31) / 32;
+    if (!p.ptr && remaining > chunk && remaining > m) {
+        size_t bytes = size_t(blocks) * 32 * 1024 * 13;
+        if (available_memory() <= bytes + (16ull << 30))
+            return;
+        GLIMMER_CUDA(cudaMallocAsync(&p.ptr, bytes, stream_->get()));
+        p.slot = slot;
+        p.end = pos + remaining;
+    }
+    if (p.ptr) {
+        x.packed_kv = p.ptr;
+        x.packed_stride = blocks;
+        x.packed_skip = p.next / 32;
+        p.next = pos + m;
+    }
+}
+
+int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context,
+                    const std::function<bool()>& cancelled) {
     int pos = step.position, m = int(ids.size());
     require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos + remaining <= options_.ctx,
             "Invalid prefill slice");
@@ -151,9 +185,30 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     auto s = stream_->get();
     auto x = x_;
     x.ids = x.pos + m;
-    std::iota(input_.get(), input_.get() + m, pos);
-    std::copy(ids.begin(), ids.end(), input_.get() + m);
-    GLIMMER_CUDA(cudaMemcpyAsync(x.pos, input_.get(), ids.size_bytes() * 2, cudaMemcpyHostToDevice, s));
+    // Keep at most two slices in flight. An event protects each pinned
+    // input buffer and bounds work queued after cancellation. All device
+    // buffers, including the persistent packed cache, are stream ordered.
+    const bool pipeline = remaining > m && bool(cancelled);
+    unsigned index = slice_ % 2;
+    int* input = input_.get();
+    if (pipeline) {
+        for (;;) {
+            auto status = cudaEventQuery(consumed_[index]);
+            if (status != cudaErrorNotReady) {
+                GLIMMER_CUDA(status);
+                break;
+            }
+            if (cancelled())
+                return -1;
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        input = slices_.get() + index * 2 * chunk;
+        ++slice_;
+    }
+    stage_blocks(x, step.slot, pos, m, remaining);
+    std::iota(input, input + m, pos);
+    std::copy(ids.begin(), ids.end(), input + m);
+    GLIMMER_CUDA(cudaMemcpyAsync(x.pos, input, ids.size_bytes() * 2, cudaMemcpyHostToDevice, s));
     int skip = std::clamp(remaining - window, 0, m);
     Taps taps{nullptr, d_.taps, skip};
     bool capture = retain_context && d_.taps && skip < m;
@@ -162,9 +217,13 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     if (capture)
         absorb(s, a_, w_.freq, x, d_, ring_base(step.slot), pos + skip, m - skip);
     if (m != remaining) {
-        sync_result(stream_->sync());
+        if (pipeline)
+            GLIMMER_CUDA(cudaEventRecord(consumed_[index], s));
+        else
+            sync_result(stream_->sync());
         return -1;
     }
+    release_prefill(step.slot);
     Step last = step;
     last.position += m - 1;
     upload({&last, 1}, 1);
@@ -200,6 +259,7 @@ Round Engine::round(std::span<const Step> steps) {
     for (int i = 0; i < count; ++i) {
         key = key * 128 + steps[i].slot + 1;
         b.slots[i] = &slots_.at(steps[i].slot);
+        release_prefill(steps[i].slot);
         ensure_kv(steps[i].slot, std::min(options_.ctx, steps[i].position + width + 64));
     }
     auto x = x_;
@@ -317,6 +377,7 @@ void Engine::restore(int slot, Snapshot snap) {
     if (!snap.data)
         throw std::runtime_error("Missing Glimmer snapshot");
     require(snap.end > 0 && snap.end <= options_.ctx, "Invalid snapshot size");
+    release_prefill(slot);
     ensure_kv(slot, snap.end, true);
     transfer(slot, snap, true);
 }

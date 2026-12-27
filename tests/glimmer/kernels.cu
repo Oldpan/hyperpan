@@ -3,6 +3,7 @@
 #include <vector>
 #include <cstdio>
 #include <cmath>
+#include <cstring>
 
 namespace glimmer {
 namespace {
@@ -205,6 +206,23 @@ void attention_case(bool swa, bool fp8) {
         for (int j = 0; j < Q; ++j)
             a.compare(x.attn[r * Q + j], average(base + r + 1));
     a.finish(.015);
+    if (!swa) {
+        // Three chunks, including a non-aligned first boundary, with a
+        // fixed destination pitch across both heads. Compare every byte.
+        const int blocks = (base + rows + 31) / 32;
+        auto inc = b.get<MgBf16Block32>(blocks * 2);
+        int prior = 0;
+        for (int end : {2015, 4096, base + rows}) {
+            int skip = prior / 32;
+            tf_mg_pack_kv_bf16_sw<<<dim3(2, (end + 31) / 32 - skip), 256>>>(
+                kv.key, kv.value, kv.table, page * kv.stride(), inc + skip, skip, blocks, end, 2, fp8);
+            prior = end;
+        }
+        sync();
+        Test packed_equal{fp8 ? "Incremental FP8 KV bit parity" : "Incremental BF16 KV bit parity"};
+        packed_equal.compare(std::memcmp(inc, x.blocks, blocks * 2 * sizeof(*inc)), 0);
+        packed_equal.finish(0);
+    }
     *x.pos = base + rows;
     attention(nullptr, x, kv, freq, swa, base + rows, 1, true);
     sync();

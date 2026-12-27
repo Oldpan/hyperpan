@@ -148,8 +148,19 @@ void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, 
                                                        32, 2, swa, scale_q, pre, kv.fp8);
     const int first = swa ? std::max(0, pos + 1 - window) / 32 : 0;
     int count = div_up(pos + m, 32) - first;
-    tf_mg_pack_kv_bf16_sw<<<dim3(2, count), 256, 0, s>>>(kv.key, kv.value, kv.table, ps, x.blocks, first, count,
-                                                         pos + m, 2, kv.fp8);
+    // Keep the distance between KV heads constant through the entire
+    // prefill. Repack the boundary tile if the last slice was partial.
+    int skip = 0;
+    if (!swa && x.packed_kv) {
+        skip = x.packed_skip;
+        x.blocks = static_cast<MgBf16Block32*>(x.packed_kv) + size_t(layer / 4) * 2 * x.packed_stride;
+    }
+    int added = count - skip;
+    if (!swa && x.packed_kv)
+        count = x.packed_stride;
+    auto dst = static_cast<MgBf16Block32*>(x.blocks) + skip;
+    tf_mg_pack_kv_bf16_sw<<<dim3(2, added), 256, 0, s>>>(kv.key, kv.value, kv.table, ps, dst, first + skip,
+                                                         count, pos + m, 2, kv.fp8);
     int groups = div_up(m, 16), pairs = groups / 2;
     if (pairs) {
         if (swa)

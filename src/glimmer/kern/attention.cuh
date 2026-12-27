@@ -651,17 +651,26 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
     };
     auto release_stage = [&](int s, int next_rt) {
         if (next_rt >= ntiles) return;
-        // Stages 1..STAGES each have a named barrier. Only the producer
-        // warp waits for the last V load before reusing shared memory.
-        if (warp == 0) {
-            asm volatile("barrier.sync %0, %1;" :: "r"(s + 1), "n"(WARPS * 32) : "memory");
-            if (lane == 0) {
-                mg_mbar_arrive_tx(&full_mb[s], sizeof(MgBf16Block32));
-                mg_tma_load_1d(&st[s], blk_base + next_rt, sizeof(MgBf16Block32), &full_mb[s]);
+        // Use one named barrier per buffer. Only warp zero must wait
+        // before it can refill the just-consumed shared-memory stage.
+        auto release = [&]<int id>() {
+            if (warp == 0)
+                asm volatile("barrier.sync %0, %1;" :: "n"(id), "n"(WARPS * 32) : "memory");
+            else
+                asm volatile("barrier.arrive %0, %1;" :: "n"(id), "n"(WARPS * 32) : "memory");
+        };
+        if constexpr (WARPS == 8 && !HAS_WINDOW) {
+            switch (s) {
+            case 0: release.template operator()<1>(); break;
+            case 1: release.template operator()<2>(); break;
+            case 2: release.template operator()<3>(); break;
+            default: release.template operator()<4>(); break;
             }
-        } else {
+        } else if (warp == 0)
+            asm volatile("barrier.sync %0, %1;" :: "r"(s + 1), "n"(WARPS * 32) : "memory");
+        else
             asm volatile("barrier.arrive %0, %1;" :: "r"(s + 1), "n"(WARPS * 32) : "memory");
-        }
+        issue_tma(s, next_rt);
     };
 
 #pragma unroll
@@ -778,8 +787,7 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
 
     // 2. Specialized steady-state interior tiles (zero bounds/window checks, skips both exp2 & o*=a when max unchanged!)
     const int full_end = n_left + n_full;
-    for (int rt = n_left; rt < full_end; ++rt) {
-        const int s = rt & (STAGES - 1);
+    auto full_tile = [&](int rt, int s) {
         wait_full(s);
         do_qkt(st[s].k);
         float tm0 = -INFINITY, tm1 = -INFINITY;
@@ -824,6 +832,17 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
         }
         do_pv(st[s].v);
         release_stage(s, rt + STAGES);
+    };
+    if constexpr (WARPS == 8 && !HAS_WINDOW) {
+        for (int group = 0; group < full_end; group += STAGES) {
+#pragma unroll
+            for (int stage = 0; stage < STAGES; ++stage)
+                if (group + stage < full_end)
+                    full_tile(group + stage, stage);
+        }
+    } else {
+        for (int rt = n_left; rt < full_end; ++rt)
+            full_tile(rt, rt & (STAGES - 1));
     }
 
     // 3. Right causal tail tiles

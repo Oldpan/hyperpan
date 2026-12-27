@@ -16,7 +16,9 @@ struct Scripted {
     Snapshot snapshot(int, int) { return {}; }
     void restore(int, Snapshot) {}
     std::span<const float> scores(int) { return logits; }
-    int prefill(const Step& step, std::span<const int> ids, int remaining, bool) {
+    void release_prefill(int) {}
+    int prefill(const Step& step, std::span<const int> ids, int remaining, bool,
+                const std::function<bool()>& = {}) {
         ++slices;
         auto& state = states.at(step.slot);
         state.next = state.reply.size();

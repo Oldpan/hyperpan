@@ -112,9 +112,13 @@ Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
                  graph_nodes());
 }
 Engine::~Engine() {
+    release_prefill(packing_.slot);
     if (stream_->get())
         cudaStreamSynchronize(stream_->get());
     replay_.clear();
+    for (auto e : consumed_)
+        if (e)
+            cudaEventDestroy(e);
     for (auto e : events_)
         if (e)
             cudaEventDestroy(e);
@@ -194,6 +198,9 @@ void Engine::prepare() {
     x.pl = scratch_.take<float>(64 * 32 * 64);
     x.blocks = scratch_.take<uint8_t>(max_rows * 1024);
     input_.reset(pinned<int>(2 * options_.ctx));
+    slices_.reset(pinned<int>(4 * chunk));
+    for (auto& e : consumed_)
+        GLIMMER_CUDA(cudaEventCreateWithFlags(&e, cudaEventDisableTiming));
     output_.reset(pinned<Bf>(64 * vocab));
     logits_.resize(vocab);
     if (options_.graph)
@@ -214,6 +221,7 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
                 ids.size() <= size_t(options_.ctx - pos),
             "Input exceeds slot context");
     require(std::ranges::all_of(ids, [](int i) { return i >= 0 && i < vocab; }), "Invalid token");
+    release_prefill(slot);
     ensure_kv(slot, pos + int(ids.size()), !pos);
     const int batch = options_.w4a16_prefill || run.w4a16_prefill ? 64 : chunk;
     auto s = stream_->get();

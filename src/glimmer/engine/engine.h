@@ -77,7 +77,14 @@ class Engine {
     struct Unpin {
         void operator()(void* p) const { cudaFreeHost(p); }
     };
-    std::unique_ptr<int, Unpin> input_;
+    std::unique_ptr<int, Unpin> input_, slices_;
+    std::array<cudaEvent_t, 2> consumed_{};
+    unsigned slice_ = 0;
+    struct Packing {
+        void* ptr{};
+        int slot = -1, next = 0, end = 0;
+    } packing_;
+    void stage_blocks(Workspace& x, int slot, int pos, int m, int remaining);
     std::unique_ptr<Bf, Unpin> output_;
     std::vector<float> logits_;
     Arena assistant_, staging_, rings_;
@@ -109,7 +116,9 @@ class Engine {
     Snapshot snapshot(int slot, int end);
     void restore(int slot, Snapshot snapshot);
     // One prefill slice. The last slice also samples the pending root.
-    int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true);
+    int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true,
+                const std::function<bool()>& cancelled = {});
+    void release_prefill(int slot) noexcept;
     Round round(std::span<const Step> steps);
     std::span<const float> scores(int row);
     // The returned view is valid until the next call.

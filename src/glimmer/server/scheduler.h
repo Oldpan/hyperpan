@@ -171,6 +171,7 @@ template <class Backend> class Scheduler {
                            j->first,
                            j->ring_first};
         }
+        engine.release_prefill(slot);
         stats[slot].active = false;
         auto* job = std::exchange(j, nullptr);
         if (failure)
@@ -190,7 +191,14 @@ template <class Backend> class Scheduler {
         int left = j->prompt_n - s.position;
         int limit = options.w4a16_prefill ? 64 : chunk;
         int n = std::min(left, limit - s.position % limit);
-        int token = engine.prefill(s, std::span(j->prompt).subspan(s.position, n), left, j->retain_context);
+        auto ids = std::span(j->prompt).subspan(s.position, n);
+        int token = running.size() == 1 && left > n
+                        ? engine.prefill(s, ids, left, j->retain_context, j->cancelled)
+                        : engine.prefill(s, ids, left, j->retain_context);
+        if (j->cancelled()) {
+            finish(j);
+            return;
+        }
         if (prefill_tma(s.position, left, options.w4a16_prefill))
             j->tma = s.position + n;
         prefilled += n;

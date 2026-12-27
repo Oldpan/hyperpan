@@ -47,6 +47,9 @@ struct Workspace {
     uint8_t *a{}, *sa{}, *y{}, *sy{};
     float *act{}, *po{}, *pm{}, *pl{};
     void* blocks{};
+    // Optional full-layer staging for a single contiguous prefill.
+    void* packed_kv{};
+    int packed_stride{}, packed_skip{}; // in 32-token blocks
 };
 // Raw embeddings [rows,H] are optional. The five BF16 residuals are interleaved per token.
 struct Taps {
