@@ -18,6 +18,8 @@ struct Options {
     int mempool_warm_mib = 0;
     bool profile = false, kv_on_demand = true;
     int copy_wide = 128, copy_corpus = 0;
+    int agent_slice_ms = 650;
+    bool read_ahead = true;
     size_t static_kv_bytes() const;
     size_t kv_bytes() const;
 };
@@ -45,6 +47,11 @@ struct Sampling {
 struct Step {
     int slot, position, anchor;
     Sampling sampling;
+};
+struct PromptSlice {
+    Step step;
+    std::span<const int> ids;
+    bool retain;
 };
 struct Snapshot {
     std::shared_ptr<void> data;
@@ -120,6 +127,7 @@ class Engine {
     int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true,
                 const std::function<bool()>& cancelled = {});
     void release_prefill(int slot) noexcept;
+    std::array<int, 4> prefill_group(std::span<const PromptSlice> slices);
     Round round(std::span<const Step> steps, std::span<const int> copy = {});
     std::span<const float> scores(int row);
     // The returned view is valid until the next call.

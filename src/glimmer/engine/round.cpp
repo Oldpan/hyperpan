@@ -255,6 +255,68 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     return path_->path[0].token[0];
 }
 
+std::array<int, 4> Engine::prefill_group(std::span<const PromptSlice> slices) {
+    require(slices.size() > 1 && slices.size() <= 4, "Invalid prompt batch");
+    auto s = stream_->get();
+    PromptGroup group{};
+    std::array<Step, 4> last{};
+    bool tma = false, wide = false, lp = false, capture = false;
+    int rows = 0;
+    for (auto& part : slices) {
+        const Step& step = part.step;
+        int n = int(part.ids.size()), pos = step.position;
+        bool large = prefill_tma(pos, n, options_.w4a16_prefill);
+        require(n > 0 && pos >= 0 && pos + n <= options_.ctx && (!rows || large == tma),
+                "Incompatible prompt batch");
+        tma = large;
+        rows += n;
+        require(rows <= std::min(options_.ctx, tma ? window : 64), "Prompt batch too large");
+        int j = group.count++;
+        group.slots[j] = &slots_.at(step.slot);
+        group.positions[j] = pos;
+        group.sizes[j] = n;
+        last[j] = step;
+        last[j].position += n - 1;
+        ensure_kv(step.slot, pos + n, pos == 0);
+        wide |= step.sampling.wide();
+        lp |= step.sampling.logprobs;
+        capture |= part.retain && d_.taps;
+    }
+    int first = 0;
+    for (auto& part : slices) {
+        int n = int(part.ids.size());
+        std::iota(input_.get() + first, input_.get() + first + n, part.step.position);
+        std::copy(part.ids.begin(), part.ids.end(), input_.get() + rows + first);
+        first += n;
+    }
+    auto x = x_;
+    x.ids = x.pos + rows;
+    GLIMMER_CUDA(cudaMemcpyAsync(x.pos, input_.get(), rows * 2 * sizeof(int), cudaMemcpyHostToDevice, s));
+    Taps taps{nullptr, d_.taps};
+    forward(s, w_, *group.slots[0], x, 0, rows, true, capture ? &taps : nullptr, nullptr, tma, &group);
+    first = 0;
+    for (auto& part : slices) {
+        int n = int(part.ids.size());
+        if (part.retain && d_.taps) {
+            auto d = d_;
+            d.taps += first * tap_width;
+            absorb(s, a_, w_.freq, x, d, ring_base(part.step.slot), part.step.position, n);
+        }
+        release_prefill(part.step.slot);
+        first += n;
+    }
+    upload(std::span(last).first(slices.size()), 1);
+    draw_first(s, x, d_, wide, group.count);
+    download(group.count, lp);
+    std::array<int, 4> result{};
+    for (int j = 0; j < group.count; ++j) {
+        if (path_->path[j].n != 1)
+            throw std::runtime_error("Non-finite prompt logits");
+        result[j] = path_->path[j].token[0];
+    }
+    return result;
+}
+
 Round Engine::round(std::span<const Step> steps, std::span<const int> copy) {
     auto start = Clock::now();
     int count = int(steps.size());

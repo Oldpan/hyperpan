@@ -64,8 +64,14 @@ struct Verify {
     uint64_t* ancestors;
     cudaEvent_t* events{};
 };
+struct PromptGroup {
+    int count{};
+    const Slot* slots[4]{};
+    int positions[4]{}, sizes[4]{};
+};
 void initialize();
 void pack(cudaStream_t s, const Linear& w, const uint8_t* codes, const uint8_t* scales, bool mma);
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int rows, bool head,
-             const Taps* taps = nullptr, const Verify* verify = nullptr, bool force_tma = false);
+             const Taps* taps = nullptr, const Verify* verify = nullptr, bool force_tma = false,
+             const PromptGroup* group = nullptr);
 } // namespace glimmer

@@ -71,7 +71,12 @@ Config parse(int argc, char** argv) {
             cfg.options.copy_corpus = std::stoi(value());
             require(cfg.options.copy_corpus >= 0 && cfg.options.copy_corpus <= 4096, "Invalid corpus size");
         }
-        else if (opt == "--profile-rounds")
+        else if (opt == "--read-ahead" || opt == "--no-read-ahead")
+            cfg.options.read_ahead = opt == "--read-ahead";
+        else if (opt == "--agent-slice-ms") {
+            cfg.options.agent_slice_ms = std::stoi(value());
+            require(cfg.options.agent_slice_ms >= 0 && cfg.options.agent_slice_ms <= 60000, "Invalid prefill slice");
+        } else if (opt == "--profile-rounds")
             cfg.options.profile = true;
         else if (opt == "--mempool-warm-mib")
             cfg.options.mempool_warm_mib = std::stoi(value());
@@ -91,7 +96,8 @@ Config parse(int argc, char** argv) {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
                          "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph] "
-                         "[--drafter PATH | --no-draft] [--copy-wide 128] [--copy-corpus MiB] [--mempool-warm-mib 2048] [--profile-rounds]\n";
+                         "[--drafter PATH | --no-draft] [--copy-wide 128] [--copy-corpus MiB] "
+                         "[--read-ahead | --no-read-ahead] [--agent-slice-ms 650] [--mempool-warm-mib 2048] [--profile-rounds]\n";
             std::exit(0);
         } else
             throw std::invalid_argument("Unknown option " + string(opt));
@@ -186,6 +192,15 @@ template <class Backend> struct Service {
             metric("edit_accepted", c.edit_accepted);
             metric("corpus_added", c.corpus_added);
             metric("corpus_accepted", c.corpus_accepted);
+            metric("prefill_batches", scheduler.prefill_batches);
+            metric("batched_prompts", scheduler.batched_prompts);
+            metric("shared_prompt_tokens", scheduler.shared_tokens);
+            metric("read_ahead_started", scheduler.ahead_started);
+            metric("read_ahead_completed", scheduler.ahead_completed);
+            metric("read_ahead_hits", scheduler.ahead_hits);
+            metric("read_ahead_cancelled", scheduler.ahead_cancelled);
+            metric("read_ahead_errors", scheduler.ahead_errors);
+            metric("read_ahead_tokens", scheduler.ahead_tokens);
             metric("snapshot_saves", scheduler.saves);
             metric("snapshot_restores", scheduler.restores);
             res.send(200, "text/plain; version=0.0.4", body);
@@ -206,6 +221,7 @@ template <class Backend> struct Service {
         res.send(200, "application/json", body);
     }
     void generate(Request& request, Response& res) {
+        scheduler.interrupt_idle();
         fp4::json::Document doc, translated;
         string text;
         require(doc.parse({request.body.data(), request.body.size()}) && doc.root().is_object(),
@@ -231,7 +247,8 @@ template <class Backend> struct Service {
         }
         auto requested = [&](int id) { return std::ranges::find(stop_ids, id) != stop_ids.end(); };
         const bool stop_eot = !raw || requested(eot);
-        string recipient;
+        string recipient, stripped, visible;
+        std::vector<Piece> calls;
         std::vector<int> prompt;
         if (raw) {
             auto input = req["prompt"];
@@ -269,6 +286,10 @@ template <class Backend> struct Service {
                 recipient = forced;
                 chat.text += recipient + "<|message|>";
             }
+            constexpr string_view thought_header = "<|start|>assistant to=self<|message|>";
+            if (config.options.read_ahead && chat.text.ends_with(thought_header) && req["stop"].is_null() &&
+                req["stop_sequences"].is_null() && req["stop_token_ids"].is_null())
+                stripped = chat.text.substr(0, chat.text.size() - thought_header.size());
             prompt = tok.encode(chat.text);
         }
         int ctx = config.options.ctx;
@@ -293,7 +314,15 @@ template <class Backend> struct Service {
         try {
             int n = 0, thought = 0;
             Reply parser(tools_disabled(req["tool_choice"]) ? Value{} : req["tools"], recipient,
-                         [&](const Piece& piece) { out.put(piece); });
+                         [&](const Piece& piece) {
+                             if (cache && !stripped.empty()) {
+                                 if (piece.kind == Kind::content || piece.kind == Kind::commentary)
+                                     visible += piece.text;
+                                 if (piece.kind == Kind::tool)
+                                     calls.push_back(piece);
+                             }
+                             out.put(piece);
+                         });
             string buffer;
             bool ended = false;
             RequestState job{std::move(prompt), std::move(salt), cache, sampler, cancelled, [&](Draw draw) {
@@ -320,7 +349,11 @@ template <class Backend> struct Service {
                                  return ended || out.done() || n == max_tokens;
                              }};
             // A one-token, uncached request never enters the draft block.
+            auto tier = doc.root()["service_tier"].as_string();
+            job.watched = tier == "priority" ||
+                          (tier != "flex" && req["stream"].as_bool() && !req["tools"].size());
             job.copy = std::move(copy);
+            auto private_key = job.salt;
             job.stop_eot = stop_eot;
             job.retain_context = cache || max_tokens > 1;
             scheduler.submit(job);
@@ -338,6 +371,14 @@ template <class Backend> struct Service {
                         .cached_tokens = job.matched,
                         .completion_tokens = n,
                         .reasoning_tokens = thought});
+            if (cache && thought && !stripped.empty() && (!visible.empty() || !calls.empty()) && !stopping) {
+                try {
+                    stripped += visible_reply(std::move(visible), calls);
+                    scheduler.read_ahead(tok.encode(stripped), std::move(private_key));
+                } catch (...) {
+                    ++scheduler.ahead_errors;
+                }
+            }
         } catch (const std::exception& e) {
             std::cerr << "Glimmer generation failed: " << e.what() << '\n';
             out.fail(e.what());

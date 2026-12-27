@@ -21,6 +21,8 @@ struct Piece {
     Kind kind;
     string text, name;
 };
+// Canonical assistant history for clients that omit the private thought.
+string visible_reply(string text, const std::vector<Piece>& calls);
 class Reply {
   public:
     using Emit = std::function<void(const Piece&)>;

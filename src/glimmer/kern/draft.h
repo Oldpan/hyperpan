@@ -97,5 +97,5 @@ void absorb(cudaStream_t s, const DraftWeights& w, const float* freq, Workspace 
             int first, int n);
 void speculate(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspace x, DraftWorkspace d,
                Batch batch);
-void draw_first(cudaStream_t s, Workspace x, DraftWorkspace d, bool wide);
+void draw_first(cudaStream_t s, Workspace x, DraftWorkspace d, bool wide, int streams = 1);
 } // namespace glimmer

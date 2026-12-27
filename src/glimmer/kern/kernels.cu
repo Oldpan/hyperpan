@@ -220,7 +220,7 @@ void pack_conv(cudaStream_t s, const Linear& w, Bf* raw, uint8_t* codes, uint8_t
     pack(s, w, codes, scales, true);
 }
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int m, bool head,
-             const Taps* taps, const Verify* verify, bool force_tma) {
+             const Taps* taps, const Verify* verify, bool force_tma, const PromptGroup* group) {
     const bool large = m > 64 || force_tma;
     Maps hidden, query, intermediate;
     if (large) {
@@ -249,7 +249,24 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
             decode(s, x.x, m, H, qkvg);
         if (verify && verify->events)
             GLIMMER_CUDA(cudaEventRecordWithFlags(verify->events[2 * i], s, cudaEventRecordExternal));
-        attention(s, x, slot.kv[i], w.freq, sliding(i), pos, m, !large, verify, i);
+        if (group) {
+            // Projection tiles span requests. Attention is independent for
+            // each contiguous segment, with its own positions and KV table.
+            int first = 0;
+            for (int j = 0; j < group->count; ++j) {
+                auto y = x;
+                y.q += first * Q;
+                y.k += first * KV;
+                y.v += first * KV;
+                y.attn += first * Q;
+                y.gate += first * Q;
+                y.pos += first;
+                attention(s, y, group->slots[j]->kv[i], w.freq, sliding(i), group->positions[j],
+                          group->sizes[j], !large, nullptr, i);
+                first += group->sizes[j];
+            }
+        } else
+            attention(s, x, slot.kv[i], w.freq, sliding(i), pos, m, !large, verify, i);
         if (verify && verify->events)
             GLIMMER_CUDA(cudaEventRecordWithFlags(verify->events[2 * i + 1], s, cudaEventRecordExternal));
         if (large) {
@@ -294,7 +311,20 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
     }
     if (verify && verify->events)
         GLIMMER_CUDA(cudaEventRecordWithFlags(verify->events[2 * layers], s, cudaEventRecordExternal));
-    if (head)
+    if (group) {
+        // All prompts end here. Reuse the residual scratch for one
+        // contiguous head batch and gather the corresponding positions.
+        int end = 0;
+        for (int j = 0; j < group->count; ++j) {
+            end += group->sizes[j];
+            GLIMMER_CUDA(cudaMemcpyAsync(x.sub + j * H, x.x + (end - 1) * H, H * sizeof(Bf),
+                                         cudaMemcpyDeviceToDevice, s));
+            if (end - 1 != j)
+                GLIMMER_CUDA(cudaMemcpyAsync(x.pos + j, x.pos + end - 1, sizeof(int),
+                                             cudaMemcpyDeviceToDevice, s));
+        }
+        lm_head(s, w.head, x.sub, x.logits, x.nonfinite, group->count);
+    } else if (head)
         lm_head(s, w.head, x.x + (verify ? 0 : m - 1) * H, x.logits, x.nonfinite, verify ? m : 1);
     GLIMMER_CUDA(cudaGetLastError());
 }

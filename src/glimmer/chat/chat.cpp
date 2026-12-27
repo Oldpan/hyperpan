@@ -193,6 +193,23 @@ string tool_name(Value msg, Value messages) {
 }
 } // namespace
 
+string visible_reply(string text, const std::vector<Piece>& calls) {
+    string out;
+    if (!text.empty())
+        out = string("<|start|>assistant to=") + (calls.empty() ? "user" : "commentary") + "<|message|>" +
+              esc(std::move(text)) + (calls.empty() ? "<|eot|>" : "<|eom|>");
+    Renderer renderer{JsonStyle::huggingface, false};
+    for (size_t i = 0; i < calls.size(); ++i) {
+        const auto& call = calls[i];
+        auto payload = R"({"function":{"name":)" + quote(call.name) + R"(,"arguments":)" + call.text + "}}";
+        fp4::json::Document doc;
+        require(doc.parse(payload), "Invalid cached tool arguments");
+        out += "<|start|>assistant to=" + header(call.name) + "<|message|>" + renderer.atem(doc.root());
+        out += i + 1 < calls.size() ? "<|eom|>" : "<|eot|>";
+    }
+    return out;
+}
+
 Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_view default_date) {
     Renderer renderer{style, req["deferred_render_mode"].as_string() == "tool_name_only"};
     auto messages = req["messages"], tools = req["tools"];

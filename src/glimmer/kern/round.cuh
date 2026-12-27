@@ -207,8 +207,8 @@ void absorb(cudaStream_t s, const DraftWeights& a, const float* freq, Workspace 
     append(s, a, freq, x, d, n, 0, ring_base, first);
     GLIMMER_CUDA(cudaGetLastError());
 }
-void draw_first(cudaStream_t s, Workspace x, DraftWorkspace d, bool wide) {
-    sample_rows(s, x, d, 1, 1, wide, false);
+void draw_first(cudaStream_t s, Workspace x, DraftWorkspace d, bool wide, int streams) {
+    sample_rows(s, x, d, streams, 1, wide, false);
     GLIMMER_CUDA(cudaGetLastError());
 }
 void speculate(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspace x, DraftWorkspace d, Batch b) {
