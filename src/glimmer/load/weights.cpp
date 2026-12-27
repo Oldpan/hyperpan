@@ -140,7 +140,12 @@ struct Checkpoint {
         return it->second;
     }
     float scalar(const string& name) const {
-        const auto& t = get(name, "F32", {});
+        // ModelOpt stores MLP scales as [] and W4A16 tensor scales as [1].
+        auto it = tensors.find(name);
+        require(it != tensors.end() && it->second.dtype == "F32" && it->second.size == 4 &&
+                    it->second.shape.size() <= 1,
+                "Expected scalar " + name);
+        const auto& t = it->second;
         float value;
         t.shard->read(t.offset, &value, 4);
         require(std::isfinite(value) && value > 0, "Invalid scale " + name);
