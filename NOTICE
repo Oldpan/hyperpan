@@ -1,0 +1,31 @@
+Hyperpan — Third-Party Notices & Attributions
+=============================================
+
+Hyperpan is an independent LLM inference engine focused first on extreme
+single-node optimization for NVIDIA DGX Spark (GB10 sm_121a / 128 GB unified
+memory / ARMv9 / CUDA 13.0).
+
+This repository builds upon and draws architectural and kernel inspiration from
+the following open-source projects:
+
+1. Nibbler (HelgeMagnusKeck/Nibbler)
+   - Repository: https://github.com/HelgeMagnusKeck/Nibbler (reference base: v0.4.15)
+   - License: MIT License (Copyright (c) 2026 Helge Keck)
+   - Scope: Core C++/CUDA engine architecture, CUDA VMM on-demand KV cache,
+     DFlash 2 speculative decoding, wide copy / copy corpus, multi-agent
+     scheduler, HTTP server, and native CUDA kernel / test suites.
+   - Upstream documentation is preserved under docs/upstream/ for reference.
+
+2. aldrise-qwen4-spark (Aldrise/aldrise-qwen4-spark)
+   - Repository: https://github.com/Aldrise/aldrise-qwen4-spark (reference: v8.3.2)
+   - License: Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+   - Scope: Algorithmic and kernel optimization ideas adapted and re-implemented
+     for Hyperpan's single-node GB10 pipeline, including W17 NVFP4xNVFP4 prefill
+     GEMM, FP8 E4M3 GDN BA gates, 1-term k4x1 routed MoE, POSIX_FADV_DONTNEED
+     weight page-cache release, ARMv9 NEON parallel memoized BPE, and opt-in
+     Anchor-Exact Batch-LOD expert budgeting (--batch-ecap).
+
+3. stb (nothings/stb)
+   - Repository: https://github.com/nothings/stb
+   - License: MIT License or Public Domain
+   - Scope: third_party/stb/stb_image.h (see third_party/README.md).
