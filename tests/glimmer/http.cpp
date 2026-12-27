@@ -60,6 +60,8 @@ struct Scripted {
                 reply = "Checking.<|eom|><|start|>assistant to=weather<|message|>" + call("Paris") +
                         "<|eom|><|start|>assistant to=weather<|message|>" + call("Tokyo") + "<|eot|>";
             }
+            if (prompt.contains("eot_fixture"))
+                reply = "hello<|eot|>world<|end_of_text|>";
             if (prompt.contains("shutdown_fixture"))
                 std::this_thread::sleep_for(std::chrono::milliseconds(300));
             if (prompt.contains("error_fixture"))
@@ -80,6 +82,8 @@ struct Scripted {
     }
 };
 void guard_cases(const char* dir) {
+    require(prefill_tma(99, 21, false) && !prefill_tma(chunk, 21, false) &&
+                !prefill_tma(99, 21, true), "Cached extension changed projection precision");
     Prefix p;
     p.tokens.assign(1000, 7);
     std::vector<int> ids(1001, 7);

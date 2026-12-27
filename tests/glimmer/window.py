@@ -280,6 +280,14 @@ def http():
         r1 = call("completion", "/v1/completions", raw)["choices"][0]
         r2 = call("repeat", "/v1/completions", raw)["choices"][0]
         check(r1["text"] and r1 == r2 and r1["logprobs"]["tokens"], "Seeded completion")
+        if cpu:
+            through = dict(raw, prompt="eot_fixture", temperature=0, logprobs=False)
+            text = call("raw-through-eot", "/v1/completions", through)["choices"][0]["text"]
+            check(text == "hello<|eot|>world", "Unexpected raw EOT stop")
+            stopped = dict(through, stop_token_ids=[200008])
+            text = call("raw-stop-eot", "/v1/completions", stopped)["choices"][0]["text"]
+            check(text == "hello", "Requested EOT ignored")
+            call("invalid-stop-id", "/v1/completions", dict(through, stop_token_ids=[-1]), 400)
         spec = dict(
             name="weather",
             description="Look up current weather for one city",
