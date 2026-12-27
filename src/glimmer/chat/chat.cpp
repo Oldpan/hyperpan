@@ -203,7 +203,11 @@ Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_v
     auto effort = str(req["reasoning_effort"]);
     if (effort.empty())
         effort = "xhigh";
-    bool thinking = effort != "none" && (!req.find("enable_thinking") || req["enable_thinking"].as_bool());
+    auto enabled = req["enable_thinking"];
+    if (enabled.is_null())
+        enabled = req["chat_template_kwargs"]["enable_thinking"];
+    require(enabled.is_null() || enabled.is_bool(), "enable_thinking must be boolean");
+    bool thinking = effort != "none" && (enabled.is_null() || enabled.as_bool());
     if (mode == Template::spark && effort == "none")
         effort = "low";
     int strength = effort == "low"      ? 8

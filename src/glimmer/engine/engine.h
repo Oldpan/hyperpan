@@ -93,7 +93,7 @@ class Engine {
     Snapshot snapshot(int slot, int end);
     void restore(int slot, Snapshot snapshot);
     // One prefill slice. The last slice also samples the pending root.
-    int prefill(const Step& step, std::span<const int> ids, int remaining);
+    int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true);
     Round round(std::span<const Step> steps);
     std::span<const float> scores(int row);
     // The returned view is valid until the next call.

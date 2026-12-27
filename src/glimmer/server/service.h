@@ -281,6 +281,8 @@ template <class Backend> struct Service {
                                  }
                                  return ended || out.done() || n == max_tokens;
                              }};
+            // A one-token, uncached request never enters the draft block.
+            job.retain_context = cache || max_tokens > 1;
             scheduler.submit(job);
             if (cancelled()) {
                 if (stopping)

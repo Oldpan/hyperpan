@@ -140,7 +140,7 @@ std::span<const float> Engine::scores(int row) {
     return logits_;
 }
 
-int Engine::prefill(const Step& step, std::span<const int> ids, int remaining) {
+int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context) {
     int pos = step.position, m = int(ids.size());
     require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos + remaining <= options_.ctx,
             "Invalid prefill slice");
@@ -153,7 +153,7 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining) {
     GLIMMER_CUDA(cudaMemcpyAsync(x.pos, input_.get(), ids.size_bytes() * 2, cudaMemcpyHostToDevice, s));
     int skip = std::clamp(remaining - window, 0, m);
     Taps taps{nullptr, d_.taps, skip};
-    bool capture = d_.taps && skip < m;
+    bool capture = retain_context && d_.taps && skip < m;
     forward(s, w_, slot, x, pos, m, m == remaining, capture ? &taps : nullptr, nullptr,
             !options_.w4a16_prefill && pos % chunk + remaining > 64);
     if (capture)

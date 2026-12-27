@@ -22,7 +22,7 @@ struct Prefix {
     std::vector<int> tokens;
     string salt;
     uint64_t last = 0;
-    int high_water_mark = 0, tma = 0, draft_first = 0;
+    int high_water_mark = 0, tma = 0, draft_first = 0, ring_first = 0;
     int match(std::span<const int> ids, string_view key, int next_tma) const {
         if (salt != key || ids.empty())
             return 0;
@@ -30,6 +30,10 @@ struct Prefix {
         int count = int(a - ids.begin());
         if (next_tma != tma)
             count = std::min({count, tma, next_tma});
+        // A compact snapshot starts at its oldest retained SWA key.
+        // Subsequent in-place hits inherit that limit after restoration.
+        if (ring_first > std::max(0, count + 1 - window))
+            return 0;
         if (high_water_mark > count + page * ring - window || draft_first > std::max(0, int(ids.size()) - window))
             return 0;
         return count;
@@ -63,8 +67,9 @@ struct RequestState {
     Sampler& sampler;
     std::function<bool()> cancelled;
     std::function<bool(Draw)> emit;
+    bool retain_context = true;
     std::promise<void> completed;
-    int matched = 0, prompt_n = 0, watermark = 0, first = 0;
+    int matched = 0, prompt_n = 0, watermark = 0, first = 0, ring_first = 0;
     Step step{};
     uint64_t serial = 0;
 };
@@ -104,12 +109,13 @@ template <class Backend> class Scheduler {
         if (job.cache)
             for (auto it = snapshots.begin(); it != snapshots.end(); ++it) {
                 int n = it->prefix.match(job.prompt, job.salt, tma);
-                if (n > match && it->snapshot.end - n <= std::max(0, window - n)) {
+                if (n > match) {
                     match = n;
                     chosen = it;
                 }
             }
         if (chosen != snapshots.end()) {
+            p.tokens.clear();
             engine.restore(slot, chosen->snapshot);
             p = chosen->prefix;
             snapshots.splice(snapshots.begin(), snapshots, chosen);
@@ -119,6 +125,7 @@ template <class Backend> class Scheduler {
         job.matched = match;
         job.watermark = match ? p.high_water_mark : 0;
         job.first = match ? p.draft_first : 0;
+        job.ring_first = match ? p.ring_first : 0;
         p.tokens.clear();
         auto& c = stats[slot];
         c.reset();
@@ -138,8 +145,13 @@ template <class Backend> class Scheduler {
             saved_bytes -= snapshots.back().snapshot.bytes;
             snapshots.pop_back();
         }
-        Prefix p{{job.prompt.begin(), job.prompt.begin() + end}, job.salt, job.serial, end,
-                 tma_end(job.prompt_n, options.w4a16_prefill),   job.first};
+        Prefix p{{job.prompt.begin(), job.prompt.begin() + end},
+                 job.salt,
+                 job.serial,
+                 end,
+                 tma_end(job.prompt_n, options.w4a16_prefill),
+                 job.first,
+                 std::max(job.ring_first, end - window)};
         saved_bytes += snap.bytes;
         snapshots.push_front({std::move(p), std::move(snap)});
         ++saves;
@@ -152,7 +164,8 @@ template <class Backend> class Scheduler {
                            j->serial,
                            j->watermark,
                            tma_end(j->prompt_n, options.w4a16_prefill),
-                           j->first};
+                           j->first,
+                           j->ring_first};
         }
         stats[slot].active = false;
         auto* job = std::exchange(j, nullptr);
@@ -173,7 +186,7 @@ template <class Backend> class Scheduler {
         int left = j->prompt_n - s.position;
         int limit = options.w4a16_prefill ? 64 : chunk;
         int n = std::min(left, limit - s.position % limit);
-        int token = engine.prefill(s, std::span(j->prompt).subspan(s.position, n), left);
+        int token = engine.prefill(s, std::span(j->prompt).subspan(s.position, n), left, j->retain_context);
         prefilled += n;
         s.position += n;
         j->watermark = std::max(j->watermark, s.position);

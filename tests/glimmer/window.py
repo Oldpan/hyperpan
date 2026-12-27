@@ -454,6 +454,12 @@ def http():
         call("invalid", path, chat("test", reasoning_effort="unsupported"), 400)
         check("glimmer_completion_tokens_total" in call("metrics", "/metrics"), "Metrics")
         if cpu:
+            nested = chat("short", chat_template_kwargs={"enable_thinking": False})
+            check(
+                "reasoning_content" not in call("nested-thinking", path, nested)["choices"][0]["message"],
+                "Nested thinking flag",
+            )
+            call("bad-thinking", path, chat("bad", chat_template_kwargs={"enable_thinking": 1}), 400)
             payload = json.dumps(chat("shutdown_fixture", stream=True, cache_prompt=False)).encode()
             req = urllib.request.Request(base + path, payload, {"Content-Type": "application/json"})
             with opener.open(req, timeout=15) as response:

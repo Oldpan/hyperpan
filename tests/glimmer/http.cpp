@@ -16,7 +16,7 @@ struct Scripted {
     Snapshot snapshot(int, int) { return {}; }
     void restore(int, Snapshot) {}
     std::span<const float> scores(int) { return logits; }
-    int prefill(const Step& step, std::span<const int> ids, int remaining) {
+    int prefill(const Step& step, std::span<const int> ids, int remaining, bool) {
         ++slices;
         auto& state = states.at(step.slot);
         state.next = state.reply.size();
@@ -85,6 +85,13 @@ void guard_cases(const char* dir) {
     require(p.match(ids, "", 0) == 1000, "Safe rewind rejected");
     ++p.high_water_mark;
     require(p.match(ids, "", 0) == 0, "Rejected speculative rows overwrote ring");
+    p.tokens.assign(6000, 7);
+    p.high_water_mark = 6000;
+    p.ring_first = 6000 - window;
+    ids.assign(5901, 7);
+    require(p.match(ids, "", 0) == 0, "Rewind before restored snapshot");
+    ids.assign(6001, 7);
+    require(p.match(ids, "", 0) == 6000, "Lost restored suffix");
     fp4::json::Document doc;
     require(doc.parse(R"({"top_k":0,"top_p":0.95,"seed":123})"), "Sampler fixture");
     Sampler sample(doc.root());
