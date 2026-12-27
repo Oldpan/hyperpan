@@ -58,7 +58,7 @@ For the spill audit, capture the complete build output with the Glimmer CUDA tra
 The GPU runner checks for partial downloads, validates the index, requires the Qwen4 service to be inactive and checks that more than 80 GiB is available. It samples process swap and host memory, and leaves service management to the operator. Run the FP8 test before the two comparison tests because it supplies their reference logits.
 
 ```sh
-for test in kernels fp8 bf16 smoke sequential; do
+for test in kernels fp8 bf16 smoke native sequential; do
     python3 tests/glimmer/window.py "$test" --model "$M" --logs "$L" || exit 1
 done
 ```
