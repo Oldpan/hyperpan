@@ -12,7 +12,7 @@ target_include_directories(glimmer_kernels PRIVATE ../../src/glimmer/kern/tensor
 target_link_libraries(glimmer_kernels PRIVATE CUDA::cudart_static CUDA::cuda_driver)
 
 add_executable(glimmer_model model.cpp)
-target_link_libraries(glimmer_model PRIVATE glimmer_engine glimmer_text)
+target_link_libraries(glimmer_model PRIVATE glimmer_engine glimmer_text CUDA::cupti)
 
 add_executable(glimmer_http_fixture http.cpp ../../src/glimmer/server/output.cpp ../../src/glimmer/server/sample.cpp)
 target_link_libraries(glimmer_http_fixture PRIVATE glimmer_text glimmer_engine fp4_server)

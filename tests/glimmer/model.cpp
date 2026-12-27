@@ -1,3 +1,4 @@
+#include "replay.h"
 #include "src/glimmer/engine/engine.h"
 #include "src/glimmer/chat/chat.h"
 #include "src/glimmer/text/tokenizer.h"
@@ -163,8 +164,9 @@ void model_test(fs::path path, fs::path logs, string mode) {
         }
         bench(engine, tok, "prose", "In about 300 words explain how a lighthouse helps sailors in heavy fog.");
         bench(engine, tok, "code",
-              "Write Python code for a binary search tree with insertion, deletion and in-order traversal. "
-              "Include tests.");
+              "Write Python code for a binary search tree with insertion, deletion and in-order "
+              "traversal. Include tests.");
+        ReplayTrace{}.check_step(engine, ids[0]);
     }
 }
 } // namespace glimmer

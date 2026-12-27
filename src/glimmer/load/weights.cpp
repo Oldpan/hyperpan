@@ -77,7 +77,7 @@ struct Checkpoint {
             expected.emplace(name, f);
         }
         require(shards.size() == 5 && expected.size() == 2778, "Wrong shard or tensor count");
-        size_t payload = 0;
+        size_t payload = 0, on_disk = 0;
         for (auto& [file, shard] : shards) {
             struct stat st{};
             require(fstat(shard.fd, &st) == 0 && st.st_size > 8, "Invalid shard");
@@ -127,10 +127,13 @@ struct Checkpoint {
             }
             require(at + len + 8 == size_t(st.st_size), "Truncated or oversized " + file);
             payload += at;
+            on_disk += st.st_size;
             std::fprintf(stderr, "%s tensors=%zu payload=%zu\n", file.c_str(), spans.size(), at);
         }
-        require(expected.empty() && size_t(index.root()["metadata"]["total_size"].as_int64()) == payload,
-                "Incomplete checkpoint");
+        // The published ModelOpt index includes header bytes in total_size.
+        // Other safetensors writers account for payload bytes alone.
+        const auto declared = size_t(index.root()["metadata"]["total_size"].as_int64());
+        require(expected.empty() && (declared == on_disk || declared == payload), "Incomplete checkpoint");
         std::fprintf(stderr, "text tensors=%zu bytes=%zu skipped=%zu\n", tensors.size(), bytes, payload - bytes);
     }
     const Tensor& get(const string& name, string_view type, std::vector<int> shape) const {
