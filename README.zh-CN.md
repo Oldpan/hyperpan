@@ -4,41 +4,32 @@
   <a href="README.md">English</a> | <b>简体中文</b>
 </p>
 
-> **面向 NVIDIA DGX Spark（GB10 `sm_121a`）的独立极致优化本地大模型推理引擎**
+> **面向 NVIDIA DGX Spark（GB10 `sm_121a`，128 GB 统一内存，ARMv9，CUDA 13.0）的独立演进 C++/CUDA 大模型推理引擎**
 
-**Hyperpan** 是一个完全独立维护的开源推理引擎仓库，不依赖上游 fork 同步。项目当前的核心目标非常聚焦：**先针对单机 NVIDIA DGX Spark（GB10 `sm_121a`，128 GB 统一内存，ARMv9，CUDA 13.0）进行单独的极致性能优化**——在不牺牲原生校准权重兼容性与真实推理/代码/长文质量的前提下，持续压榨 GB10 48 SM 算力、273 GB/s 统一内存带宽、24 MiB L2 缓存与百万上下文（1M）处理极限。
-
----
-
-## 设计原则与参考来源
-
-### 工程原则
-1. **硬件专精（Spark-First）**：针对单机 GB10 `sm_121a` + 128 GB 统一 LPDDR5x + 20 核 ARMv9 深度定制，所有内核、显存布局与调度参数均围绕真实硬件瓶颈设计；
-2. **无损主线 + 显式开关**：所有默认启用的优化必须保证 **100% 严格无损（逐比特一致）**；轻微有损加速全部做成默认关闭的显式开关，绝不以破坏原生权重或偷降精度换取纸面跑分；
-3. **实证门禁驱动**：每一项优化都必须通过原生内核单测、CUPTI 真机剖面、1M Needle、Tool-Eval-Bench Hardmode 与 110 题配对推理门禁，实测掉分或无收益的方案一律淘汰。
-
-### 参考仓库与开源致谢
-Hyperpan 的底层框架与部分算子优化思路参考并吸收了此前两个优秀开源仓库的工程实践（完整版权与许可声明见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）：
-- **[`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)**（MIT License）：参考其 C++/CUDA 引擎架构、CUDA VMM 按需弹性 KV 池、DFlash 2 投机解码、多路宽验证、跨请求精确查找语料、多 Agent 联合调度与完整内核单测体系；
-- **[`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)**（Apache-2.0 License）：参考其面向 GB10 `sm_121a` 的 W17 NVFP4×NVFP4 Prefill GEMM、FP8 E4M3 GDN `BA` 门控、1-term `k4x1` 路由 MoE、`POSIX_FADV_DONTNEED` 权重页缓存释放、ARMv9 NEON 并行记忆化 BPE 以及默认关闭的 Anchor-Exact `--batch-ecap` 专家预算思路。
+**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路。现已完全脱离上游独立维护，开启专属版本线（从 `v0.1.0` 起步，详见 [CHANGELOG.md](CHANGELOG.md)），**后续将先围绕单机 NVIDIA DGX Spark 进行单独的极致性能优化与架构演进**。
 
 ---
 
-## 核心技术特性
+## 项目血统与 Hyperpan 独立演进增量
 
-### 1. 默认启用 · 100% 严格无损优化
-- **CUDA VMM 弹性 KV 池（`--kv-on-demand`）**：以 8 MiB 粒度按需映射物理页，单机 128 GB Spark 上空载多留 **~27–32 GiB** 可用宿主机内存，支撑 1M 上下文零 Swap 运行。
-- **深上下文 QSA 1,024-row 大瓦片 + 自适应 12-bit 紧凑 Bound**：256K–1M 深度下复用已收集 Key16 页并以 12-bit 紧凑区间打包边界分数，辅以精确 FP32 边界重算与原位溢出回退（2.55 亿位置 GPU 回放 **0 误差**），1M 下 `bound2 + pick` 单瓦片提速 **28.4%**，1M 端到端冷 Prefill 提速 **+8.8%**。
-- **4 通道向量化 MoE 归约（`combine4_kernel`）**：将 `SharedDnT` 与路由输出归约解耦（40 寄存器、0 栈、严格按 rank 顺序 FP32 FMA + 单次 BF16 舍入，33.55 MB 逐字节一致），12K–381K 冷 Prefill 全档再提 **+2.4%～+3.3%**。
-- **系统级与多 Agent 加速**：`POSIX_FADV_DONTNEED` 释放权重页缓存、ARMv9 NEON 并行记忆化 BPE + 热前缀缓存、9-row 紧凑 PLE 快照、`Batch::joint_room` 聚合 KV 防护、以及 64 MiB `--copy-corpus` 跨请求精确查找（重复编辑/重试提速 **5.8–6.2×**，支持 `cache_salt` 隔离）。
-- **零开销编译期开关隔离**：默认关闭的实验核函数统一采用 `if constexpr` 模板隔离，确保默认路径 `STACK=0`、无局部内存溢出。
+我们透明标注项目来源与边界（完整版权与开源许可见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）：
+- **分叉底座（`Nibbler v0.4.15`，MIT）**：核心 C++23/CUDA 服务与推理框架、CUDA VMM 按需弹性 KV 池、DFlash 2 投机解码、宽验证与跨请求复制语料、多 Agent 调度器及基础算子/测试套件。
+- **吸收思路（`aldrise-qwen4-spark v8.3.2`，Apache-2.0）**：W17 NVFP4×NVFP4 Prefill GEMM、FP8 E4M3 GDN `BA` 门控、1-term `k4x1` 路由 MoE、`POSIX_FADV_DONTNEED` 页缓存释放、ARMv9 NEON 并行记忆化 BPE 以及默认关闭的 Anchor-Exact `--batch-ecap` 专家预算思路。
 
-### 2. 显式开关 · 轻量 Prefill 加速（默认关闭）
-- `--prompt-fp4`（`--prompt-fp4-dense` W17 NVFP4×NVFP4 GEMM + `--prompt-fp4-moe` 减半 SMEM 1-term `k4x1` 路由 MoE）
-- `--prompt-gdn-ba-fp8`（FP8 E4M3 64 行 GDN 门控）
-- `--prompt-fp4-bf16`（单遍 BF16 GDN QKVZ + `wy_norm`/`qsa` 融合直出 W17 打包 + 全 78 处 live producer 精确 BF16 `cY`）
-- **短输入自动无损保护**：默认 `--prompt-k8-min 4096`，所有 `< 4,096 tokens` 的对话与常规推理题自动走严格无损 NVFP4 路径（逐比特一致）；仅 `≥ 4K` 长上下文启用轻量加速。
-- **独立吞吐实验开关（默认关闭）**：`--batch-ecap N`（Anchor-Exact 专家预算，自动保护首尾 4 层、单路与强制思考行；经 88 场景 TEB 门禁发现多路工具场景存在掉分风险，故保持默认关闭）。
+### 相对分叉起点（`v0.4.15`），Hyperpan 的新增与独立演进（~5,500 行 Spark 专属代码）
+1. **1M 深上下文 QSA 无损加速（100% 逐比特精确）**：
+   - 新增 **1,024-row Key16 复用大瓦片** + **自适应 12-bit 紧凑 Bound 打包**，搭配精确 FP32 边界重算与原位溢出回退（2.55 亿位置 GPU 回放 **0 误差**）。
+   - 1M 深度下 `bound2 + pick` 单瓦片耗时下降 **28.4%**（`7.95 ms → 5.69 ms`），端到端 1M 冷 Prefill 提速 **+8.8%**（`6,316 → 6,872–6,939 tok/s`）。
+2. **4 通道向量化 MoE 归约核（`combine4_kernel`，100% 逐比特精确）**：
+   - 将 `SharedDnT` 与路由输出归约解耦（40 寄存器、0 栈、严格按 rank 顺序 FP32 FMA + 单次 BF16 舍入，33.55 MB **0 字节差异**），推动 12K–381K 冷 Prefill 全档再提 **+2.4%～+3.3%**。
+3. **显式轻量混合 Prefill 栈（`--prompt-fp4`、`--prompt-gdn-ba-fp8`、`--prompt-fp4-bf16`，默认关）**：
+   - 集成 W17 NVFP4×NVFP4 Prefill GEMM（无损 `K3→W17` GPTQ 重排 + 单遍 BF16 输出）、减半 SMEM 的 `k4x1` 路由 MoE（`-10 KiB/CTA`）、FP8 E4M3 64 行 GDN `BA`、`wy_norm`/`qsa` 融合直出 W17 打包与全 78 处 live producer 精确 BF16 `cY`。
+   - 默认 `--prompt-k8-min 4096` 自动保护短输入（`<4K` 走严格无损路径），并附带独立的混合模式磁盘缓存算术指纹隔离。
+4. **宿主机内存、稳定性与编译期零开销隔离**：
+   - `POSIX_FADV_DONTNEED` 权重/视觉页缓存释放、ARMv9 NEON 并行记忆化 BPE + 热前缀缓存、统一 9-row 紧凑 PLE 快照、`Batch::joint_room` 聚合 KV 防护、VMM 卸载句柄对账与故障注入单测，以及 `if constexpr` 编译期模板隔离（默认路径 `STACK = 0`，60/60 未限流 MoE SASS 指令哈希逐条一致）。
+5. **`Swift-Qwen4-35B-A3B` 定制 GPTQ 工具链与严格实证门禁**：
+   - 配套融合 GDN 重排与 77 矩阵定制 GPTQ `dense_w4` 校准工作流（[`tools/swift/`](tools/swift/README.md)），以及默认关闭的 CUPTI/路由/QSA 硬件探针（`-DHYPERPAN_ENABLE_PROBES=ON`，关闭时零开销）。
+   - 坚持实证门禁：所有默认配置均须通过 66/66 原生单测、10/10 256K–1M Needle、88 场景 TEB Hardmode 与 110 题配对推理门禁（AIME30 + GPQA40 + LCB40）；实测导致推理或工具调用掉分的开关（`--ultra-accept`、`--gdn16`、`--batch-ecap`）严格保持默认关闭。
 
 ---
 
@@ -46,7 +37,7 @@ Hyperpan 的底层框架与部分算子优化思路参考并吸收了此前两�
 
 测试平台：单机 NVIDIA DGX Spark（GB10 `sm_121a`，48 SM，119.69 GiB LPDDR5x，20 核 ARMv9，CUDA 13.0，R580）；权重：`Swift-Qwen4-35B-A3B`（77/77 校准 GPTQ `dense_w4`，0 RTN）。
 
-| 指标 | 优化前基线 | **Hyperpan 推荐全能档** | 提升 |
+| 指标 | 优化前基线（`0.4.12`） | **Hyperpan `v0.1.0` 推荐全能档** | 提升 |
 |---|---:|---:|---|
 | **冷 Prefill 12K / 48K** (`tok/s`) | 7,836 / 7,867 | **9,424 / 9,394** | **+20.3% / +19.4%** |
 | **冷 Prefill 113K / 381K** (`tok/s`) | 7,675 / 6,828 | **9,190 / 8,249** | **+19.7% / +20.8%** |
@@ -102,17 +93,17 @@ export HYPERPAN_W4_SHA256="d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f
 ```
 
 > 如需**全长度 100% 严格逐比特无损模式**，移除 `--prompt-fp4 --prompt-gdn-ba-fp8 --prompt-fp4-bf16` 即可，其余全部无损内核与弹性显存加速均照常生效。  
-> 配套脚本与 Swift 权重转换工具见 [`tools/swift/`](tools/swift/README.md) 与 [`tools/swift/serve_hyperpan_swift.sh`](tools/swift/serve_hyperpan_swift.sh)。
+> 配套启动脚本与 Swift 权重重排工具见 [`tools/swift/`](tools/swift/README.md) 与 [`tools/swift/serve_hyperpan_swift.sh`](tools/swift/serve_hyperpan_swift.sh)。
 
 ---
 
 ## 后续规划
 
-- **持续深挖单机 DGX Spark（GB10 `sm_121a`）**：围绕统一内存带宽墙、24 MiB L2 复用、长上下文稀疏/线性混合注意力与投机解码机制推进下一阶段内核探索；
-- **严格实证与开放基准**：持续完善自动化真机基准与长思考/多 Agent 回归套件，只合入有硬数据支撑的真实加速。
+- **持续深挖单机 DGX Spark（GB10 `sm_121a`）**：围绕统一内存 LPDDR5x 带宽墙、24 MiB L2 复用、1M+ 混合稀疏/线性注意力与高接受率投机解码推进下一阶段内核重构；
+- **独立模块化演进**：随着项目逐步超越初始分叉底座，持续将 Spark 专属内核、新模型适配与自动化真机基准/质量门禁独立沉淀，走出清晰可控的独立架构路线。
 
 ---
 
 ## 许可协议
 
-本项目采用 **MIT License**（见 [LICENSE](LICENSE)），并遵循所有参考及第三方开源代码的版权与许可要求（见 [NOTICE](NOTICE) 与 [`third_party/README.md`](third_party/README.md)）。
+本项目采用 **MIT License**（见 [LICENSE](LICENSE)），并完整保留所分叉底座与第三方开源项目的版权及许可声明（见 [NOTICE](NOTICE) 与 [`third_party/README.md`](third_party/README.md)）。

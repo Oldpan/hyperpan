@@ -9,7 +9,7 @@ This repository builds upon and references architectural and kernel engineering
 work from the following open-source projects:
 
 1. HelgeMagnusKeck/Nibbler
-   - Repository: https://github.com/HelgeMagnusKeck/Nibbler (reference base: v0.4.15)
+   - Repository: https://github.com/HelgeMagnusKeck/Nibbler (branch-off base: v0.4.15, commit dec2b58)
    - License: MIT License (Copyright (c) 2026 Helge Keck)
    - Scope: Core C++/CUDA engine architecture, CUDA VMM on-demand KV cache,
      DFlash 2 speculative decoding, wide copy / copy corpus, multi-agent
