@@ -51,6 +51,10 @@ Model: `Swift-Qwen4-35B-A3B` (77/77 calibrated GPTQ `dense_w4` matrices, 0 RTN).
 
 ---
 
+## Muse-Glimmer-1.5 on DGX Spark
+
+The independent [Glimmer text server](src/glimmer/README.md) builds as `hyperpan-glimmer` and listens on loopback port 8888 by default. Its build directory, checkpoint loader, CUDA kernels and tests are separate from the Qwen4 service.
+
 ## Build & Quickstart (DGX Spark)
 
 ### Prerequisites

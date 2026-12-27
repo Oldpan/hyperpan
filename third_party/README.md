@@ -1,8 +1,10 @@
 # third_party - code by others in the server
 
-Hyperpan's own code is the rest of the repository. Code by others is used only where its license lets Hyperpan stay
-under the MIT License, and kept only where a measurement says it pays (AGENTS.md). Every library the server uses is
-listed here. Each folder holds the files as downloaded, unchanged, and names where they came from.
+Hyperpan retains the original licenses on third-party code. See [NOTICE](../NOTICE) for attribution.
+The standalone Glimmer target includes Apache-2.0 CUDA code adapted from MiaAI-Lab and TensorFold under
+[`src/glimmer/kern`](../src/glimmer/kern) and prompt literals in
+[`src/glimmer/chat`](../src/glimmer/chat). It links the system PCRE2 library for Unicode token splitting.
+The checkpoint and tokenizer remain external.
 
 | Folder | What | Version, source | License |
 | --- | --- | --- | --- |
