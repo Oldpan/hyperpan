@@ -125,8 +125,7 @@ void model_test(fs::path path, fs::path logs, string mode) {
     store.allocate(6 * H * sizeof(Bf));
     Taps taps;
     taps.raw_embed = store.take<Bf>(H);
-    for (auto& p : taps.hidden)
-        p = store.take<Bf>(H);
+    taps.hidden = store.take<Bf>(5 * H);
     auto tapped = engine.run(0, 16, {&ids[16], 1}, {.eager = true, .taps = &taps});
     Scores ref(tapped.begin(), tapped.end());
     compare("taps", ref, engine.run(1, 16, {&ids[16], 1}), true);

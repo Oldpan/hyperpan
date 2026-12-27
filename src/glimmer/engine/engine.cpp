@@ -63,18 +63,22 @@ void Engine::prepare() {
     for (auto& slot : slots_) {
         auto pt = cache_.take<int>(tables.size());
         GLIMMER_CUDA(cudaMemcpy(pt, tables.data(), tables.size() * sizeof(int), cudaMemcpyHostToDevice));
-        for (int i = 0; i < layers; ++i) {
-            auto& kv = slot.kv[i];
-            kv.fp8 = !options_.bf16;
-            kv.table = pt + (sliding(i) ? pages : 0);
-            size_t n = size_t(sliding(i) ? ring : pages) * page * kv.stride();
-            kv.key = cache_.take<Bf>(n);
-            kv.value = cache_.take<Bf>(n);
-        }
+        // Compact all accepted rows in two launches with a constant plane stride per class.
+        for (bool swa : {true, false})
+            for (int i = 0; i < layers; ++i) {
+                if (sliding(i) != swa)
+                    continue;
+                auto& kv = slot.kv[i];
+                kv.fp8 = !options_.bf16;
+                kv.table = pt + (sliding(i) ? pages : 0);
+                size_t n = size_t(sliding(i) ? ring : pages) * page * kv.stride();
+                kv.key = cache_.take<Bf>(n);
+                kv.value = cache_.take<Bf>(n);
+            }
     }
     auto& x = x_;
     size_t max_rows = pages * page;
-    scratch_.allocate((320ull << 20) + max_rows * 1024);
+    scratch_.allocate((352ull << 20) + max_rows * 1024);
     x.pos = scratch_.take<int>(2 * options_.ctx);
     x.ids = x.pos + 1;
     x.h = scratch_.take<Bf>(chunk * H);
@@ -90,7 +94,8 @@ void Engine::prepare() {
     x.up = scratch_.take<Bf>(64 * I);
     x.ff_gate = scratch_.take<Bf>(64 * I);
     x.middle = scratch_.take<Bf>(64 * I);
-    x.logits = scratch_.take<Bf>(vocab);
+    x.logits = scratch_.take<Bf>(64 * vocab);
+    x.nonfinite = scratch_.take<uint32_t>(64);
     x.a = scratch_.take<uint8_t>(chunk * H / 2);
     x.sa = scratch_.take<uint8_t>(chunk * H / 16);
     x.y = scratch_.take<uint8_t>(chunk * I / 2);
@@ -122,7 +127,6 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
             "Input exceeds slot context");
     require(std::ranges::all_of(ids, [](int i) { return i >= 0 && i < vocab; }), "Invalid token");
     const int batch = options_.w4a16_prefill || run.w4a16_prefill ? 64 : chunk;
-    require(!run.taps || ids.size() <= size_t(batch), "Tap outputs require one chunk");
     auto s = stream_.get();
     // One upload for all chunks. At M=1 these stable offsets match the captured graph.
     std::iota(input_.get(), input_.get() + ids.size(), pos);
@@ -137,7 +141,18 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
             auto x = x_;
             x.pos += first;
             x.ids = x.pos + ids.size();
-            forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps);
+            const int start = std::max(0, int(ids.size()) - window);
+            Taps taps{};
+            if (run.taps && first + rows > start) {
+                taps = *run.taps;
+                taps.skip = std::max(0, start - first);
+                int offset = std::max(0, first - start) * H;
+                if (taps.hidden)
+                    taps.hidden += offset * 5;
+                if (taps.raw_embed)
+                    taps.raw_embed += offset;
+            }
+            forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps ? &taps : nullptr);
             if (rows < left && run.cancelled) {
                 ensure(stream_.sync());
                 if (run.cancelled())

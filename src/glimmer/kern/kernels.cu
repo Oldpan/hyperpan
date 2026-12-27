@@ -4,6 +4,8 @@
 #include "attention.cuh"
 #include "linear.cuh"
 #include "api.h"
+#include "tree.cuh"
+#include "df2.cuh"
 #include "src/gpu/kernels.cuh"
 #include "check.h"
 #include <algorithm>
@@ -60,12 +62,42 @@ void project(cudaStream_t s, int grid, int smem, Kernel kernel, Args... args) {
 }
 
 void decode(cudaStream_t s, const Bf* in, int m, int k, std::initializer_list<Projection> list) {
-    const auto p = parts(list, 64);
+    int total = 0;
+    for (auto item : list)
+        total += item.w.n;
+    bool wide = m > 16 && m <= 32 && (total >= 32768 || k >= 16384);
+    const auto p = parts(list, wide ? 128 : 64);
+    if (wide) {
+        GLIMMER_CUDA(fp4::gpu::launch_pdl(tf_mg_w4a16_decode_many32_bn128_w8_f16_mma4, dim3(p.total_ct), dim3(256),
+                                          34816, s, u16(in), p, m, k, k, 1));
+        return;
+    }
+    bool deep = m > 32 && total >= 32768;
     auto kernel = m <= 16   ? tf_mg_w4a16_decode_many16_f16_mma4
                   : m <= 32 ? tf_mg_w4a16_decode_many32_f16_mma4
+                  : deep    ? tf_mg_w4a16_decode_many64_s4_f16_mma4
                             : tf_mg_w4a16_decode_many64_f16_mma4;
-    project(s, p.total_ct, m <= 16 ? 17408 : m <= 32 ? 25600 : 31488, kernel, u16(in), p, m, k, k, 1);
+    project(s, p.total_ct,
+            m <= 16   ? 17408
+            : m <= 32 ? 25600
+            : deep    ? 41984
+                      : 31488,
+            kernel, u16(in), p, m, k, k, 1);
 }
+
+void lm_head(cudaStream_t s, const Linear& w, Bf* in, Bf* logits, uint32_t* flags, int m, float cap = 20.f) {
+    bool wide = m > 16 && m <= 32;
+    auto kernel = m <= 16 ? tf_mg_w4a16_head_softcap16_f16
+                  : wide  ? tf_mg_w4a16_head_softcap32_bn128_w8_f16
+                          : tf_mg_w4a16_head_softcap64_f16;
+    GLIMMER_CUDA(fp4::gpu::launch_pdl(kernel, dim3(vocab / (wide ? 128 : 64)), dim3(wide ? 256 : 128),
+                                      m <= 16 ? 17408
+                                      : wide  ? 34816
+                                              : 31488,
+                                      s, u16(in), w.codes, w.scales, w.scale, cap > 0 ? 0.19611613513818404f : 1.f,
+                                      cap, logits, flags, m, vocab, vocab, H, H, 1));
+}
+
 void prefill(cudaStream_t s, const Maps& t, float* act, int m, int k, std::initializer_list<Projection> list) {
     const auto p = parts(list, 128);
     int tiles = div_up(m, 128);
@@ -73,19 +105,33 @@ void prefill(cudaStream_t s, const Maps& t, float* act, int m, int k, std::initi
                                                                           std::min(tiles, 16));
 }
 
-void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, bool swa, int pos, int m,
-               bool f16) {
+void attention(cudaStream_t s, Workspace x, const Cache& kv, const float* freq, bool swa, int pos, int m, bool f16,
+               const Verify* verify = nullptr, int layer = 0) {
     const int64_t ps = page * kv.stride();
     if (f16) {
         AttnSegs seg{};
-        seg.N = 1;
-        seg.KC[0] = kv.key;
-        seg.VC[0] = kv.value;
-        seg.META[0] = x.pos;
-        seg.PT[0] = kv.table;
+        seg.N = verify ? verify->streams : 1;
+        for (int j = 0; j < seg.N; ++j) {
+            auto& cache = verify ? verify->slots[j]->kv[layer] : kv;
+            seg.ROW0[j] = verify ? j * verify->width : 0;
+            seg.KC[j] = cache.key;
+            seg.VC[j] = cache.value;
+            seg.META[j] = x.pos + seg.ROW0[j];
+            seg.PT[j] = cache.table;
+        }
         seg.PS = ps;
         tf_mg_qk_norm_rope_paged_decode<<<m, 256, 0, s>>>(seg, x.q, x.k, x.v, x.pos, freq, x.q_norm, x.kv_out, 32,
                                                           2, swa, scale_q, pre, kv.fp8);
+        if (verify) {
+            const int splits = swa ? 3 : 6;
+            int width = verify->width;
+            int blocks = div_up(width, 16) * 4 * splits + width * 2;
+            tf_mg_tree_attn_tc<<<dim3(blocks, seg.N), 256, 16384, s>>>(seg, x.q_norm, x.pos, verify->ancestors,
+                                                                       x.po, x.pm, x.pl, width, swa ? window : 0,
+                                                                       splits, scale_attn, kv.fp8);
+            tf_mg_swa_merge<<<dim3(m, 32), 32, 0, s>>>(x.po, x.pm, x.pl, x.attn, x.gate, 32, splits + 1, 1);
+            return;
+        }
         const int splits = swa ? 32 : 64;
         tf_mg_swa_chunk<<<dim3(m, 2, splits), 512, 0, s>>>(seg, x.q_norm, x.attn, x.po, x.pm, x.pl, 32, 2,
                                                            swa ? window : 0, splits, scale_attn, kv.fp8);
@@ -137,7 +183,7 @@ void pack(cudaStream_t s, const Linear& w, const uint8_t* c, const uint8_t* b, b
     GLIMMER_CUDA(cudaGetLastError());
 }
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int m, bool head,
-             const Taps* taps) {
+             const Taps* taps, const Verify* verify) {
     const bool large = m > 64;
     Maps hidden, query, intermediate;
     if (large) {
@@ -146,8 +192,9 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
         intermediate = Maps(x.y, x.sy, I, m);
     }
     auto embed = [&](Bf* out, int normalized) {
-        tf_mg_embed_nvfp4<<<m, 256, 0, s>>>(x.ids, w.embed.codes, w.embed.scales, w.embed.scale, out, H,
-                                            normalized, pre, nullptr);
+        int skip = normalized ? 0 : taps->skip;
+        tf_mg_embed_nvfp4<<<m - skip, 256, 0, s>>>(x.ids + skip, w.embed.codes, w.embed.scales, w.embed.scale, out,
+                                                   H, normalized, pre, x.nonfinite);
     };
     if (taps && taps->raw_embed)
         embed(taps->raw_embed, 0);
@@ -163,7 +210,11 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
             prefill(s, hidden, x.act, m, H, qkvg);
         else
             decode(s, x.x, m, H, qkvg);
-        attention(s, x, slot.kv[i], w.freq, sliding(i), pos, m, !large);
+        if (verify && verify->events)
+            GLIMMER_CUDA(cudaEventRecord(verify->events[2 * i], s));
+        attention(s, x, slot.kv[i], w.freq, sliding(i), pos, m, !large, verify, i);
+        if (verify && verify->events)
+            GLIMMER_CUDA(cudaEventRecord(verify->events[2 * i + 1], s));
         if (large) {
             tf_mg_quant4_dyn_bf16<<<m, 256, 0, s>>>(x.attn, x.a, x.sa, x.act, Q);
             prefill(s, query, x.act, m, Q, {{l.o, x.sub}});
@@ -199,14 +250,15 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
             tf_mg_postnorm_add_rmsnorm<<<m, 256, 0, s>>>(x.h, x.sub, l.post_ff, next, x.x, H, post, pre, 1);
         if (taps)
             for (int t = 0; t < 5; ++t)
-                if (i == tap_layers[t] && taps->hidden[t])
-                    GLIMMER_CUDA(
-                        cudaMemcpyAsync(taps->hidden[t], x.h, m * H * sizeof(Bf), cudaMemcpyDeviceToDevice, s));
+                if (i == tap_layers[t] && taps->hidden)
+                    GLIMMER_CUDA(cudaMemcpy2DAsync(taps->hidden + t * H, 5 * H * sizeof(Bf), x.h + taps->skip * H,
+                                                   H * sizeof(Bf), H * sizeof(Bf), m - taps->skip,
+                                                   cudaMemcpyDeviceToDevice, s));
     }
+    if (verify && verify->events)
+        GLIMMER_CUDA(cudaEventRecord(verify->events[2 * layers], s));
     if (head)
-        project(s, vocab / 64, 17408, tf_mg_w4a16_head_softcap16_f16, u16(x.x + (m - 1) * H), w.head.codes,
-                w.head.scales, w.head.scale, 0.19611613513818404f, 20.f, x.logits, static_cast<uint32_t*>(nullptr),
-                1, vocab, vocab, H, H, 1);
+        lm_head(s, w.head, x.x + (verify ? 0 : m - 1) * H, x.logits, x.nonfinite, verify ? m : 1);
     GLIMMER_CUDA(cudaGetLastError());
 }
 } // namespace glimmer

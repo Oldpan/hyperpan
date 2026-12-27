@@ -81,13 +81,14 @@ struct Prefix {
     std::vector<int> tokens;
     string salt;
     uint64_t last = 0;
+    int high_water_mark = 0;
     int match(std::span<const int> ids, string_view key) const {
         if (salt != key)
             return 0;
         auto [a, b] = std::ranges::mismatch(ids.first(ids.size() - 1), tokens);
         int count = int(a - ids.begin());
         // The earliest key required for continuation must still reside in the sliding ring.
-        if (tokens.size() > size_t(count + page * ring - window))
+        if (high_water_mark > count + page * ring - window)
             return 0;
         return count;
     }
@@ -249,6 +250,8 @@ template <class Backend> struct Service {
             ~Active() { index = -1; }
         } reset{active};
         auto& prefix = prefixes[slot];
+        if (!matched)
+            prefix.high_water_mark = 0;
         prefix.tokens.clear(); // a failed or cancelled launch must not advertise a stale prefix
         auto cancelled = [&] { return res.cancelled() || stopping; };
         auto logits = engine.run(slot, matched, std::span(prompt).subspan(matched), {.cancelled = cancelled});
@@ -302,8 +305,10 @@ template <class Backend> struct Service {
             }
             if (!raw)
                 parser.finish();
-            if (cache)
-                prefix = {std::move(prompt), std::move(salt), serial};
+            if (cache) {
+                int end = std::max(prefix.high_water_mark, int(prompt.size()));
+                prefix = {std::move(prompt), std::move(salt), serial, end};
+            }
             out.finish({.reason = ended ? "stop" : "length",
                         .prompt_tokens = prompt_n,
                         .cached_tokens = matched,

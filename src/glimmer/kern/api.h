@@ -43,17 +43,25 @@ struct Workspace {
     int *pos{}, *ids{};
     Bf *h{}, *x{}, *sub{}, *q{}, *k{}, *v{}, *gate{}, *attn{}, *q_norm{}, *kv_out{};
     Bf *up{}, *ff_gate{}, *middle{}, *logits{};
+    uint32_t* nonfinite{};
     uint8_t *a{}, *sa{}, *y{}, *sy{};
     float *act{}, *po{}, *pm{}, *pl{};
     void* blocks{};
 };
-// Optional device outputs, each [rows,H] BF16. The graph path never allocates tap storage.
+// Raw embeddings [rows,H] are optional. The five BF16 residuals are interleaved per token.
 struct Taps {
     Bf* raw_embed{};
-    Bf* hidden[5]{};
+    Bf* hidden{};
+    int skip{};
+};
+struct Verify {
+    int streams, width;
+    const Slot* slots[4];
+    uint64_t* ancestors;
+    cudaEvent_t* events{};
 };
 void initialize();
 void pack(cudaStream_t s, const Linear& w, const uint8_t* codes, const uint8_t* scales, bool mma);
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int rows, bool head,
-             const Taps* taps = nullptr);
+             const Taps* taps = nullptr, const Verify* verify = nullptr);
 } // namespace glimmer

@@ -969,3 +969,59 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_bf16_tma(
     __trap();
 #endif
 }
+
+extern "C" __global__ void __launch_bounds__(128, 1) tf_mg_w4a16_decode_many64_s4_f16_mma4(
+    const uint16_t* __restrict__ x, W4A16PrefillParts parts, int M, int K, int ldx, int group
+) { w4a16_decode_many_f16_impl<64, 64, 4, true>(x, parts, M, K, ldx, group); }
+
+// BM=32 BN=128 W=8 S=4 mma4 decode (231 GB/s at M=32 mlp_gate|up & mlp_down!).
+extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_w4a16_decode_many32_bn128_w8_f16_mma4(
+    const uint16_t* __restrict__ x, W4A16PrefillParts parts, int M, int K, int ldx, int group
+) {
+    (void)group;
+    qmm_frag::grid_launch();
+    const int m_tiles = (M + 31) / 32;
+    const int gct = static_cast<int>(blockIdx.x) / m_tiles;
+    const int m0 = (static_cast<int>(blockIdx.x) % m_tiles) * 32;
+    int pi = 0;
+#pragma unroll
+    for (int p = 0; p < 4; ++p) {
+        if (p < parts.count && gct < parts.p[p].first_ct + parts.p[p].col_tiles) { pi = p; break; }
+    }
+    const W4A16PrefillPart pt = parts.p[pi];
+    const int n0 = (gct - pt.first_ct) * 128;
+    w4a16_decode_f16_body<32, 128, 4, true, false, 8>(
+        x, pt.w, pt.bs, pt.out, pt.scale, M, pt.N, pt.npad, K, ldx, m0, n0);
+}
+extern "C" __global__ void __launch_bounds__(128, 2) tf_mg_w4a16_head_softcap32_f16(
+    const uint16_t* __restrict__ x, const unsigned char* __restrict__ w, const uint8_t* __restrict__ bs,
+    float scale, float out_mult, float softcap, __nv_bfloat16* __restrict__ out, uint32_t* __restrict__ nonfinite_out,
+    int M, int N, int npad, int K, int ldx, int group
+) {
+    qmm_frag::grid_launch();
+    const int2 at = qmm_frag::tile_of(blockIdx.x, M, N, 32, 64, group);
+    w4a16_decode_f16_body<32, 64, 4, false, true>(x, w, bs, out, scale, M, N, npad, K, ldx, at.x, at.y, out_mult, softcap, nonfinite_out);
+}
+
+extern "C" __global__ void __launch_bounds__(128, 3) tf_mg_w4a16_head_softcap64_f16(
+    const uint16_t* __restrict__ x, const unsigned char* __restrict__ w, const uint8_t* __restrict__ bs,
+    float scale, float out_mult, float softcap, __nv_bfloat16* __restrict__ out, uint32_t* __restrict__ nonfinite_out,
+    int M, int N, int npad, int K, int ldx, int group
+) {
+    qmm_frag::grid_launch();
+    const int2 at = qmm_frag::tile_of(blockIdx.x, M, N, 64, 64, group);
+    w4a16_decode_f16_body<64, 64, 3, false, true>(x, w, bs, out, scale, M, N, npad, K, ldx, at.x, at.y, out_mult, softcap, nonfinite_out);
+}
+
+extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_w4a16_head_softcap32_bn128_w8_f16(
+    const uint16_t* __restrict__ x, const unsigned char* __restrict__ w, const uint8_t* __restrict__ bs,
+    float scale, float out_mult, float softcap, __nv_bfloat16* __restrict__ out, uint32_t* __restrict__ nonfinite_out,
+    int M, int N, int npad, int K, int ldx, int group
+) {
+    (void)group;
+    qmm_frag::grid_launch();
+    const int m_tiles = (M + 31) / 32;
+    const int n0 = (static_cast<int>(blockIdx.x) / m_tiles) * 128;
+    const int m0 = (static_cast<int>(blockIdx.x) % m_tiles) * 32;
+    w4a16_decode_f16_body<32, 128, 4, false, true, 8>(x, w, bs, out, scale, M, N, npad, K, ldx, m0, n0, out_mult, softcap, nonfinite_out);
+}
