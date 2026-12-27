@@ -72,6 +72,8 @@ struct RequestState {
     int matched = 0, prompt_n = 0, watermark = 0, first = 0, ring_first = 0;
     Step step{};
     uint64_t serial = 0;
+    int tma = 0;
+    bool stop_eot = true;
 };
 
 template <class Backend> class Scheduler {
@@ -122,6 +124,8 @@ template <class Backend> class Scheduler {
             ++restores;
         }
         job.step = {slot, match, -1, job.sampler.options()};
+        job.step.sampling.stop_eot = job.stop_eot;
+        job.tma = std::min(match, p.tma);
         job.matched = match;
         job.watermark = match ? p.high_water_mark : 0;
         job.first = match ? p.draft_first : 0;
@@ -149,7 +153,7 @@ template <class Backend> class Scheduler {
                  job.salt,
                  job.serial,
                  end,
-                 tma_end(job.prompt_n, options.w4a16_prefill),
+                 job.tma,
                  job.first,
                  std::max(job.ring_first, end - window)};
         saved_bytes += snap.bytes;
@@ -163,7 +167,7 @@ template <class Backend> class Scheduler {
                            std::move(j->salt),
                            j->serial,
                            j->watermark,
-                           tma_end(j->prompt_n, options.w4a16_prefill),
+                           j->tma,
                            j->first,
                            j->ring_first};
         }
@@ -187,6 +191,8 @@ template <class Backend> class Scheduler {
         int limit = options.w4a16_prefill ? 64 : chunk;
         int n = std::min(left, limit - s.position % limit);
         int token = engine.prefill(s, std::span(j->prompt).subspan(s.position, n), left, j->retain_context);
+        if (prefill_tma(s.position, left, options.w4a16_prefill))
+            j->tma = s.position + n;
         prefilled += n;
         s.position += n;
         j->watermark = std::max(j->watermark, s.position);

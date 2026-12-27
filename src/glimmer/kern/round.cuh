@@ -122,6 +122,11 @@ void append(cudaStream_t s, const DraftWeights& a, const float* freq, Workspace 
         tf_mg_commit_context<<<rows, dk / 8, 0, s>>>(d, i, prompt);
     }
 }
+void ring_attention(cudaStream_t s, DraftWorkspace d, Bf* out, int i, int streams) {
+    tf_mg_df2_ring_attn<<<dim3(streams, 8), 128, 16384, s>>>(
+        d.query, d.key, d.v, d.input->rings[i], d.input->lengths, d.input->begins, out, scale_attn, window - 1,
+        draft_ring, 32, 8, block, 0, 1);
+}
 void draft_pass(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspace x, DraftWorkspace d,
                 int streams) {
     int rows = streams * block;
@@ -145,9 +150,7 @@ void draft_pass(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspa
         decode(s, x.sub, rows, H, {{l.q, x.q}, {l.k, d.k}, {l.v, d.v}});
         norm_rope(s, rows, 32, l.qn, w.freq, d.positions, x.q, x.x, d.query);
         norm_rope(s, rows, 8, l.kn, w.freq, d.positions, d.k, x.x, d.key);
-        tf_mg_df2_ring_attn<<<dim3(streams, 8), 128, 16384, s>>>(
-            d.query, d.key, d.v, d.input->rings[i], d.input->lengths, d.input->begins, x.attn, scale_attn, window,
-            draft_ring, 32, 8, block, 0, 1);
+        ring_attention(s, d, x.attn, i, streams);
         decode(s, x.attn, rows, Q, {{l.o, x.sub}});
         conv(l.attention, x.sub, x.x, x.h);
         std::swap(x.h, x.x);

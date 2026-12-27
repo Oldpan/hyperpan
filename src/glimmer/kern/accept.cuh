@@ -68,26 +68,97 @@ extern "C" __global__ void tf_mg_sample(DraftWorkspace d, const int* positions, 
     d.samples[row] = answer;
 }
 
-// Unbounded top-k and unusually wide nuclei use a radix search on the
-// ordered (BF16 logit, inverted ID) key. No vocabulary transfer or host sort.
-__device__ __forceinline__ uint64_t ordered(Bf v, int id) {
+// BF16 order, with equal zeros sorted by token ID. Use integer additions
+// for reproducible parallel histograms. Even vocab * 2^46 fits in 64 bits.
+__device__ __forceinline__ unsigned ordered(Bf v) {
     unsigned u = __bfloat16_as_ushort(v);
-    unsigned key = (u & 32768) ? (u ^ 65535) : (u ^ 32768);
-    return (uint64_t(key) << 18) | (262143 - id);
+    if (u == 0x8000)
+        u = 0;
+    return (u & 32768) ? (u ^ 65535) : (u ^ 32768);
 }
-__device__ __forceinline__ double sum256(double value) {
-    __shared__ double tmp[8];
-    int t = threadIdx.x;
-    for (int bit = 16; bit; bit /= 2)
-        value += __shfl_xor_sync(~0u, value, bit);
-    if (!(t % 32))
-        tmp[t / 32] = value;
+struct Cut {
+    unsigned key, id;
+    __device__ bool includes(unsigned k, unsigned i) const { return k > key || (k == key && i <= id); }
+};
+using Mass = unsigned long long;
+template <bool weighted>
+__device__ __forceinline__ Cut threshold(const Bf* v, const SelectStreamParam& p, float vmax, Cut cap) {
+    __shared__ Mass bins[256], remaining;
+    __shared__ unsigned selected, last;
+    const unsigned tid = threadIdx.x;
+    // Refine just the winning high byte. A mass is the FP32 probability
+    // relative to the maximum, rounded to a common fixed-point scale.
+    auto weight = [&](Bf value) -> Mass {
+        if constexpr (!weighted)
+            return 1;
+        return __float2ull_rn(expf((float(value) - vmax) / p.temperature) * 0x1p46f);
+    };
+    unsigned prefix = 0;
+#pragma unroll
+    for (int shift = 8; shift >= 0; shift -= 8) {
+        bins[tid] = 0;
+        __syncthreads();
+        for (unsigned i = tid; i < vocab; i += 256) {
+            Bf value = v[i];
+            unsigned key = ordered(value);
+            if ((!shift && (key >> 8) != prefix) || !cap.includes(key, i))
+                continue;
+            Mass w = weight(value);
+            unsigned peers = __match_any_sync(__activemask(), key);
+            if (w && int(tid % 32) == __ffs(peers) - 1)
+                atomicAdd(&bins[(key >> shift) & 255], w * __popc(peers));
+        }
+        __syncthreads();
+        if (!tid) {
+            if (shift) {
+                if constexpr (weighted) {
+                    Mass total = 0;
+                    for (int i = 0; i < 256; ++i)
+                        total += bins[i];
+                    remaining = __double2ull_ru(double(total) * p.top_p);
+                } else
+                    remaining = p.top_k;
+            }
+            Mass need = remaining;
+            for (int i = 255; i >= 0; --i) {
+                if (bins[i] >= need) {
+                    selected = i;
+                    remaining = need;
+                    break;
+                }
+                need -= bins[i];
+            }
+        }
+        __syncthreads();
+        prefix = (prefix << 8) | selected;
+        __syncthreads();
+    }
+    // Count matches in contiguous token ranges with coalesced warp loads.
+    constexpr unsigned tile = 800;
+    for (unsigned bin = tid / 32; bin < 256; bin += 8) {
+        unsigned count = 0;
+        for (unsigned i = bin * tile + tid % 32; i < (bin + 1) * tile; i += 32)
+            count += __popc(__ballot_sync(~0u, i < vocab && ordered(v[i]) == prefix && cap.includes(prefix, i)));
+        if (!(tid % 32))
+            bins[bin] = count;
+    }
     __syncthreads();
-    value = tmp[t % 8];
-    for (int bit = 4; bit; bit /= 2)
-        value += __shfl_xor_sync(~0u, value, bit);
+    if (!tid) {
+        unsigned bits = prefix ^ (prefix & 32768 ? 32768 : 65535);
+        Mass w = weight(__ushort_as_bfloat16(bits));
+        unsigned rank = (remaining + w - 1) / w;
+        unsigned bin = 0;
+        while (bin < 255 && rank > bins[bin])
+            rank -= bins[bin++];
+        last = cap.id;
+        for (unsigned i = bin * tile; i < min(unsigned(vocab), (bin + 1) * tile); ++i)
+            if (ordered(v[i]) == prefix && !--rank) {
+                last = i;
+                break;
+            }
+    }
     __syncthreads();
-    return value;
+    return {prefix, last};
 }
 extern "C" __global__ void tf_mg_sample_wide(DraftWorkspace d, const int* positions, const Bf* logits,
                                              const uint32_t* flags, int width) {
@@ -98,42 +169,17 @@ extern "C" __global__ void tf_mg_sample_wide(DraftWorkspace d, const int* positi
         return;
     auto v = logits + size_t(row) * vocab;
     float vmax = d.values[row * 64];
-    uint64_t cutoff = 0;
-    if (p.top_k && p.top_k < vocab) {
-        for (int bit = 33; bit >= 0; --bit) {
-            uint64_t probe = cutoff | (1ull << bit);
-            int count = 0;
-            for (int i = tid; i < vocab; i += 256)
-                count += ordered(v[i], i) >= probe;
-            if (sum256(count) >= p.top_k)
-                cutoff = probe;
-        }
-    }
-    if (p.top_p < 1) {
-        double sum = 0;
-        for (int i = tid; i < vocab; i += 256)
-            if (ordered(v[i], i) >= cutoff)
-                sum += exp(double(float(v[i]) - vmax) / p.temperature);
-        double limit = sum256(sum) * p.top_p;
-        uint64_t nucleus = 0;
-        for (int bit = 33; bit >= 0; --bit) {
-            uint64_t probe = nucleus | (1ull << bit);
-            double mass = 0;
-            for (int i = tid; i < vocab; i += 256)
-                if (ordered(v[i], i) >= probe)
-                    mass += exp(double(float(v[i]) - vmax) / p.temperature);
-            if (sum256(mass) >= limit)
-                nucleus = probe;
-        }
-        if (nucleus > cutoff)
-            cutoff = nucleus;
-    }
+    Cut cutoff{0, vocab - 1};
+    if (p.top_k && p.top_k < vocab)
+        cutoff = threshold<false>(v, p, vmax, cutoff);
+    if (p.top_p < 1)
+        cutoff = threshold<true>(v, p, vmax, cutoff);
     __shared__ float scores[256];
     __shared__ int ids[256];
     float best = -CUDART_INF_F;
     int id = vocab;
     for (int i = tid; i < vocab; i += 256)
-        if (ordered(v[i], i) >= cutoff) {
+        if (cutoff.includes(ordered(v[i]), i)) {
             float score = race(float(v[i]) - vmax, p, positions[row] + 1, i);
             if (score > best) {
                 best = score;
@@ -173,7 +219,7 @@ extern "C" __global__ void tf_mg_accept(DraftWorkspace d, int width, bool draft)
         result.row[i] = node;
         result.token[i] = token;
         result.n = i + 1;
-        if (token == 200001 || token == 200008)
+        if (token == 200001 || (token == 200008 && d.input->stop_eot[j]))
             break;
         int child = 0;
         for (int k = node; k < count; ++k)

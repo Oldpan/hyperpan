@@ -265,6 +265,62 @@ void vocabulary_tail() {
     wide.compare(d.samples[0], n - 64);
     wide.compare(d.samples[1], -1);
     wide.finish(0);
+    p.top_p = .95f;
+    flags[1] = 0;
+    for (int row = 0; row < rows; ++row) {
+        pos[row] = row + 910;
+        d.values[row * 64] = 0;
+        std::fill_n(logits + row * n, n, Bf(0.f));
+    }
+    cudaEvent_t start, stop;
+    GLIMMER_CUDA(cudaEventCreate(&start));
+    GLIMMER_CUDA(cudaEventCreate(&stop));
+    Test nucleus{"Wide BF16 p=.95 uniform mass and stable ID tie cutoff"};
+    for (int top_k : {0, 120}) {
+        p.top_k = top_k;
+        tf_mg_sample_wide<<<rows, 256>>>(d, pos, logits, flags, rows);
+        sync();
+        GLIMMER_CUDA(cudaEventRecord(start));
+        for (int i = 0; i < 10; ++i)
+            tf_mg_sample_wide<<<rows, 256>>>(d, pos, logits, flags, rows);
+        GLIMMER_CUDA(cudaEventRecord(stop));
+        sync();
+        float ms;
+        GLIMMER_CUDA(cudaEventElapsedTime(&ms, start, stop));
+        std::printf("wide rows=64 top_k=%d top_p=0.95 ms=%.4f\n", top_k, ms / 10);
+        int bound = int(std::ceil((top_k ? top_k : n) * double(p.top_p)));
+        for (int i = 0; i < rows; ++i)
+            nucleus.compare(d.samples[i] >= 0 && d.samples[i] < bound, 1);
+    }
+    GLIMMER_CUDA(cudaEventDestroy(start));
+    GLIMMER_CUDA(cudaEventDestroy(stop));
+    nucleus.finish(0);
+}
+void draft_window() {
+    Buffers b;
+    auto q = b.get<Bf>(block * Q), out = b.get<Bf>(block * Q);
+    auto k = b.get<Bf>(draft_ring * dk), v = b.get<Bf>(draft_ring * dk);
+    DraftWorkspace d{};
+    d.input = b.get<RoundInput>(1);
+    d.query = q;
+    d.key = d.v = k;
+    auto table = d.input->rings[0];
+    auto lens = d.input->lengths, begins = d.input->begins;
+    std::fill_n(q, block * Q, Bf(0));
+    std::fill_n(k, draft_ring * dk, Bf(0));
+    std::fill_n(v, draft_ring * dk, Bf(0));
+    *lens = window - 1;
+    constexpr int base = draft_ring + 120;
+    *begins = (base - *lens) % draft_ring;
+    std::fill_n(v + *begins * dk, dk, Bf(2048));
+    table[0] = reinterpret_cast<long long>(k);
+    table[1] = reinterpret_cast<long long>(v);
+    ring_attention(nullptr, d, out, 0, 1);
+    sync();
+    Test t{"DFlash wrapped ring at base > 2048 excludes distance 2048"};
+    for (int i = 0; i < block * Q; ++i)
+        t.compare(float(reinterpret_cast<__half*>(out)[i]), i < Q ? 2048.f / (2047 + block) : 0.f);
+    t.finish(.002f);
 }
 void conv_case() {
     Buffers b;
@@ -322,6 +378,18 @@ void tree_case() {
     t.compare(pos[3], 513);
     t.compare(d.ancestors[3], 13);
     t.finish(0);
+    tree.tokens[1] = d.samples[0] = 200008;
+    Test stop{"EOT terminates chat but permits raw completion continuation"};
+    for (bool enabled : {false, true}) {
+        d.input->stop_eot[0] = enabled;
+        tf_mg_accept<<<1, 1>>>(d, 4, true);
+        sync();
+        stop.compare(path.n, enabled ? 1 : 3);
+    }
+    stop.finish(0);
+    d.input->stop_eot[0] = false;
+    tf_mg_accept<<<1, 1>>>(d, 4, true);
+    sync();
     constexpr int n = 4, planes = 4;
     AttnSegs sg{};
     int* pt = b.get<int>(2);
@@ -464,6 +532,7 @@ int main() try {
         for (bool fp8 : {true, false})
             glimmer::attention_case(swa, fp8);
     glimmer::vocabulary_tail();
+    glimmer::draft_window();
     glimmer::conv_case();
     glimmer::tree_case();
     glimmer::selector_case();

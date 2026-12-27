@@ -64,6 +64,8 @@ Config parse(int argc, char** argv) {
             cfg.options.drafter = value();
         else if (opt == "--no-draft")
             cfg.options.drafter.clear();
+        else if (opt == "--copy-wide")
+            require(value() == "0", "Copy drafting disabled in this build");
         else if (opt == "--profile-rounds")
             cfg.options.profile = true;
         else if (opt == "--mempool-warm-mib")
@@ -84,7 +86,7 @@ Config parse(int argc, char** argv) {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
                          "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph] "
-                         "[--drafter PATH | --no-draft] [--mempool-warm-mib 2048] [--profile-rounds]\n";
+                         "[--drafter PATH | --no-draft] [--copy-wide 0] [--mempool-warm-mib 2048] [--profile-rounds]\n";
             std::exit(0);
         } else
             throw std::invalid_argument("Unknown option " + string(opt));
@@ -205,6 +207,15 @@ template <class Backend> struct Service {
             req = translated.root();
         }
         const bool raw = api == Api::completions;
+        auto stops = req["stop_token_ids"];
+        require(stops.is_null() || stops.is_array(), "stop_token_ids must be an array");
+        std::vector<int> stop_ids;
+        for (auto value : stops.items()) {
+            require(value.is_int64(), "Invalid stop token ID");
+            stop_ids.push_back(integer(value, 0, 0, vocab - 1));
+        }
+        auto requested = [&](int id) { return std::ranges::find(stop_ids, id) != stop_ids.end(); };
+        const bool stop_eot = !raw || requested(eot);
         string recipient;
         std::vector<int> prompt;
         if (raw) {
@@ -268,7 +279,7 @@ template <class Backend> struct Service {
                                  int token = draw.id;
                                  ++n;
                                  auto bytes = tok.bytes(token);
-                                 ended = (token == eot || token == eos);
+                                 ended = token == eos || (stop_eot && token == eot) || requested(token);
                                  if (token < bos && !raw && parser.in_reasoning())
                                      ++thought;
                                  if (token < bos && (raw || parser.visible()))
@@ -288,6 +299,7 @@ template <class Backend> struct Service {
                                  return ended || out.done() || n == max_tokens;
                              }};
             // A one-token, uncached request never enters the draft block.
+            job.stop_eot = stop_eot;
             job.retain_context = cache || max_tokens > 1;
             scheduler.submit(job);
             if (cancelled()) {

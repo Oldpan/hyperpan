@@ -1,6 +1,10 @@
 # Match the GB10 reference's fused arithmetic. Other directories retain Hyperpan's --fmad=false.
 get_directory_property(glimmer_options COMPILE_OPTIONS)
 list(REMOVE_ITEM glimmer_options "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+option(HYPERPAN_GLIMMER_LINEINFO "Keep CUDA line information for Glimmer profiling" OFF)
+if(NOT HYPERPAN_GLIMMER_LINEINFO)
+    list(REMOVE_ITEM glimmer_options "$<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>")
+endif()
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "${glimmer_options}")
 add_library(glimmer_engine STATIC kern/kernels.cu load/weights.cpp engine/engine.cpp engine/round.cpp)
 target_include_directories(glimmer_engine PRIVATE kern/tensorfold)

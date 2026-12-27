@@ -101,6 +101,7 @@ void Engine::upload(std::span<const Step> steps, int width) {
     for (size_t j = 0; j < steps.size(); ++j) {
         auto [slot, base, anchor, opts] = steps[j];
         auto& p = m.params[j];
+        m.stop_eot[j] = opts.stop_eot;
         p.first_pos = base + 1;
         p.seed = opts.seed;
         p.anchor = anchor;
@@ -157,7 +158,7 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     Taps taps{nullptr, d_.taps, skip};
     bool capture = retain_context && d_.taps && skip < m;
     forward(s, w_, slot, x, pos, m, m == remaining, capture ? &taps : nullptr, nullptr,
-            !options_.w4a16_prefill && pos % chunk + remaining > 64);
+            prefill_tma(pos, remaining, options_.w4a16_prefill));
     if (capture)
         absorb(s, a_, w_.freq, x, d_, ring_base(step.slot), pos + skip, m - skip);
     if (m != remaining) {
@@ -179,7 +180,7 @@ Round Engine::round(std::span<const Step> steps) {
     auto start = Clock::now();
     int count = int(steps.size());
     require(count >= 1 && count <= 4, "Invalid decode batch");
-    int width = count == 1 ? 64 : count == 2 ? 32 : 16;
+    int width = count == 1 ? 64 : count <= 3 ? 16 : 8;
     bool lp = false, wide = false;
     int room = options_.ctx;
     for (auto& step : steps) {

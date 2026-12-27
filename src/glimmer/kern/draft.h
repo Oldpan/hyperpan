@@ -55,6 +55,7 @@ struct RoundInput {
     SelectStreamParam params[4];
     long long rings[5][8];
     int lengths[4], begins[4];
+    bool stop_eot[4];
 };
 struct ResultPath {
     int n, offered;

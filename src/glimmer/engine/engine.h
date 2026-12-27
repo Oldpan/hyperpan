@@ -28,11 +28,16 @@ struct RunOptions {
     std::function<bool()> cancelled;
 };
 
+// Cached suffixes use the same projection as their original prompt chunk.
+inline bool prefill_tma(int pos, int remaining, bool w4) {
+    return !w4 && pos % chunk + remaining > 64;
+}
 struct Sampling {
     uint64_t seed;
     float temperature, top_p;
     int top_k;
     bool logprobs;
+    bool stop_eot = true;
     bool sampled() const { return temperature > 0 && top_k != 1 && top_p > 0; }
     bool wide() const { return sampled() && (!top_k || top_k > 64); }
 };
