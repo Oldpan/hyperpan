@@ -178,7 +178,7 @@ void sample_rows(cudaStream_t s, Workspace x, DraftWorkspace d, int streams, int
     top64(s, x.logits, d, rows, 0);
     tf_mg_sample<<<rows, 32, 0, s>>>(d, x.pos, x.nonfinite, width);
     if (wide)
-        tf_mg_sample_wide<<<rows, 256, 0, s>>>(d, x.pos, x.logits, width);
+        tf_mg_sample_wide<<<rows, 256, 0, s>>>(d, x.pos, x.logits, x.nonfinite, width);
     tf_mg_accept<<<streams, 1, 0, s>>>(d, width, draft);
 }
 void compact(cudaStream_t s, Workspace x, DraftWorkspace d, Batch b) {

@@ -89,17 +89,17 @@ void decode(cudaStream_t s, const Bf* in, int m, int k, std::initializer_list<Pr
             kernel, u16(in), p, m, k, k, 1);
 }
 
-void lm_head(cudaStream_t s, const Linear& w, Bf* in, Bf* logits, uint32_t* flags, int m, float cap = 20.f) {
+void lm_head(cudaStream_t s, const Linear& w, Bf* in, Bf* logits, uint32_t* flags, int m) {
     bool wide = m > 16 && m <= 32;
     auto kernel = m <= 16 ? tf_mg_w4a16_head_softcap16_f16
                   : wide  ? tf_mg_w4a16_head_softcap32_bn128_w8_f16
                           : tf_mg_w4a16_head_softcap64_f16;
-    GLIMMER_CUDA(fp4::gpu::launch_pdl(kernel, dim3(div_up(vocab, wide ? 128 : 64)), dim3(wide ? 256 : 128),
+    GLIMMER_CUDA(fp4::gpu::launch_pdl(kernel, dim3(div_up(w.n, wide ? 128 : 64)), dim3(wide ? 256 : 128),
                                       m <= 16 ? 17408
                                       : wide  ? 34816
                                               : 31488,
-                                      s, u16(in), w.codes, w.scales, w.scale, cap > 0 ? 0.19611613513818404f : 1.f,
-                                      cap, logits, flags, m, vocab, vocab, H, H, 1));
+                                      s, u16(in), w.codes, w.scales, w.scale, 0.19611613513818404f, 20.f, logits,
+                                      flags, m, w.n, w.n, w.k, w.k, 1));
 }
 
 void prefill(cudaStream_t s, const Maps& t, float* act, int m, int k, std::initializer_list<Projection> list) {

@@ -89,10 +89,12 @@ __device__ __forceinline__ double sum256(double value) {
     __syncthreads();
     return value;
 }
-extern "C" __global__ void tf_mg_sample_wide(DraftWorkspace d, const int* positions, const Bf* logits, int width) {
+extern "C" __global__ void tf_mg_sample_wide(DraftWorkspace d, const int* positions, const Bf* logits,
+                                             const uint32_t* flags, int width) {
     int row = blockIdx.x, tid = threadIdx.x;
     auto& p = d.input->params[row / width];
-    if (!p.is_sampled || p.top_p <= 0 || (p.top_k && p.top_k <= 64) || d.candidates[row * 64] >= vocab)
+    if (flags[row] || !p.is_sampled || p.top_p <= 0 || (p.top_k && p.top_k <= 64) ||
+        d.candidates[row * 64] >= vocab)
         return;
     auto v = logits + size_t(row) * vocab;
     float vmax = d.values[row * 64];

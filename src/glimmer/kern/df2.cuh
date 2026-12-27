@@ -297,7 +297,6 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
     float reg_cut = sm_cut;
     uint32_t reg_id_cut = sm_id_cut;
 
-
     auto push = [&](float v, uint32_t id) {
         if (!isfinite(v)) { nonfinite = 1; return; }
         if (v > reg_cut || (v == reg_cut && id < reg_id_cut)) {
@@ -306,6 +305,8 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
         }
     };
 
+    // All warps must finish reading bn before the next component's
+    // atomic increments. Otherwise a single warp can enter compact alone.
     for (int base = seed_end; base < v4_hi; base += 256) {
         const int i = base + t;
         float4 q;
@@ -322,13 +323,13 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
         }
         if (__syncthreads_or(any)) {
             if (valid) push(q.x, b0 + 0);
-            __syncthreads(); if (bn >= 256) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
+            __syncthreads(); if (__syncthreads_or(bn >= 256)) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
             if (valid) push(q.y, b0 + 1);
-            __syncthreads(); if (bn >= 256) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
+            __syncthreads(); if (__syncthreads_or(bn >= 256)) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
             if (valid) push(q.z, b0 + 2);
-            __syncthreads(); if (bn >= 256) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
+            __syncthreads(); if (__syncthreads_or(bn >= 256)) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
             if (valid) push(q.w, b0 + 3);
-            __syncthreads(); if (bn >= 256) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
+            __syncthreads(); if (__syncthreads_or(bn >= 256)) { compact(); reg_cut = sm_cut; reg_id_cut = sm_id_cut; }
         }
     }
     if (sp == n_splits - 1) {

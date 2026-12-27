@@ -86,7 +86,7 @@ void run(const fs::path& model, const fs::path& assistant) {
                 auto& result = r.output.path[j];
                 ++q.rounds;
                 q.offered += result.offered;
-                q.accepted += result.n - 1;
+                q.accepted += std::min<int>(result.n - 1, 64 - int(q.ids.size()));
                 q.step.position += result.n;
                 for (int i = 0; i < result.n && !q.done; ++i)
                     q.add(result.token[i]);

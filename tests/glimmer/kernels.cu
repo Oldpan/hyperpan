@@ -213,6 +213,59 @@ void attention_case(bool swa, bool fp8) {
         z.compare(float(reinterpret_cast<__half*>(x.attn)[j]), average(base + rows + 1));
     z.finish(.003);
 }
+void vocabulary_tail() {
+    Buffers b;
+    constexpr int k = 256, n = vocab, rows = 64;
+    auto codes = b.get<uint8_t>(size_t(n) * k / 2), scales = b.get<uint8_t>(size_t(n) * k / 16);
+    Linear w{
+        Precision::w4a16, b.get<uint8_t>(size_t(n) * k / 2), b.get<uint8_t>(size_t(n) * k / 16), 1.f, 0, n, k};
+    std::fill_n(codes, n * k / 2, 0);
+    std::fill_n(codes + (n - 64) * k / 2, 64 * k / 2, 0x22);
+    std::fill_n(scales, n * k / 16, 0x38);
+    auto x = b.get<__half>(rows * k);
+    std::fill_n(x, rows * k, __float2half_rn(1.f));
+    auto logits = b.get<Bf>(rows * n);
+    auto flags = b.get<uint32_t>(rows);
+    std::fill_n(flags, rows, 0);
+    pack(nullptr, w, codes, scales, false);
+    sync();
+    DraftWorkspace d{};
+    d.input = b.get<RoundInput>(1);
+    *d.input = {};
+    d.partial = b.get<float>(rows * 256);
+    d.indices = b.get<uint32_t>(rows * 256);
+    d.values = b.get<float>(rows * 64);
+    d.candidates = b.get<uint32_t>(rows * 64);
+    d.samples = b.get<int>(rows);
+    int* pos = b.get<int>(rows);
+    std::fill_n(pos, rows, 120);
+    Test test{"Multi-row head and stable top-64 across the partial final vocabulary tile"};
+    for (int m : {16, 32, 64}) {
+        GLIMMER_CUDA(cudaMemset(logits, 0, size_t(m) * n * sizeof(Bf)));
+        lm_head(nullptr, w, reinterpret_cast<Bf*>(x), logits, flags, m);
+        top64(nullptr, logits, d, m, 0);
+        sync();
+        for (int i = 0; i < m; ++i) {
+            test.compare(flags[i], 0);
+            for (int j = 0; j < 64; ++j)
+                test.compare(d.candidates[i * 64 + j], n - 64 + j);
+        }
+    }
+    test.finish(0);
+    auto& p = d.input->params[0];
+    p.is_sampled = 1;
+    p.top_k = 0;
+    p.temperature = 1;
+    p.top_p = .001;
+    flags[1] = 1;
+    tf_mg_sample<<<2, 32>>>(d, pos, flags, 2);
+    tf_mg_sample_wide<<<2, 256>>>(d, pos, logits, flags, 2);
+    sync();
+    Test wide{"Unbounded nucleus tie order and nonfinite guard"};
+    wide.compare(d.samples[0], n - 64);
+    wide.compare(d.samples[1], -1);
+    wide.finish(0);
+}
 void conv_case() {
     Buffers b;
     constexpr int rows = 32, width = 64;
@@ -410,6 +463,7 @@ int main() try {
     for (bool swa : {true, false})
         for (bool fp8 : {true, false})
             glimmer::attention_case(swa, fp8);
+    glimmer::vocabulary_tail();
     glimmer::conv_case();
     glimmer::tree_case();
     glimmer::selector_case();
