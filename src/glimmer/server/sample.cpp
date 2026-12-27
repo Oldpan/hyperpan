@@ -22,14 +22,14 @@ double number(Value v, double fallback, double lo, double hi) {
 Sampler::Sampler(Value req)
     : temp(number(req["temperature"], 1, 0, 100)), p(number(req["top_p"], .95, 0, 1)),
       k(integer(req["top_k"], 64, 0, 202048)), count(integer(req["top_logprobs"], 0, 0, 20)),
-      rng(req["seed"].is_int64() ? uint64_t(req["seed"].as_int64()) : fp4::server::random_u64()),
+      seed(req["seed"].is_int64() ? uint64_t(req["seed"].as_int64()) : fp4::server::random_u64()), rng(seed),
       logprobs(req["logprobs"].as_bool() || req["logprobs"].is_number()) {
     if (req["logprobs"].is_number())
         count = integer(req["logprobs"], 0, 0, 20);
     require(req["seed"].is_null() || req["seed"].is_int64(), "Invalid seed");
     require(temp == 0 || temp >= 1e-6, "Invalid temperature");
 }
-Draw Sampler::next(std::span<const float> logits) {
+Draw Sampler::next(std::span<const float> logits, int chosen) {
     if (logits.empty())
         throw std::runtime_error("No logits");
     int n = int(logits.size()), keep = k ? std::min(k, n) : n;
@@ -44,11 +44,12 @@ Draw Sampler::next(std::span<const float> logits) {
         return {best, 0, {}};
     order.resize(n);
     std::iota(order.begin(), order.end(), 0);
-    int sorted = std::max(std::min(count, n), temp && k ? keep : 1);
+    bool sample = chosen < 0 && temp && p > 0;
+    int sorted = std::max(std::min(count, n), sample && k ? keep : 1);
     auto cmp = [&](int a, int b) { return logits[a] > logits[b] || (logits[a] == logits[b] && a < b); };
     // With no top-k, partition by cumulative mass. A full vocabulary sort
     // is unnecessary even for a nucleus close to 1.
-    if (!k && temp && p > 0 && p < 1) {
+    if (!k && sample && p < 1) {
         auto mass = [&](int id) { return std::exp((logits[id] - logits[best]) / temp); };
         double target = 0;
         for (int id : order)
@@ -72,8 +73,8 @@ Draw Sampler::next(std::span<const float> logits) {
     }
     if (k || logprobs)
         std::partial_sort(order.begin(), order.begin() + sorted, order.end(), cmp);
-    Draw draw{best, 0, {}};
-    if (temp && keep > 1 && p > 0) {
+    Draw draw{chosen < 0 ? best : chosen, 0, {}};
+    if (sample && keep > 1) {
         probs.resize(keep);
         double sum = 0;
         for (int i = 0; i < keep; ++i) {

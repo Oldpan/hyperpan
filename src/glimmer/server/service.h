@@ -1,5 +1,6 @@
 #pragma once
 #include "output.h"
+#include "scheduler.h"
 #include "src/glimmer/engine/engine.h"
 #include "src/server/util.h"
 #include "src/text/utf8.h"
@@ -38,6 +39,7 @@ struct Config {
 };
 Config parse(int argc, char** argv) {
     Config cfg;
+    cfg.options.mempool_warm_mib = 14336;
     for (int i = 1; i < argc; ++i) {
         string_view opt = argv[i];
         auto value = [&]() {
@@ -58,6 +60,14 @@ Config parse(int argc, char** argv) {
             cfg.options.ctx = std::stoi(value());
         else if (opt == "--slots")
             cfg.options.slots = std::stoi(value());
+        else if (opt == "--drafter")
+            cfg.options.drafter = value();
+        else if (opt == "--no-draft")
+            cfg.options.drafter.clear();
+        else if (opt == "--profile-rounds")
+            cfg.options.profile = true;
+        else if (opt == "--mempool-warm-mib")
+            cfg.options.mempool_warm_mib = std::stoi(value());
         else if (opt == "--kv-gib")
             cfg.options.kv_gib = std::stod(value());
         else if (opt == "--kv-bf16")
@@ -69,7 +79,8 @@ Config parse(int argc, char** argv) {
         else if (opt == "--help") {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
-                         "[--ctx 1048576] [--slots 1] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph]\n";
+                         "[--ctx 1048576] [--slots 1] [--kv-gib GiB] [--kv-bf16] [--prefill-w4a16] [--no-graph] "
+                         "[--drafter PATH | --no-draft] [--mempool-warm-mib 14336] [--profile-rounds]\n";
             std::exit(0);
         } else
             throw std::invalid_argument("Unknown option " + string(opt));
@@ -77,22 +88,6 @@ Config parse(int argc, char** argv) {
     cfg.options.kv_bytes();
     return cfg;
 }
-struct Prefix {
-    std::vector<int> tokens;
-    string salt;
-    uint64_t last = 0;
-    int high_water_mark = 0;
-    int match(std::span<const int> ids, string_view key) const {
-        if (salt != key)
-            return 0;
-        auto [a, b] = std::ranges::mismatch(ids.first(ids.size() - 1), tokens);
-        int count = int(a - ids.begin());
-        // The earliest key required for continuation must still reside in the sliding ring.
-        if (high_water_mark > count + page * ring - window)
-            return 0;
-        return count;
-    }
-};
 void error(Response& r, int status, string_view what) {
     string body;
     JsonOut(body)
@@ -114,13 +109,10 @@ template <class Backend> struct Service {
     Config config;
     Tokenizer tok;
     Backend engine;
-    std::mutex mutex;
-    std::vector<Prefix> prefixes;
-    std::atomic<int> active{-1};
-    std::atomic<uint64_t> requests{0}, prefilled{0}, generated{0}, hits{0};
+    Scheduler<Backend> scheduler;
     explicit Service(Config cfg)
         : config(std::move(cfg)), tok(config.dir), engine(config.dir, config.options),
-          prefixes(config.options.slots) {}
+          scheduler(engine, config.options) {}
     void info(Request& r, Response& res) {
         string body;
         auto& o = config.options;
@@ -140,15 +132,39 @@ template <class Backend> struct Service {
                 .end_obj();
         } else if (r.path == "/slots") {
             j.arr();
-            for (int i = 0; i < o.slots; ++i)
-                j.obj().kv_int("id", i).kv_int("n_ctx", o.ctx).kv_bool("is_processing", active == i).end_obj();
+            for (int i = 0; i < o.slots; ++i) {
+                auto& a = scheduler.stats[i];
+                j.obj()
+                    .kv_int("id", i)
+                    .kv_int("n_ctx", o.ctx)
+                    .kv_bool("is_processing", a.active)
+                    .kv_int("drafts_offered", a.drafts_offered)
+                    .kv_int("drafts_accepted", a.drafts_accepted)
+                    .kv_int("draft_len", a.draft_len)
+                    .kv_int("rounds", a.rounds)
+                    .kv_int("graph_launches", a.graph_launches)
+                    .kv_int("cache_reused", a.cache_reused)
+                    .end_obj();
+            }
             j.end_arr();
         } else if (r.path == "/metrics") {
-            body = "glimmer_requests_total " + std::to_string(requests.load()) + "\n" +
-                   "glimmer_prompt_tokens_total " + std::to_string(prefilled.load()) + "\n" +
-                   "glimmer_cached_tokens_total " + std::to_string(hits.load()) + "\n" +
-                   "glimmer_completion_tokens_total " + std::to_string(generated.load()) + "\n" +
-                   "glimmer_kv_bytes " + std::to_string(o.kv_bytes()) + "\n";
+            auto metric = [&](string name, uint64_t n) {
+                body += "glimmer_" + name + " " + std::to_string(n) + "\n";
+            };
+            const auto& t = scheduler.total;
+            metric("requests_total", scheduler.requests);
+            metric("prompt_tokens_total", scheduler.prefilled);
+            metric("cached_tokens_total", t.cache_reused);
+            metric("completion_tokens_total", scheduler.generated);
+            metric("kv_bytes", o.kv_bytes());
+            metric("cache_reused", t.cache_reused);
+            metric("drafts_offered", t.drafts_offered);
+            metric("drafts_accepted", t.drafts_accepted);
+            metric("draft_len", t.draft_len);
+            metric("rounds", t.rounds);
+            metric("graph_launches", t.graph_launches);
+            metric("snapshot_saves", scheduler.saves);
+            metric("snapshot_restores", scheduler.restores);
             res.send(200, "text/plain; version=0.0.4", body);
             return;
         } else {
@@ -159,6 +175,7 @@ template <class Backend> struct Service {
                 .kv_int("slots", o.slots)
                 .kv("kv", o.bf16 ? "bf16" : "fp8")
                 .kv_int("graph_nodes", engine.graph_nodes())
+                .kv_bool("draft", !o.drafter.empty())
                 .kv_bool("images", false)
                 .kv_bool("loaded", true)
                 .end_obj();
@@ -232,36 +249,8 @@ template <class Backend> struct Service {
         require(req["cache_prompt"].is_null() || req["cache_prompt"].is_bool(), "cache_prompt must be a boolean");
         bool cache = req["cache_prompt"].is_null() || req["cache_prompt"].as_bool();
         auto salt = str(req["cache_salt"]);
-        std::unique_lock lock(mutex);
-        if (res.cancelled() || stopping)
-            return;
-        auto serial = ++requests;
-        int slot = 0, matched = 0;
-        for (int i = 0; i < config.options.slots; ++i) {
-            int n = cache ? prefixes[i].match(prompt, salt) : 0;
-            if (n > matched || (n == matched && prefixes[i].last < prefixes[slot].last)) {
-                slot = i;
-                matched = n;
-            }
-        }
-        active = slot;
-        struct Active {
-            std::atomic<int>& index;
-            ~Active() { index = -1; }
-        } reset{active};
-        auto& prefix = prefixes[slot];
-        if (!matched)
-            prefix.high_water_mark = 0;
-        prefix.tokens.clear(); // a failed or cancelled launch must not advertise a stale prefix
+        int prompt_n = int(prompt.size());
         auto cancelled = [&] { return res.cancelled() || stopping; };
-        auto logits = engine.run(slot, matched, std::span(prompt).subspan(matched), {.cancelled = cancelled});
-        if (cancelled()) {
-            res.abort();
-            return;
-        }
-        hits += matched;
-        prefilled += prompt.size() - matched;
-        int prompt_n = prompt.size();
         Output out(api, res, tok, req, config.alias, prompt_n, sampler.logprobs);
         try {
             int n = 0, thought = 0;
@@ -269,49 +258,42 @@ template <class Backend> struct Service {
                          [&](const Piece& piece) { out.put(piece); });
             string buffer;
             bool ended = false;
-            for (; n < max_tokens;) {
-                if (cancelled()) {
-                    if (stopping)
-                        out.fail("Server shutting down");
-                    else
-                        res.abort();
-                    return;
-                }
-                auto draw = sampler.next(logits);
-                int token = draw.id;
-                ++n;
-                ++generated;
-                auto bytes = tok.bytes(token);
-                ended = (token == eot || token == eos);
-                if (token < bos && !raw && parser.in_reasoning())
-                    ++thought;
-                if (token < bos && (raw || parser.visible()))
-                    out.record(std::move(draw));
-                if (raw) {
-                    if (!ended)
-                        buffer += bytes;
-                    if (!buffer.empty() && (fp4::text::utf8_valid(buffer) || ended || n == max_tokens)) {
-                        out.put({Kind::content, clean(buffer), {}});
-                        buffer.clear();
-                    }
-                } else {
-                    parser.feed(bytes);
-                    ended |= parser.done();
-                }
-                if (ended || out.done() || n == max_tokens)
-                    break;
-                logits = engine.run(slot, prompt.size(), {&token, 1});
-                prompt.push_back(token);
+            RequestState job{std::move(prompt), std::move(salt), cache, sampler, cancelled, [&](Draw draw) {
+                                 int token = draw.id;
+                                 ++n;
+                                 auto bytes = tok.bytes(token);
+                                 ended = (token == eot || token == eos);
+                                 if (token < bos && !raw && parser.in_reasoning())
+                                     ++thought;
+                                 if (token < bos && (raw || parser.visible()))
+                                     out.record(std::move(draw));
+                                 if (raw) {
+                                     if (!ended)
+                                         buffer += bytes;
+                                     if (!buffer.empty() &&
+                                         (fp4::text::utf8_valid(buffer) || ended || n == max_tokens)) {
+                                         out.put({Kind::content, clean(buffer), {}});
+                                         buffer.clear();
+                                     }
+                                 } else {
+                                     parser.feed(bytes);
+                                     ended |= parser.done();
+                                 }
+                                 return ended || out.done() || n == max_tokens;
+                             }};
+            scheduler.submit(job);
+            if (cancelled()) {
+                if (stopping)
+                    out.fail("Server shutting down");
+                else
+                    res.abort();
+                return;
             }
             if (!raw)
                 parser.finish();
-            if (cache) {
-                int end = std::max(prefix.high_water_mark, int(prompt.size()));
-                prefix = {std::move(prompt), std::move(salt), serial, end};
-            }
             out.finish({.reason = ended ? "stop" : "length",
                         .prompt_tokens = prompt_n,
-                        .cached_tokens = matched,
+                        .cached_tokens = job.matched,
                         .completion_tokens = n,
                         .reasoning_tokens = thought});
         } catch (const std::exception& e) {
