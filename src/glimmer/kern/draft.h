@@ -19,4 +19,71 @@ struct DraftWeights {
     Bf *projection{}, *pred{}, *succ{};
 };
 void pack_conv(cudaStream_t s, const Linear& w, Bf* raw, uint8_t* codes, uint8_t* scales);
+// ABI of the MiaAI-Lab device selector, Apache-2.0.
+struct SelectStreamParam {
+    uint64_t first_pos;
+    uint64_t seed;
+    uint32_t anchor;
+    uint32_t nodes;
+    uint32_t children;
+    uint32_t top_k;
+    uint32_t is_sampled;
+    uint32_t use_tree;
+    float temperature;
+    float top_p;
+    float min_p;
+    float tau;
+    float edge_w;
+    float noise_w;
+    float top_p_slack;
+    float edge_w0;
+    float tau_slope;
+    float soft_p;
+    float depth_decay;
+    float noise_slope;
+    float chance_scale;
+};
+
+struct SelectTreeOut {
+    uint32_t count;
+    uint32_t tokens[64];
+    int32_t parents[64];
+    float chances[64];
+};
+
+struct RoundInput {
+    SelectStreamParam params[4];
+    long long rings[5][8];
+    int lengths[4], begins[4];
+};
+struct ResultPath {
+    int n, offered;
+    int token[block], row[block];
+};
+struct RoundOutput {
+    ResultPath path[4];
+};
+static_assert(sizeof(RoundOutput) < 1024);
+struct DraftWorkspace {
+    RoundInput* input;
+    RoundOutput* output;
+    SelectTreeOut* trees;
+    Bf *taps, *packed, *k, *v, *key, *query, *dynamic, *projected;
+    Bf *pred, *succ, *anchors;
+    int *positions, *ids, *samples;
+    uint64_t* ancestors;
+    float *partial, *values;
+    uint32_t *indices, *candidates;
+};
+struct Batch {
+    int streams, width, pages;
+    const Slot* slots[4];
+    bool draft, wide;
+    cudaEvent_t* events{};
+};
+void absorb(cudaStream_t s, const DraftWeights& w, const float* freq, Workspace x, DraftWorkspace d, Bf* ring_base,
+            int first, int n);
+void speculate(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspace x, DraftWorkspace d,
+               Batch batch);
+void draw_first(cudaStream_t s, Workspace x, DraftWorkspace d, bool wide);
 } // namespace glimmer

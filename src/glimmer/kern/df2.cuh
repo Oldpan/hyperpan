@@ -201,7 +201,7 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_ring_attn(
 // Stage 1: Single-pass dynamic-threshold shared-buffer exact top-k (zero local memory spills, ~5-9x faster!).
 // Grid: (out_rows, n_splits, 1), Block: (256, 1, 1).
 extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
-    const float* __restrict__ logits_f32,
+    const __nv_bfloat16* __restrict__ logits,
     int out_rows,
     int vocab,
     int k_want,
@@ -225,7 +225,7 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
     const int r_in = (block_stride > 1)
         ? ((r_out / (block_stride - 1)) * block_stride + 1 + (r_out % (block_stride - 1)))
         : r_out;
-    const float* x = logits_f32 + static_cast<size_t>(r_in) * vocab;
+    const __nv_bfloat16* x = logits + static_cast<size_t>(r_in) * vocab;
 
     const int v4_total = vocab >> 2;
     const int v4_per = (v4_total + n_splits - 1) / n_splits;
@@ -296,7 +296,7 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
 
     float reg_cut = sm_cut;
     uint32_t reg_id_cut = sm_id_cut;
-    const float4* x4 = reinterpret_cast<const float4*>(x);
+
 
     auto push = [&](float v, uint32_t id) {
         if (!isfinite(v)) { nonfinite = 1; return; }
@@ -310,7 +310,10 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_topk_split(
         const int i = base + t;
         float4 q;
         const bool valid = (i < v4_hi);
-        if (valid) q = x4[i];
+        if (valid) {
+            const uint2 pair = reinterpret_cast<const uint2*>(x)[i];
+            q = make_float4(lo(pair.x),hi(pair.x),lo(pair.y),hi(pair.y));
+        }
         const uint32_t b0 = static_cast<uint32_t>(i << 2);
         bool any = false;
         if (valid) {
@@ -439,37 +442,6 @@ __device__ __forceinline__ float df2_race_uniform(uint64_t seed, uint32_t pos, u
 }
 
 }  // namespace
-
-struct SelectStreamParam {
-    uint64_t first_pos;
-    uint64_t seed;
-    uint32_t anchor;
-    uint32_t nodes;
-    uint32_t children;
-    uint32_t top_k;
-    uint32_t is_sampled;
-    uint32_t use_tree;
-    float temperature;
-    float top_p;
-    float min_p;
-    float tau;
-    float edge_w;
-    float noise_w;
-    float top_p_slack;
-    float edge_w0;
-    float tau_slope;
-    float soft_p;
-    float depth_decay;
-    float noise_slope;
-    float chance_scale;
-};
-
-struct SelectTreeOut {
-    uint32_t count;
-    uint32_t tokens[64];
-    int32_t parents[64];
-    float chances[64];
-};
 
 // Parallel pre-gather of succ_cb AND pred_cb rows for all (stream, depth, cand) + stream anchor into L2-hot buffers!
 // Eliminates 63x serial random DRAM gathers from 103 MiB succ_cb and 103 MiB pred_cb inside tf_mg_df2_select_tree (100% bit-exact!).

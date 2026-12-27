@@ -5,7 +5,10 @@
 #include "linear.cuh"
 #include "draft.h"
 #include "tree.cuh"
+using glimmer::SelectStreamParam;
+using glimmer::SelectTreeOut;
 #include "df2.cuh"
+#include "accept.cuh"
 #include "src/gpu/kernels.cuh"
 #include "check.h"
 #include <algorithm>
@@ -77,7 +80,7 @@ void decode(cudaStream_t s, const Bf* in, int m, int k, std::initializer_list<Pr
                   : m <= 32 ? tf_mg_w4a16_decode_many32_f16_mma4
                   : deep    ? tf_mg_w4a16_decode_many64_s4_f16_mma4
                             : tf_mg_w4a16_decode_many64_f16_mma4;
-    project(s, p.total_ct,
+    project(s, p.total_ct * div_up(m, 64),
             m <= 16   ? 17408
             : m <= 32 ? 25600
             : deep    ? 41984
@@ -215,10 +218,10 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
         else
             decode(s, x.x, m, H, qkvg);
         if (verify && verify->events)
-            GLIMMER_CUDA(cudaEventRecord(verify->events[2 * i], s));
+            GLIMMER_CUDA(cudaEventRecordWithFlags(verify->events[2 * i], s, cudaEventRecordExternal));
         attention(s, x, slot.kv[i], w.freq, sliding(i), pos, m, !large, verify, i);
         if (verify && verify->events)
-            GLIMMER_CUDA(cudaEventRecord(verify->events[2 * i + 1], s));
+            GLIMMER_CUDA(cudaEventRecordWithFlags(verify->events[2 * i + 1], s, cudaEventRecordExternal));
         if (large) {
             tf_mg_quant4_dyn_bf16<<<m, 256, 0, s>>>(x.attn, x.a, x.sa, x.act, Q);
             prefill(s, query, x.act, m, Q, {{l.o, x.sub}});
@@ -260,9 +263,11 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
                                                    cudaMemcpyDeviceToDevice, s));
     }
     if (verify && verify->events)
-        GLIMMER_CUDA(cudaEventRecord(verify->events[2 * layers], s));
+        GLIMMER_CUDA(cudaEventRecordWithFlags(verify->events[2 * layers], s, cudaEventRecordExternal));
     if (head)
         lm_head(s, w.head, x.x + (verify ? 0 : m - 1) * H, x.logits, x.nonfinite, verify ? m : 1);
     GLIMMER_CUDA(cudaGetLastError());
 }
 } // namespace glimmer
+
+#include "round.cuh"
