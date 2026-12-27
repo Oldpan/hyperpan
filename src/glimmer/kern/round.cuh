@@ -20,6 +20,8 @@ extern "C" __global__ void tf_mg_gather_taps(DraftWorkspace d, int width, int fi
     }
     if (!threadIdx.x)
         d.positions[r] = pos;
+    if (!width && gridDim.x >= 64)
+        return;
     for (int v = threadIdx.x; v < tap_width / 8; v += 256) {
         float vals[8];
         unpack_bf16_8(reinterpret_cast<const uint4*>(d.taps + src * tap_width)[v], vals);
@@ -64,11 +66,27 @@ void norm_rope(cudaStream_t s, int rows, int heads, const float* norm, const flo
 void append(cudaStream_t s, const DraftWeights& a, const float* freq, Workspace x, DraftWorkspace d, int rows,
             int width, Bf* prompt, int first) {
     tf_mg_gather_taps<<<rows, 256, 0, s>>>(d, width, first);
-    decode(s, d.packed, rows, tap_width, {{a.fc, x.h}});
-    tf_mg_rmsnorm<<<rows, 256, 0, s>>>(x.h, a.hidden, x.x, H, pre, 1);
+    // The trailing prompt can span two target chunks. Project each
+    // part once with the same dynamic TMA path used for target prefill.
+    bool large = prompt && rows >= 64;
+    Maps hidden;
+    if (large) {
+        auto codes = reinterpret_cast<uint8_t*>(d.packed);
+        auto scales = codes + size_t(window) * tap_width / 2;
+        tf_mg_quant4_dyn_bf16<<<rows, 256, 0, s>>>(d.taps, codes, scales, x.act, tap_width);
+        prefill(s, Maps(codes, scales, tap_width, rows), x.act, rows, tap_width, {{a.fc, x.h}});
+        hidden = Maps(x.a, x.sa, H, rows);
+        tf_mg_rmsnorm_quant4_dyn<<<rows, 256, 0, s>>>(x.h, a.hidden, x.a, x.sa, x.act, H, pre);
+    } else {
+        decode(s, d.packed, rows, tap_width, {{a.fc, x.h}});
+        tf_mg_rmsnorm<<<rows, 256, 0, s>>>(x.h, a.hidden, x.x, H, pre, 1);
+    }
     for (int i = 0; i < 5; ++i) {
         auto& l = a.layer[i];
-        decode(s, x.x, rows, H, {{l.k, d.k}, {l.v, d.v}});
+        if (large)
+            prefill(s, hidden, x.act, rows, H, {{l.k, d.k}, {l.v, d.v}});
+        else
+            decode(s, x.x, rows, H, {{l.k, d.k}, {l.v, d.v}});
         norm_rope(s, rows, 8, l.kn, freq, d.positions, d.k, x.attn, d.key);
         tf_mg_commit_context<<<rows, dk / 8, 0, s>>>(d, i, prompt);
     }
