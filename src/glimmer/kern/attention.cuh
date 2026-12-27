@@ -607,6 +607,7 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
         for (int s = 0; s < STAGES; ++s) {
             mg_mbar_init(&full_mb[s], 1);
             mg_mbar_init(&empty_mb[s], WARPS);
+            asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
         }
     }
 
@@ -640,9 +641,10 @@ __device__ __forceinline__ void mg_attn_bf16_tma_impl(
         ph ^= (1u << s);
     };
     auto release_stage = [&](int s, int next_rt) {
+        __syncwarp(); // All lane reads must retire before the producer can refill this stage.
         if (mg_elect_one()) mg_mbar_arrive(&empty_mb[s]);
         if (next_rt < ntiles && warp == 0) {
-            if (mg_elect_one()) {
+            if (lane == 0) {
                 mg_mbar_wait_sleep(&empty_mb[s], (ph >> (8 + s)) & 1u);
                 ph ^= (1u << (8 + s));
                 mg_mbar_arrive_tx(&full_mb[s], sizeof(MgBf16Block32));

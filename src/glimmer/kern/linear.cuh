@@ -303,6 +303,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
         mg_mbar_init(&mbar[1], 1);
         mg_mbar_init(&empty_mb[0], WARPS);
         mg_mbar_init(&empty_mb[1], WARPS);
+        asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
     }
     __syncthreads();
     uint32_t ph = 0u, eph = 0u;
@@ -377,9 +378,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
             mg_mbar_wait_sleep(&mbar[0], (ph >> 0) & 1u);
             ph ^= 1u;
             comp(0, s0);
+            __syncwarp(); // All lane reads must retire before the producer can refill this stage.
             if (mg_elect_one()) mg_mbar_arrive(&empty_mb[0]);
             if (kg2 + 2 < KG2 && warp == 0) {
-                if (mg_elect_one()) {
+                if (lane == 0) {
                     mg_mbar_wait_sleep(&empty_mb[0], (eph >> 0) & 1u);
                     eph ^= 1u;
                     issue_one(0, kg2 + 2, s1);
@@ -390,9 +392,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_swiglu_quant4_t
                 mg_mbar_wait_sleep(&mbar[1], (ph >> 1) & 1u);
                 ph ^= 2u;
                 comp(1, s0);
+                __syncwarp(); // All lane reads must retire before the producer can refill this stage.
                 if (mg_elect_one()) mg_mbar_arrive(&empty_mb[1]);
                 if (kg2 + 3 < KG2 && warp == 0) {
-                    if (mg_elect_one()) {
+                    if (lane == 0) {
                         mg_mbar_wait_sleep(&empty_mb[1], (eph >> 1) & 1u);
                         eph ^= 2u;
                         issue_one(1, kg2 + 3, s1);
@@ -507,6 +510,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
         mg_mbar_init(&mbar[1], 1);
         mg_mbar_init(&empty_mb[0], WARPS);
         mg_mbar_init(&empty_mb[1], WARPS);
+        asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
     }
     __syncthreads();
     uint32_t ph = 0u, eph = 0u;
@@ -594,9 +598,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
             mg_mbar_wait_sleep(&mbar[0], (ph >> 0) & 1u);
             ph ^= 1u;
             comp(0, s0);
+            __syncwarp(); // All lane reads must retire before the producer can refill this stage.
             if (mg_elect_one()) mg_mbar_arrive(&empty_mb[0]);
             if (kg2 + 2 < KG2 && warp == 0) {
-                if (mg_elect_one()) {
+                if (lane == 0) {
                     mg_mbar_wait_sleep(&empty_mb[0], (eph >> 0) & 1u);
                     eph ^= 1u;
                     issue_one(0, kg2 + 2, s1);
@@ -607,9 +612,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_many_bf16_
                 mg_mbar_wait_sleep(&mbar[1], (ph >> 1) & 1u);
                 ph ^= 2u;
                 comp(1, s0);
+                __syncwarp(); // All lane reads must retire before the producer can refill this stage.
                 if (mg_elect_one()) mg_mbar_arrive(&empty_mb[1]);
                 if (kg2 + 3 < KG2 && warp == 0) {
-                    if (mg_elect_one()) {
+                    if (lane == 0) {
                         mg_mbar_wait_sleep(&empty_mb[1], (eph >> 1) & 1u);
                         eph ^= 2u;
                         issue_one(1, kg2 + 3, s1);
@@ -693,6 +699,7 @@ extern "C" __global__ void __launch_bounds__(256, 1) tf_mg_nvfp4_gemm_bf16_tma_2
         for (int s = 0; s < STAGES; ++s) {
             mg_mbar_init(&mbar[s], 1);
             mg_mbar_init(&empty_mb[s], WARPS);
+            asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
         }
     }
     __syncthreads();
@@ -773,9 +780,10 @@ extern "C" __global__ void __launch_bounds__(256, 1) tf_mg_nvfp4_gemm_bf16_tma_2
                     for (int j = 0; j < 4; ++j) mg_mma_fp4_nv(acc[i][j], a[i & 1], b0[j], b1[j], sa[i & 1], sb[j]);
                 }
             }
+            __syncwarp(); // All lane reads must retire before the producer can refill this stage.
             if (mg_elect_one()) mg_mbar_arrive(&empty_mb[cur]);
             if (kg2 + STAGES < KG2 && warp == 0) {
-                if (mg_elect_one()) {
+                if (lane == 0) {
                     mg_mbar_wait_sleep(&empty_mb[cur], (eph >> cur) & 1u);
                     eph ^= (1u << cur);
                     issue_one(cur, kg2 + STAGES, nxt_sa_slot);
@@ -863,6 +871,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_nvfp4_gemm_bf16_tma(
     if (tid == 0) {
         mg_mbar_init(&mbar[0], 1);
         mg_mbar_init(&mbar[1], 1);
+        asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
     }
     __syncthreads();
     uint32_t ph[2] = {0u, 0u};
