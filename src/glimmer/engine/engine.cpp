@@ -27,6 +27,7 @@ template <class T> T* pinned(size_t n) {
 size_t Options::kv_bytes() const {
     require(ctx >= 1 && ctx <= max_ctx && slots > 0 && slots <= 64, "Invalid context or slot count");
     require(std::isfinite(kv_gib) && kv_gib >= 0, "Invalid KV budget");
+    require(mempool_warm_mib >= 0 && mempool_warm_mib <= 131072, "Invalid mempool size");
     size_t pages = (ctx + page - 1) / page;
     size_t bytes = (39 * ring + 13 * pages) * slots * page * 2 * (bf16 ? 512 : 272);
     require(!kv_gib || bytes <= kv_gib * (1ull << 30), "KV budget cannot hold --ctx for every slot");
@@ -37,16 +38,26 @@ Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
     stream_ = take(fp4::gpu::Stream::create());
     size_t free = 0, total = 0;
     GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
-    require(kv + (22ull << 30) < free, "Insufficient free memory for weights, KV and scratch");
+    require(kv + (22ull << 30) +
+                    (opts.drafter.empty() ? 0 : (3ull << 30) + size_t(opts.slots) * 10 * draft_ring * dk * 2) <
+                free,
+            "Insufficient free memory for weights, KV and scratch");
     initialize();
     w_ = load(dir, weights_, stream_.get());
+    if (!opts.drafter.empty())
+        a_ = load_drafter(opts.drafter, assistant_, stream_.get());
     prepare();
+    prepare_rounds();
     std::fprintf(stderr, "weights=%zu kv=%zu workspace=%zu graph_nodes=%zu\n", weights_.used, kv, scratch_.used,
                  graph_nodes());
 }
 Engine::~Engine() {
     if (stream_.get())
         cudaStreamSynchronize(stream_.get());
+    replay_.clear();
+    for (auto e : events_)
+        if (e)
+            cudaEventDestroy(e);
 }
 
 void Engine::prepare() {
@@ -79,7 +90,7 @@ void Engine::prepare() {
     auto& x = x_;
     size_t max_rows = pages * page;
     scratch_.allocate((352ull << 20) + max_rows * 1024);
-    x.pos = scratch_.take<int>(2 * options_.ctx);
+    x.pos = scratch_.take<int>(2 * std::max(64, options_.ctx));
     x.ids = x.pos + 1;
     x.h = scratch_.take<Bf>(chunk * H);
     x.x = scratch_.take<Bf>(chunk * H);
@@ -106,7 +117,7 @@ void Engine::prepare() {
     x.pl = scratch_.take<float>(64 * 32 * 64);
     x.blocks = scratch_.take<uint8_t>(max_rows * 1024);
     input_.reset(pinned<int>(2 * options_.ctx));
-    output_.reset(pinned<Bf>(vocab));
+    output_.reset(pinned<Bf>(64 * vocab));
     logits_.resize(vocab);
     if (options_.graph)
         for (int i = 0; i < options_.slots; ++i) {

@@ -63,5 +63,5 @@ struct Verify {
 void initialize();
 void pack(cudaStream_t s, const Linear& w, const uint8_t* codes, const uint8_t* scales, bool mma);
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int rows, bool head,
-             const Taps* taps = nullptr, const Verify* verify = nullptr);
+             const Taps* taps = nullptr, const Verify* verify = nullptr, bool force_tma = false);
 } // namespace glimmer

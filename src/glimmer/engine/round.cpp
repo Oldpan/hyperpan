@@ -1,0 +1,308 @@
+#include "engine.h"
+#include "src/glimmer/json.h"
+#include <algorithm>
+#include <bit>
+#include <chrono>
+#include <numeric>
+#include <cstdio>
+
+namespace glimmer {
+namespace {
+using Clock = std::chrono::steady_clock;
+constexpr size_t ring_words = size_t(10) * draft_ring * dk;
+constexpr size_t snapshot_limit = 4ull << 30;
+void sync_result(fp4::Result<void> r) {
+    if (!r)
+        throw std::runtime_error(r.error().message);
+}
+} // namespace
+Bf* Engine::ring_base(int slot) const {
+    return static_cast<Bf*>(rings_.base.get()) + slot * ring_words;
+}
+void Engine::prepare_rounds() {
+    auto s = stream_.get();
+    auto& d = d_;
+    bool draft = !options_.drafter.empty();
+    if (options_.mempool_warm_mib) {
+        size_t free, total;
+        GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
+        uint64_t warm = uint64_t(options_.mempool_warm_mib) << 20;
+        size_t reserve = (12ull << 30) + (draft ? options_.slots * ring_words * 2 : 0);
+        if (free > warm + reserve) {
+            cudaMemPool_t pool;
+            GLIMMER_CUDA(cudaDeviceGetDefaultMemPool(&pool, 0));
+            GLIMMER_CUDA(cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &warm));
+            void* p;
+            GLIMMER_CUDA(cudaMallocAsync(&p, warm, s));
+            GLIMMER_CUDA(cudaMemsetAsync(p, 0, warm, s));
+            GLIMMER_CUDA(cudaFreeAsync(p, s));
+            // Persistent KV and prefill staging are outside the transient pool.
+            // Touch them explicitly once, before accepting requests.
+            GLIMMER_CUDA(cudaMemsetAsync(scratch_.base.get(), 0, scratch_.used, s));
+            for (auto& slot : slots_)
+                GLIMMER_CUDA(cudaMemsetAsync(slot.kv[0].key, 0, options_.kv_bytes() / options_.slots, s));
+            std::fprintf(stderr, "mempool_warm_bytes=%lu kv_pretouch_bytes=%zu\n", warm, options_.kv_bytes());
+        } else
+            std::fprintf(stderr, "mempool warm skipped, free=%zu reserve=%zu\n", free, reserve);
+    }
+    RoundInput* in;
+    RoundOutput* out;
+    GLIMMER_CUDA(cudaMallocHost(&in, sizeof(*in)));
+    meta_.reset(in);
+    GLIMMER_CUDA(cudaMallocHost(&out, sizeof(*out)));
+    path_.reset(out);
+    if (options_.profile)
+        for (auto& e : events_)
+            GLIMMER_CUDA(cudaEventCreate(&e));
+    staging_.allocate((draft ? 304ull : 1ull) << 20);
+    d.input = staging_.take<RoundInput>(1);
+    d.output = staging_.take<RoundOutput>(1);
+    d.trees = staging_.take<SelectTreeOut>(4);
+    d.samples = staging_.take<int>(64);
+    d.ancestors = staging_.take<uint64_t>(64);
+    d.partial = staging_.take<float>(64 * 256);
+    d.indices = staging_.take<uint32_t>(64 * 256);
+    d.values = staging_.take<float>(64 * 64);
+    d.candidates = staging_.take<uint32_t>(64 * 64);
+    if (draft) {
+        rings_.allocate(ring_words * options_.slots * sizeof(Bf));
+        d.taps = staging_.take<Bf>(window * tap_width);
+        d.packed = staging_.take<Bf>(window * tap_width);
+        d.k = staging_.take<Bf>(window * dk);
+        d.v = staging_.take<Bf>(window * dk);
+        d.key = staging_.take<Bf>(window * dk);
+        d.query = staging_.take<Bf>(64 * Q);
+        d.dynamic = staging_.take<Bf>(64 * H / 4);
+        d.projected = staging_.take<Bf>(64 * rank);
+        d.pred = staging_.take<Bf>(64 * 64 * rank);
+        d.succ = staging_.take<Bf>(64 * 64 * rank);
+        d.anchors = staging_.take<Bf>(4 * rank);
+        d.positions = staging_.take<int>(window);
+        d.ids = staging_.take<int>(64);
+        std::fprintf(stderr, "drafter_bytes=%zu staging=%zu draft_rings=%zu\n", assistant_.used, staging_.used,
+                     rings_.capacity);
+    }
+    sync_result(stream_.sync());
+}
+
+void Engine::upload(std::span<const Step> steps, int width) {
+    auto& m = *meta_;
+    m = {};
+    for (size_t j = 0; j < steps.size(); ++j) {
+        auto [slot, base, anchor, opts] = steps[j];
+        auto& p = m.params[j];
+        p.first_pos = base + 1;
+        p.seed = opts.seed;
+        p.anchor = anchor;
+        p.top_k = opts.top_k;
+        p.is_sampled = opts.sampled();
+        p.use_tree = p.is_sampled;
+        p.temperature = p.is_sampled ? opts.temperature : 1.f;
+        p.top_p = p.is_sampled ? opts.top_p : 1.f;
+        p.children = p.is_sampled ? 6 : 1;
+        int cap = steps.size() == 1 ? 63 : steps.size() == 4 ? 7 : 15;
+        p.nodes = std::min(width - 1, p.is_sampled ? cap : 15);
+        p.tau = p.is_sampled ? 1.6f : 1.f;
+        p.edge_w = p.noise_w = p.edge_w0 = p.depth_decay = p.chance_scale = 1;
+        p.top_p_slack = .01f;
+        p.soft_p = p.nodes > 15 ? 1.f : 0;
+        m.lengths[j] = std::min(base, window - 1);
+        m.begins[j] = (base - m.lengths[j]) % draft_ring;
+        if (!options_.drafter.empty())
+            for (int i = 0; i < 5; ++i)
+                for (int v = 0; v < 2; ++v)
+                    m.rings[i][2 * j + v] =
+                        reinterpret_cast<long long>(ring_base(slot) + (2 * i + v) * draft_ring * dk);
+    }
+    GLIMMER_CUDA(cudaMemcpyAsync(d_.input, &m, sizeof m, cudaMemcpyHostToDevice, stream_.get()));
+}
+void Engine::download(int rows, bool logprobs) {
+    auto s = stream_.get();
+    GLIMMER_CUDA(cudaMemcpyAsync(path_.get(), d_.output, sizeof(RoundOutput), cudaMemcpyDeviceToHost, s));
+    if (logprobs)
+        GLIMMER_CUDA(cudaMemcpyAsync(output_.get(), x_.logits, size_t(rows) * vocab * sizeof(Bf),
+                                     cudaMemcpyDeviceToHost, s));
+    sync_result(stream_.sync());
+}
+std::span<const float> Engine::scores(int row) {
+    for (int i = 0; i < vocab; ++i)
+        logits_[i] =
+            std::bit_cast<float>(uint32_t(std::bit_cast<uint16_t>(output_.get()[size_t(row) * vocab + i])) << 16);
+    return logits_;
+}
+
+int Engine::prefill(const Step& step, std::span<const int> ids, int remaining) {
+    int pos = step.position, m = int(ids.size());
+    require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos + remaining <= options_.ctx,
+            "Invalid prefill slice");
+    auto& slot = slots_.at(step.slot);
+    auto s = stream_.get();
+    auto x = x_;
+    x.ids = x.pos + m;
+    std::iota(input_.get(), input_.get() + m, pos);
+    std::copy(ids.begin(), ids.end(), input_.get() + m);
+    GLIMMER_CUDA(cudaMemcpyAsync(x.pos, input_.get(), ids.size_bytes() * 2, cudaMemcpyHostToDevice, s));
+    int skip = std::clamp(remaining - window, 0, m);
+    Taps taps{nullptr, d_.taps, skip};
+    bool capture = d_.taps && skip < m;
+    forward(s, w_, slot, x, pos, m, m == remaining, capture ? &taps : nullptr, nullptr,
+            !options_.w4a16_prefill && pos % chunk + remaining > 64);
+    if (capture)
+        absorb(s, a_, w_.freq, x, d_, ring_base(step.slot), pos + skip, m - skip);
+    if (m != remaining) {
+        sync_result(stream_.sync());
+        return -1;
+    }
+    Step last = step;
+    last.position += m - 1;
+    upload({&last, 1}, 1);
+    x.pos += m - 1;
+    draw_first(s, x, d_, step.sampling.wide());
+    download(1, step.sampling.logprobs);
+    if (path_->path[0].n != 1)
+        throw std::runtime_error("Non-finite prompt logits");
+    return path_->path[0].token[0];
+}
+
+Round Engine::round(std::span<const Step> steps) {
+    auto start = Clock::now();
+    int count = int(steps.size());
+    require(count >= 1 && count <= 4, "Invalid decode batch");
+    int width = count == 1 ? 64 : count == 2 ? 32 : 16;
+    bool greedy = true, lp = false, wide = false;
+    int room = options_.ctx;
+    for (auto& step : steps) {
+        greedy &= !step.sampling.sampled();
+        lp |= step.sampling.logprobs;
+        wide |= step.sampling.wide();
+        room = std::min(room, options_.ctx - step.position);
+        require(step.position >= 0 && room > 0 && step.anchor >= 0 && step.anchor < vocab, "Invalid decode row");
+    }
+    if (greedy)
+        width = 16;
+    if (room < width)
+        width = room >= 32 ? 32 : room >= 16 ? 16 : 1;
+    if (options_.drafter.empty())
+        width = 1;
+    auto s = stream_.get();
+    Batch b{count,     width, (options_.ctx + page - 1) / page,           {},
+            width > 1, wide,  options_.profile ? events_.data() : nullptr};
+    uint64_t key = width * 2 + wide;
+    for (int i = 0; i < count; ++i) {
+        key = key * 128 + steps[i].slot + 1;
+        b.slots[i] = &slots_.at(steps[i].slot);
+    }
+    auto x = x_;
+    x.ids = x.pos + 64;
+    auto launch = [&] { speculate(s, w_, a_, x, d_, b); };
+    size_t nodes = 0;
+    if (options_.graph) {
+        auto it = std::find_if(replay_.begin(), replay_.end(), [&](auto& r) { return r.key == key; });
+        if (it == replay_.end()) {
+            auto graph = fp4::gpu::Graph::capture(s, [&]() -> fp4::Result<void> {
+                try {
+                    launch();
+                } catch (const std::exception& e) {
+                    return fp4::fail("DFlash graph capture: {}", e.what());
+                }
+                return {};
+            });
+            if (!graph)
+                throw std::runtime_error(graph.error().message);
+            if (replay_.size() == 128)
+                replay_.pop_back();
+            replay_.push_front({key, std::move(*graph)});
+            std::fprintf(stderr, "round_graph streams=%d width=%d nodes=%zu cached=%zu\n", count, width,
+                         replay_.front().graph.nodes(), replay_.size());
+        } else
+            replay_.splice(replay_.begin(), replay_, it);
+        upload(steps, width);
+        auto& graph = replay_.front().graph;
+        nodes = graph.nodes();
+        sync_result(graph.launch(s));
+    } else {
+        upload(steps, width);
+        launch();
+    }
+    download(count * width, lp);
+    for (int i = 0; i < count; ++i)
+        if (!path_->path[i].n)
+            throw std::runtime_error("Invalid draft or target logits");
+    if (options_.profile && b.draft)
+        profile(count, width, std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+    return {*path_, width, nodes};
+}
+
+void Engine::profile(int count, int width, double wall) {
+    auto ms = [&](int a, int b) {
+        float t;
+        GLIMMER_CUDA(cudaEventElapsedTime(&t, events_[a], events_[b]));
+        return t;
+    };
+    float attn = 0;
+    for (int i = 0; i < layers; ++i)
+        attn += ms(7 + 2 * i, 8 + 2 * i);
+    int n = 0;
+    for (int i = 0; i < count; ++i)
+        n += path_->path[i].n;
+    std::fprintf(stderr,
+                 "{\"streams\":%d,\"width\":%d,\"draft_ms\":%.5f,\"select_ms\":%.5f,\"verify_ms\":%.5f,\"attn_"
+                 "ms\":%.5f,\"head_ms\":%.5f,\"sample_ms\":%.5f,\"compact_ms\":%.5f,\"append_ms\":%.5f,\"host_"
+                 "ms\":%.5f,\"wall_ms\":%.5f,\"tokens\":%d}\n",
+                 count, width, ms(0, 1), ms(1, 2), ms(2, 3), attn, ms(7 + 2 * layers, 3), ms(3, 4), ms(4, 5),
+                 ms(5, 6), wall - ms(0, 6), wall, n);
+}
+} // namespace glimmer
+
+namespace glimmer {
+// A snapshot contains only the populated full planes and the live suffix of
+// each circular plane. No page-table pointers survive a slot move.
+void Engine::transfer(int slot, Snapshot& snap, bool restore) {
+    auto s = stream_.get();
+    auto& kv = slots_.at(slot).kv;
+    int end = snap.end, keep = std::min(end, window);
+    size_t row_bytes = kv[0].stride() * sizeof(Bf);
+    size_t size = 26ull * end * row_bytes + 78ull * keep * row_bytes;
+    if (d_.taps)
+        size += 10ull * keep * dk * sizeof(Bf);
+    if (!restore) {
+        if (size > snapshot_limit)
+            return;
+        void* data;
+        GLIMMER_CUDA(cudaMallocAsync(&data, size, s));
+        snap.data = std::shared_ptr<void>(data, [s](void* p) { cudaFreeAsync(p, s); });
+        snap.bytes = size;
+    }
+    auto ptr = static_cast<char*>(snap.data.get());
+    auto copy = [&](Bf* base, int capacity, int planes, int rows, size_t stride) {
+        size_t packed = size_t(rows) * stride, pitch = size_t(capacity) * stride;
+        int start = (end - rows) % capacity;
+        for (int r = 0; r < rows;) {
+            int n = std::min(capacity - start, rows - r);
+            auto src = reinterpret_cast<char*>(base) + start * stride;
+            auto dst = ptr + r * stride;
+            GLIMMER_CUDA(cudaMemcpy2DAsync(restore ? src : dst, restore ? pitch : packed, restore ? dst : src,
+                                           restore ? packed : pitch, n * stride, planes, cudaMemcpyDeviceToDevice,
+                                           s));
+            r += n;
+            start = 0;
+        }
+        ptr += packed * planes;
+    };
+    copy(kv[3].key, (options_.ctx + page - 1) / page * page, 26, end, row_bytes);
+    copy(kv[0].key, ring * page, 78, keep, row_bytes);
+    if (d_.taps)
+        copy(ring_base(slot), draft_ring, 10, keep, dk * sizeof(Bf));
+}
+Snapshot Engine::snapshot(int slot, int end) {
+    Snapshot snap{.end = end};
+    if (end > 0)
+        transfer(slot, snap, false);
+    return snap;
+}
+void Engine::restore(int slot, Snapshot snap) {
+    if (!snap.data)
+        throw std::runtime_error("Missing Glimmer snapshot");
+    transfer(slot, snap, true);
+}
+} // namespace glimmer

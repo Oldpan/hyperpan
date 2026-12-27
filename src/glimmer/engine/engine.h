@@ -4,12 +4,17 @@
 #include <span>
 #include <functional>
 #include <vector>
+#include <array>
+#include <list>
 
 namespace glimmer {
 struct Options {
     int ctx = max_ctx, slots = 1;
     double kv_gib = 0;
     bool bf16 = false, graph = true, w4a16_prefill = false;
+    std::filesystem::path drafter;
+    int mempool_warm_mib = 0;
+    bool profile = false;
     size_t kv_bytes() const;
 };
 
@@ -20,7 +25,31 @@ struct RunOptions {
     std::function<bool()> cancelled;
 };
 
-// The caller serializes forward calls. Each slot owns an independent cache and graph.
+struct Sampling {
+    uint64_t seed;
+    float temperature, top_p;
+    int top_k;
+    bool logprobs;
+    bool sampled() const { return temperature > 0 && top_k != 1 && top_p > 0; }
+    bool wide() const { return sampled() && (!top_k || top_k > 64); }
+};
+struct Step {
+    int slot, position, anchor;
+    Sampling sampling;
+};
+struct Snapshot {
+    std::shared_ptr<void> data;
+    size_t bytes{};
+    int end{};
+};
+struct Round {
+    RoundOutput output{};
+    int width = 0;
+    size_t graph_nodes = 0;
+};
+
+// The scheduler owns this stream. All target and draft addresses remain
+// stable for graph replay, including the segmented page tables and rings.
 // Positions are absolute. The prefix through pos-1 must still be resident in that slot.
 class Engine {
     Options options_;
@@ -36,13 +65,36 @@ class Engine {
     std::unique_ptr<int, Unpin> input_;
     std::unique_ptr<Bf, Unpin> output_;
     std::vector<float> logits_;
+    Arena assistant_, staging_, rings_;
+    DraftWeights a_{};
+    DraftWorkspace d_{};
+    std::unique_ptr<RoundInput, Unpin> meta_;
+    std::unique_ptr<RoundOutput, Unpin> path_;
+    std::array<cudaEvent_t, 2 * layers + 8> events_{};
+    struct Replay {
+        uint64_t key;
+        fp4::gpu::Graph graph;
+    };
+    std::list<Replay> replay_;
     void prepare();
+    void prepare_rounds();
+    Bf* ring_base(int slot) const;
+    void transfer(int slot, Snapshot& snapshot, bool restore);
+    void profile(int count, int width, double wall);
+    void download(int rows, bool logprobs);
+    void upload(std::span<const Step> steps, int width);
 
   public:
     Engine(const std::filesystem::path& dir, Options opts);
     ~Engine();
     const Options& options() const { return options_; }
     size_t graph_nodes(int slot = 0) const { return graphs_.at(slot).nodes(); }
+    Snapshot snapshot(int slot, int end);
+    void restore(int slot, Snapshot snapshot);
+    // One prefill slice. The last slice also samples the pending root.
+    int prefill(const Step& step, std::span<const int> ids, int remaining);
+    Round round(std::span<const Step> steps);
+    std::span<const float> scores(int row);
     // The returned view is valid until the next call.
     std::span<const float> run(int slot, int pos, std::span<const int> ids, RunOptions run = {});
 };

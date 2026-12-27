@@ -190,8 +190,8 @@ void pack_conv(cudaStream_t s, const Linear& w, Bf* raw, uint8_t* codes, uint8_t
     pack(s, w, codes, scales, true);
 }
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int m, bool head,
-             const Taps* taps, const Verify* verify) {
-    const bool large = m > 64;
+             const Taps* taps, const Verify* verify, bool force_tma) {
+    const bool large = m > 64 || force_tma;
     Maps hidden, query, intermediate;
     if (large) {
         hidden = Maps(x.a, x.sa, H, m);
