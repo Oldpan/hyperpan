@@ -3,14 +3,17 @@
 // Hyperpan adaptation of muse_glimmer.cu. Only the sm_121a text path is included.
 #pragma once
 
-// One-time load-time in-place conversion from qmmf FP4 layout to native sm_121a mma_fp4 B layout (0 extra RAM!).
+// One-time load-time in-place conversion from qmmf FP4 layout to native sm_121a mma_fp4 B layout.
 // Grid: ((n_warps + 7) / 8, 1, 1), Block: (256, 1, 1).
-extern "C" __global__ void tf_mg_qmmf_to_mma4_inplace(uint2* __restrict__ data, int64_t n_warps) {
+extern "C" __global__ void tf_mg_qmmf_to_mma4_inplace(uint2* __restrict__ data, int64_t n_warps,
+                                                        uint2* __restrict__ paired = nullptr) {
     const int64_t w = static_cast<int64_t>(blockIdx.x) * 8 + (threadIdx.x >> 5);
     if (w >= n_warps) return;
     const int lane = threadIdx.x & 31;
     const int t = lane & 3;
     const uint2 u = data[w * 32 + lane];
+    if (paired)
+        paired[w * 32 + lane] = make_uint2(qmmf_pairs(u.x), qmmf_pairs(u.y));
     data[w * 32 + lane] = make_uint2(qmmf_to_mma4_b(u.x, t), qmmf_to_mma4_b(u.y, t));
 }
 struct W4A16PrefillPart {
@@ -32,7 +35,8 @@ struct W4A16PrefillParts {
 namespace {
 
 // Hardware FP4->FP16 W4A16 decode kernel body (scalar weight args -> 0 bytes local stack frame, 0 spills!).
-template <int BM, int BN, int STAGES, bool MMA4_B, bool SOFTCAP = false, int WN = 4>
+template <int BM, int BN, int STAGES, bool MMA4_B, bool SOFTCAP = false, int WN = 4, bool PAIRED = false,
+          bool FULL_TILE = false>
 __device__ __forceinline__ void w4a16_decode_f16_body(
     const uint16_t* __restrict__ x,
     const unsigned char* __restrict__ w,
@@ -63,6 +67,10 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
     const int tid = threadIdx.x, lane = tid & 31, wn = tid >> 5;
     const int g = lane >> 2, t = lane & 3;
     const int KG = K / GS;
+    if constexpr (FULL_TILE) {
+        M = BM;
+        m0 = 0;
+    }
 
     auto stage = [&](int s) { return buf + s * STAGE; };
     auto load = [&](int s, int g_it, int what) {
@@ -81,13 +89,13 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
         const int half_s = (BN == 32 && (n0 & 32)) ? 128 : 0;
         for (int c = tid; c < SW / 16; c += THREADS) {
             const int ti = c / (TILE_BYTES / 16), off = c % (TILE_BYTES / 16);
-            const bool in = (n0 + ti * 64) < npad;
+            const bool in = FULL_TILE || (n0 + ti * 64) < npad;
             cp16z(pw + c * 16, w + (static_cast<size_t>(n0 / 64 + (in ? ti : 0)) * KG + g_it) * TILE_BYTES + half_w + off * 16, in);
         }
         unsigned char* ps = pw + SW;
         for (int c = tid; c < SS / 16; c += THREADS) {
             const int ti = c / (SCALE_TILE / 16), off = c % (SCALE_TILE / 16);
-            const bool in = (n0 + ti * 64) < npad;
+            const bool in = FULL_TILE || (n0 + ti * 64) < npad;
             cp16z(ps + c * 16, bs + (static_cast<size_t>(n0 / 64 + (in ? ti : 0)) * KG + g_it) * SCALE_TILE + half_s + off * 16, in);
         }
     };
@@ -106,6 +114,8 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
 #pragma unroll
     for (int s = 0; s < STAGES - 1; ++s) { if (s < KG) load(s, s, 1); commit(); }
 
+    constexpr int factor = FULL_TILE ? STAGES : 1;
+#pragma unroll factor
     for (int it = 0; it < KG; ++it) {
         wait<STAGES - 2>();
         __syncthreads();
@@ -146,7 +156,7 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
 #pragma unroll
             for (int j = 0; j < NT; ++j) {
                 uint32_t f0, f1;
-                if constexpr (MMA4_B && BM == 64) {
+                if constexpr (PAIRED || (MMA4_B && BM == 64)) {
                     const uint32_t word = (kt < 2) ? wq[j].x : wq[j].y;
                     mg_cvt_e2m1x2_pair(static_cast<uint16_t>(word >> ((kt & 1) * 16)), f0, f1);
                 } else if constexpr (MMA4_B) {
@@ -181,7 +191,7 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
 #pragma unroll
         for (int j = 0; j < NT; ++j) {
             const int col = n0 + wn * (BN / WN) + j * 8 + t * 2;
-            if (col >= N) continue;
+            if (!FULL_TILE && col >= N) continue;
 #pragma unroll
             for (int h = 0; h < 2; ++h) {
                 const int row = m0 + i * 16 + g + h * 8;
@@ -217,7 +227,7 @@ __device__ __forceinline__ void w4a16_decode_f16_body(
 #endif
 }
 
-template <int BM, int BN, int STAGES, bool MMA4_B>
+template <int BM, int BN, int STAGES, bool MMA4_B, bool PAIRED = false, bool FULL_TILE = false>
 __device__ __forceinline__ void w4a16_decode_many_f16_impl(
     const uint16_t* __restrict__ x,
     W4A16PrefillParts parts,
@@ -228,7 +238,8 @@ __device__ __forceinline__ void w4a16_decode_many_f16_impl(
 ) {
     qmm_frag::grid_launch();
     const int total_N = parts.total_ct * BN;
-    const int2 at = qmm_frag::tile_of(blockIdx.x, M, total_N, BM, BN, group);
+    const int2 at = FULL_TILE ? make_int2(0, blockIdx.x * BN)
+                              : qmm_frag::tile_of(blockIdx.x, M, total_N, BM, BN, group);
     const int gct = at.y / BN;
     int pi = 0;
 #pragma unroll
@@ -237,7 +248,7 @@ __device__ __forceinline__ void w4a16_decode_many_f16_impl(
     }
     const W4A16PrefillPart pt = parts.p[pi];
     const int n0 = (gct - pt.first_ct) * BN;
-    w4a16_decode_f16_body<BM, BN, STAGES, MMA4_B>(
+    w4a16_decode_f16_body<BM, BN, STAGES, MMA4_B, false, 4, PAIRED, FULL_TILE>(
         x, pt.w, pt.bs, pt.out, pt.scale, M, pt.N, pt.npad, K, ldx, at.x, n0);
 }
 
@@ -969,14 +980,20 @@ extern "C" __global__ void __launch_bounds__(128, 1) tf_mg_w4a16_decode_many64_s
     const uint16_t* __restrict__ x, W4A16PrefillParts parts, int M, int K, int ldx, int group
 ) { w4a16_decode_many_f16_impl<64, 64, 4, true>(x, parts, M, K, ldx, group); }
 
-// The QMMF view already pairs the two halves for each HMMA K step.
+// The down projection retains QMMF, while gate/up retains paired fragments.
 extern "C" __global__ void __launch_bounds__(128, 3) tf_mg_w4a16_decode_many64_qmmf(
     const uint16_t* x, W4A16PrefillParts parts, int M, int K, int ldx, int group
 ) { w4a16_decode_many_f16_impl<64, 64, 3, false>(x, parts, M, K, ldx, group); }
 
-extern "C" __global__ void __launch_bounds__(128, 1) tf_mg_w4a16_decode_many64_s4_qmmf(
+extern "C" __global__ void __launch_bounds__(128, 1) tf_mg_w4a16_decode_many64_s4_paired(
     const uint16_t* x, W4A16PrefillParts parts, int M, int K, int ldx, int group
-) { w4a16_decode_many_f16_impl<64, 64, 4, false>(x, parts, M, K, ldx, group); }
+) { w4a16_decode_many_f16_impl<64, 64, 4, false, true>(x, parts, M, K, ldx, group); }
+
+// A complete 64-row down projection has no edge predicates. Unroll
+// the three-stage pipeline only on this shape.
+extern "C" __global__ void __launch_bounds__(128, 3) tf_mg_w4a16_down64_qmmf(
+    const uint16_t* x, W4A16PrefillParts parts, int M, int K, int ldx, int group
+) { w4a16_decode_many_f16_impl<64, 64, 3, false, false, true>(x, parts, M, K, ldx, group); }
 
 // BM=32 BN=128 W=8 S=4 mma4 decode (231 GB/s at M=32 mlp_gate|up & mlp_down!).
 extern "C" __global__ void __launch_bounds__(256, 2) tf_mg_w4a16_decode_many32_bn128_w8_f16_mma4(

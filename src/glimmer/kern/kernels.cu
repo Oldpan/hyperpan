@@ -82,10 +82,13 @@ void decode(cudaStream_t s, const Bf* in, int m, int k, std::initializer_list<Pr
                                           34816, s, u16(in), p, m, k, k, 1));
         return;
     }
-    bool deep = m > 32 && total >= 32768;
+    bool paired = qmmf && list.begin()->w.n == I;
+    bool deep = paired || (m > 32 && total >= 32768);
     auto kernel = m <= 16   ? tf_mg_w4a16_decode_many16_f16_mma4
                   : m <= 32 ? tf_mg_w4a16_decode_many32_f16_mma4
-                  : qmmf    ? (deep ? tf_mg_w4a16_decode_many64_s4_qmmf : tf_mg_w4a16_decode_many64_qmmf)
+                  : paired  ? tf_mg_w4a16_decode_many64_s4_paired
+                  : qmmf && m == 64 && total == H ? tf_mg_w4a16_down64_qmmf
+                  : qmmf    ? tf_mg_w4a16_decode_many64_qmmf
                   : deep    ? tf_mg_w4a16_decode_many64_s4_f16_mma4
                             : tf_mg_w4a16_decode_many64_f16_mma4;
     project(s, p.total_ct * div_up(m, 64),
@@ -202,11 +205,14 @@ void pack(cudaStream_t s, const Linear& w, const uint8_t* c, const uint8_t* b, b
     const int words = elements / 8, scales = elements / 16;
     tf_pack_fp4_words<<<div_up(words, 256), 256, 0, s>>>(c, reinterpret_cast<uint32_t*>(w.codes), w.n, w.k, words);
     tf_pack_fp4_scales<<<div_up(scales, 256), 256, 0, s>>>(b, w.scales, w.n, w.k, scales);
-    if (w.decode_codes)
+    bool paired = w.decode_codes && w.n == I;
+    if (w.decode_codes && !paired)
         GLIMMER_CUDA(cudaMemcpyAsync(w.decode_codes, w.codes, elements / 2, cudaMemcpyDeviceToDevice, s));
-    if (mma)
+    if (mma) {
+        auto view = paired ? reinterpret_cast<uint2*>(w.decode_codes) : nullptr;
         tf_mg_qmmf_to_mma4_inplace<<<div_up(words, 512), 256, 0, s>>>(reinterpret_cast<uint2*>(w.codes),
-                                                                      words / 64);
+                                                                      words / 64, view);
+    }
     GLIMMER_CUDA(cudaGetLastError());
 }
 void pack_conv(cudaStream_t s, const Linear& w, Bf* raw, uint8_t* codes, uint8_t* scales) {

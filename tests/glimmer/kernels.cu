@@ -112,6 +112,25 @@ void matrices() {
             g.compare(out[i], float(Bf(expected[i])));
     }
     g.finish(0);
+    Test layouts{"Paired and unrolled wide verification projections"};
+    auto original = b.get<uint8_t>(n * k / 2);
+    auto paired = b.get<uint8_t>(n * k / 2);
+    Linear copy = w;
+    copy.codes = original;
+    pack(nullptr, copy, c, sc, false);
+    auto check = [&](auto kernel, int smem) {
+        auto params = parts({{copy, out}}, 64);
+        project(nullptr, params.total_ct, smem, kernel, reinterpret_cast<const uint16_t*>(x), params, 64, k, k, 1);
+        sync();
+        for (int i = 0; i < 64 * n; ++i)
+            layouts.compare(out[i], float(Bf(expected[i])));
+    };
+    check(tf_mg_w4a16_down64_qmmf, 31488);
+    tf_mg_qmmf_to_mma4_inplace<<<n * k / 4096, 256>>>(reinterpret_cast<uint2*>(original), n * k / 512,
+                                                       reinterpret_cast<uint2*>(paired));
+    copy.codes = paired;
+    check(tf_mg_w4a16_decode_many64_s4_paired, 41984);
+    layouts.finish(0);
     Maps map(a, sa, k, m);
     prefill(nullptr, map, act, m, k, {{w, out}});
     sync();

@@ -253,12 +253,15 @@ __device__ __forceinline__ uint4 mg_dequant_fp8_8_to_bf16_u4(const uint8_t*, __h
 }
 #endif
 
-// Convert one qmmf-packed FP4 uint32 word across 4 consecutive lanes (t = lane & 3)
-// into native sm_121a mma_fp4 B operand (inputs 32*v + 8*t .. 32*v + 8*t + 7).
-__device__ __forceinline__ uint32_t qmmf_to_mma4_b(uint32_t u, int t) {
+// Pair adjacent K fragments before distributing them to four MMA lanes.
+// The wide MLP gate/up decoder consumes this intermediate layout directly.
+__device__ __forceinline__ uint32_t qmmf_pairs(uint32_t u) {
     uint32_t p = __byte_perm(u, 0u, 0x3120u);
     uint32_t diff = ((p >> 4) ^ p) & 0x00F000F0u;
-    p ^= diff | (diff << 4);
+    return p ^ diff ^ (diff << 4);
+}
+__device__ __forceinline__ uint32_t qmmf_to_mma4_b(uint32_t u, int t) {
+    uint32_t p = qmmf_pairs(u);
     uint32_t q = __shfl_xor_sync(0xffffffffu, p, 1);
     uint32_t s = (t & 1) ? __byte_perm(q, p, 0x7351u) : __byte_perm(p, q, 0x6240u);
     uint32_t r = __shfl_xor_sync(0xffffffffu, s, 2);
