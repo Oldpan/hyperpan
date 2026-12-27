@@ -98,7 +98,7 @@ class Engine {
         fp4::gpu::Graph graph;
     };
     std::list<Replay> replay_;
-    size_t available_memory() const;
+    size_t available_memory(bool log = true) const;
     void prepare();
     void prepare_rounds();
     Bf* ring_base(int slot) const;

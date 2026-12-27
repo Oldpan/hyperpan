@@ -49,7 +49,20 @@ void Engine::ensure_kv(int slot, int end, bool reset) {
     size_t grain = v.chunk_bytes();
     if (!reset && b.end >= end)
         return;
-    auto before = v.mapped_bytes();
+    // Account for partial progress even when the driver reports an
+    // allocation or release error. Failed mappings are retried on demand.
+    struct Usage {
+        std::atomic<size_t>& bytes;
+        const fp4::gpu::VirtualRange& range;
+        size_t before;
+        ~Usage() {
+            size_t after = range.mapped_bytes();
+            if (after > before)
+                bytes += after - before;
+            else if (before > after)
+                bytes -= before - after;
+        }
+    } usage{mapped_, v, v.mapped_bytes()};
     // Evict stale tails only after pending snapshots have finished reading.
     if (reset && b.end > end && size_t(b.end - end) * stride >= grain) {
         ensure(stream_->sync());
@@ -60,16 +73,28 @@ void Engine::ensure_kv(int slot, int end, bool reset) {
                 ensure(v.unmap(c));
         }
     }
+    if (b.end >= end)
+        return;
+    bool checked = false;
     for (size_t i = 0; i < 26; ++i) {
         size_t first = (i * pitch + size_t(b.end) * stride) / grain;
         size_t last = (i * pitch + size_t(end) * stride + grain - 1) / grain;
-        for (size_t c = first; c < last; ++c)
+        for (size_t c = first; c < last; ++c) {
+            if (v.mapped(c))
+                continue;
+            // Bound active allocations independently of the size of the
+            // reserved address space. No driver query on an ordinary replay.
+            if (!checked) {
+                size_t growth = (size_t(end - b.end) * stride + grain) * 26;
+                require(available_memory(false) > growth + (8ull << 30), "Insufficient memory for Glimmer KV growth");
+                checked = true;
+            }
             ensure(v.map(c));
+        }
     }
-    b.end = std::max(end, b.end);
-    mapped_ += v.mapped_bytes() - before;
+    b.end = end;
 }
-size_t Engine::available_memory() const {
+size_t Engine::available_memory(bool log) const {
     size_t free = 0, total = 0;
     GLIMMER_CUDA(cudaMemGetInfo(&free, &total));
     // GB10 shares LPDDR with Linux. cudaMemGetInfo excludes reclaimable
@@ -89,7 +114,8 @@ size_t Engine::available_memory() const {
                 break;
             }
     }
-    std::fprintf(stderr, "cuda_free=%zu cuda_total=%zu available=%zu\n", free, total, available);
+    if (log)
+        std::fprintf(stderr, "cuda_free=%zu cuda_total=%zu available=%zu\n", free, total, available);
     return available;
 }
 Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {

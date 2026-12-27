@@ -169,9 +169,17 @@ void Engine::stage_blocks(Workspace& x, int slot, int pos, int m, int remaining)
     int blocks = (pos + remaining + 31) / 32;
     if (!p.ptr && remaining > chunk && remaining > m) {
         size_t bytes = size_t(blocks) * 32 * 1024 * 13;
-        if (available_memory() <= bytes + (16ull << 30))
+        if (available_memory(false) <= bytes + (16ull << 30))
             return;
-        GLIMMER_CUDA(cudaMallocAsync(&p.ptr, bytes, stream_->get()));
+        // The full repack in x.blocks is always available if the pool
+        // cannot supply this optional acceleration buffer.
+        auto status = cudaMallocAsync(&p.ptr, bytes, stream_->get());
+        if (status == cudaErrorMemoryAllocation) {
+            cudaGetLastError();
+            p = {};
+            return;
+        }
+        GLIMMER_CUDA(status);
         p.slot = slot;
         p.end = pos + remaining;
     }
