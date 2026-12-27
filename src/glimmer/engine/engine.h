@@ -17,6 +17,7 @@ struct Options {
     std::filesystem::path drafter;
     int mempool_warm_mib = 0;
     bool profile = false, kv_on_demand = true;
+    int copy_wide = 128, copy_corpus = 0;
     size_t static_kv_bytes() const;
     size_t kv_bytes() const;
 };
@@ -105,7 +106,7 @@ class Engine {
     void transfer(int slot, Snapshot& snapshot, bool restore);
     void profile(int count, int width, double wall);
     void download(int rows, bool logprobs);
-    void upload(std::span<const Step> steps, int width);
+    void upload(std::span<const Step> steps, int width, std::span<const int> copy = {});
 
   public:
     Engine(const std::filesystem::path& dir, Options opts);
@@ -119,7 +120,7 @@ class Engine {
     int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true,
                 const std::function<bool()>& cancelled = {});
     void release_prefill(int slot) noexcept;
-    Round round(std::span<const Step> steps);
+    Round round(std::span<const Step> steps, std::span<const int> copy = {});
     std::span<const float> scores(int row);
     // The returned view is valid until the next call.
     std::span<const float> run(int slot, int pos, std::span<const int> ids, RunOptions run = {});

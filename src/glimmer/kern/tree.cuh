@@ -8,7 +8,7 @@
 
 namespace {
 __device__ __forceinline__ int tail_begin(int pos) {
-    // All paths have at most 16 nodes. Everything before this aligned tile
+    // Branches have at most 16 nodes. Everything before this aligned tile
     // is committed history and can be loaded once for 16 queries.
     return max(0, pos - 15) & ~31;
 }
@@ -46,7 +46,10 @@ extern "C" __global__ void __launch_bounds__(256)
     const int stripes = splits - 1;
     const int tile0 = (window ? max(0, base + 1 - window) : 0) / KT;
     const int start = tail ? tail_begin(base) : (tile0 + (cid - 1 + stripes - tile0 % stripes) % stripes) * KT;
-    const int end = tail ? base + width : (base / KT) * KT;
+    // In a linear chain, preceding query tiles are already a contiguous
+    // prefix. Keep the split index and reduction order of solo decode.
+    const int committed = masks ? base : base + first;
+    const int end = tail ? base + width : (committed / KT) * KT;
     auto address = [&](int i) {
         return ((tail ? row : row + min(i, len - 1)) * 32 + head + (tail ? i : 0)) * D;
     };
@@ -103,7 +106,7 @@ extern "C" __global__ void __launch_bounds__(256)
         __shared__ int path[8][16];
         // Invert the ancestor bitmap once per query instead of walking
         // parents for every vector load. Each rank has exactly one writer.
-        uint64_t mask = masks[row];
+        uint64_t mask = masks ? masks[row] : 0;
 #pragma unroll
         for (int i = lane; i < 64; i += 32)
             if (mask & (1ull << i))
@@ -126,7 +129,9 @@ extern "C" __global__ void __launch_bounds__(256)
         for (int k0 = tail_begin(pos0); k0 < hi0; k0 += KT) {
             auto physical = [&](int r) {
                 int key = k0 + r;
-                return key < base ? key - start : key < hi0 ? path[warp][key - base] : 0;
+                if (key >= hi0)
+                    return 0;
+                return !masks || key < base ? key - start : path[warp][key - base];
             };
             f.tile(qa, ks, vs, scale, lane, k0, vis, physical);
         }

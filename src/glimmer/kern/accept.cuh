@@ -11,6 +11,11 @@ extern "C" __global__ void tf_mg_make_tree(DraftWorkspace d, int* positions, int
     if (i >= width)
         return;
     int base = int(p.first_pos) - 1;
+    if (d.input->copy_count) {
+        ids[row] = i && i <= d.input->copy_count ? d.input->copy[i - 1] : p.anchor;
+        positions[row] = base + i;
+        return;
+    }
     bool valid = draft && t.count <= 63 && i <= int(t.count);
     ids[row] = i && valid ? t.tokens[i - 1] : p.anchor;
     int node = valid ? i : 0;
@@ -207,13 +212,14 @@ extern "C" __global__ void tf_mg_accept(DraftWorkspace d, int width, bool draft)
     int j = blockIdx.x;
     auto& result = d.output->path[j];
     const auto& t = d.trees[j];
-    int count = draft ? int(t.count) : 0;
+    const int copies = d.input->copy_count;
+    int count = copies ? copies : draft ? int(t.count) : 0;
     result.offered = count;
     result.n = 0;
     if (count < 0 || count >= width)
         return;
     int node = 0;
-    for (int i = 0; i < block; ++i) {
+    for (int i = 0; i < (copies ? copies + 1 : block); ++i) {
         int token = d.samples[j * width + node];
         if (token < 0 || token >= vocab) {
             result.n = 0;
@@ -224,6 +230,12 @@ extern "C" __global__ void tf_mg_accept(DraftWorkspace d, int width, bool draft)
         result.n = i + 1;
         if (token == 200001 || (token == 200008 && d.input->stop_eot[j]))
             break;
+        if (copies) {
+            if (i == copies || d.input->copy[i] != token)
+                break;
+            ++node;
+            continue;
+        }
         int child = 0;
         for (int k = node; k < count; ++k)
             if (t.parents[k] + 1 == node && int(t.tokens[k]) == token) {

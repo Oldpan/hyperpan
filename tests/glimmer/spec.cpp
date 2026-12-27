@@ -144,6 +144,50 @@ void run(const fs::path& model, const fs::path& assistant) {
         group(i, 1);
     if (!assistant.empty())
         group(0, 4);
+    if (!assistant.empty()) {
+        // Force two full copy passes using a genuine target trace. A
+        // deliberately wrong continuation must give the same next draw,
+        // and returning to the tree must see the same committed context.
+        for (int k : {1, 20, 0}) {
+            auto& prompt = prompts[4];
+            auto start = [&](int slot) {
+                Step step{slot, 0, -1, {202, k == 1 ? 0.f : 1.f, .95f, k, false, false}};
+                step.anchor = e.prefill(step, prompt, int(prompt.size()));
+                step.position = int(prompt.size());
+                return step;
+            };
+            auto target = start(0);
+            Ids gold{target.anchor};
+            while (gold.size() < 147) {
+                auto path = e.round({&target, 1}).output.path[0];
+                gold.insert(gold.end(), path.token, path.token + path.n);
+                target.position += path.n;
+                target.anchor = gold.back();
+            }
+            auto s = start(1);
+            require(s.anchor == gold[0], "Copy prefill differs");
+            int emitted = 0;
+            auto check = [&](std::span<const int> guesses, int expect) {
+                auto path = e.round({&s, 1}, guesses).output.path[0];
+                require(!expect || path.n == expect, "Unexpected linear path length");
+                for (int i = 0; i < path.n; ++i) {
+                    require(guesses.empty() || path.row[i] == i, "Non-linear copy path");
+                    require(path.token[i] == gold.at(++emitted), "Copy changed a target token");
+                    s.anchor = path.token[i];
+                    ++s.position;
+                }
+            };
+            check(std::span(gold).subspan(1, 63), 64);
+            check(std::span(gold).subspan(65, 63), 64);
+            Ids wrong(31, (gold[129] + 1) % vocab);
+            check(wrong, 1);
+            check({}, 0);
+            std::cout << "{\"copy_k\":" << k << ",\"equal_tokens\":" << emitted << ",\"ids\":[";
+            for (int i = 0; i <= emitted; ++i)
+                std::cout << (i ? "," : "") << gold[i];
+            std::cout << "]}\n";
+        }
+    }
     require(trace, "Missing replay trace");
 }
 } // namespace

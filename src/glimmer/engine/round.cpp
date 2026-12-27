@@ -96,9 +96,11 @@ void Engine::prepare_rounds() {
     sync_result(stream_->sync());
 }
 
-void Engine::upload(std::span<const Step> steps, int width) {
+void Engine::upload(std::span<const Step> steps, int width, std::span<const int> copy) {
     auto& m = *meta_;
     m = {};
+    m.copy_count = int(copy.size());
+    std::ranges::copy(copy, m.copy);
     for (size_t j = 0; j < steps.size(); ++j) {
         auto [slot, base, anchor, opts] = steps[j];
         auto& p = m.params[j];
@@ -253,7 +255,7 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     return path_->path[0].token[0];
 }
 
-Round Engine::round(std::span<const Step> steps) {
+Round Engine::round(std::span<const Step> steps, std::span<const int> copy) {
     auto start = Clock::now();
     int count = int(steps.size());
     require(count >= 1 && count <= 4, "Invalid decode batch");
@@ -266,14 +268,23 @@ Round Engine::round(std::span<const Step> steps) {
         room = std::min(room, options_.ctx - step.position);
         require(step.position >= 0 && room > 0 && step.anchor >= 0 && step.anchor < vocab, "Invalid decode row");
     }
+    // A copy graph verifies one linear chain. Pad the shape only. The
+    // target never samples beyond the last real proposal plus its bonus.
+    if (!copy.empty()) {
+        require(count == 1 && !options_.drafter.empty() && copy.size() <= 63 && room >= 16 &&
+                    std::ranges::all_of(copy, [](int id) { return id >= 0 && id < vocab; }),
+                "Invalid copy proposal");
+        width = copy.size() < 16 ? 16 : copy.size() < 32 ? 32 : 64;
+    }
     if (room < width)
         width = room >= 32 ? 32 : room >= 16 ? 16 : 1;
     if (options_.drafter.empty())
         width = 1;
     auto s = stream_->get();
-    Batch b{count,     width, (options_.ctx + page - 1) / page,           {},
-            width > 1, wide,  options_.profile ? events_.data() : nullptr};
-    uint64_t key = width * 2 + wide;
+    require(copy.empty() || copy.size() < size_t(width), "Copy chain exceeds context");
+    Batch b{count, width, (options_.ctx + page - 1) / page, {}, width > 1, wide, !copy.empty(),
+            options_.profile ? events_.data() : nullptr};
+    uint64_t key = width * 2 + wide + (b.copy ? 256 : 0);
     for (int i = 0; i < count; ++i) {
         key = key * 128 + steps[i].slot + 1;
         b.slots[i] = &slots_.at(steps[i].slot);
@@ -304,12 +315,12 @@ Round Engine::round(std::span<const Step> steps) {
                          replay_.front().graph.nodes(), replay_.size());
         } else
             replay_.splice(replay_.begin(), replay_, it);
-        upload(steps, width);
+        upload(steps, width, copy);
         auto& graph = replay_.front().graph;
         nodes = graph.nodes();
         sync_result(graph.launch(s));
     } else {
-        upload(steps, width);
+        upload(steps, width, copy);
         launch();
     }
     download(count * width, lp);

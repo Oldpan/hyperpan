@@ -1,5 +1,5 @@
 #pragma once
-#include "sample.h"
+#include "copy.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -74,6 +74,7 @@ struct RequestState {
     uint64_t serial = 0;
     int tma = 0;
     bool stop_eot = true;
+    std::unique_ptr<CopyState> copy;
 };
 
 template <class Backend> class Scheduler {
@@ -85,6 +86,7 @@ template <class Backend> class Scheduler {
     Backend& engine;
     Options options;
     std::vector<Prefix> slots;
+    std::unique_ptr<fp4::engine::CopyCorpus> corpus;
     std::list<Saved> snapshots;
     size_t saved_bytes = 0;
     std::mutex mutex;
@@ -163,6 +165,8 @@ template <class Backend> class Scheduler {
     void finish(Job*& j, std::exception_ptr failure = {}) {
         int slot = j->step.slot;
         if (j->cache && !failure && !j->cancelled()) {
+            if (j->copy)
+                j->copy->publish(corpus.get(), copy_stats);
             slots[slot] = {std::move(j->prompt),
                            std::move(j->salt),
                            j->serial,
@@ -183,6 +187,8 @@ template <class Backend> class Scheduler {
         if (j.cancelled())
             return true;
         auto draw = j.sampler.logprobs ? j.sampler.next(engine.scores(row), token) : Draw{token, 0, {}};
+        if (j.copy)
+            j.copy->push(token);
         ++generated;
         return j.emit(std::move(draw));
     }
@@ -213,6 +219,45 @@ template <class Backend> class Scheduler {
         if (emit(*j, token, 0))
             finish(j);
     }
+    void verify_copy(Job*& j, std::span<const int> proposal) {
+        int offered = 0, accepted = 0, emitted = 0;
+        auto& step = j->step;
+        bool done = false;
+        // A matching bonus at position 64 becomes the second pass's
+        // anchor. It is sampled once and its KV is written on that pass.
+        for (int pass = 0; pass < 2 && emitted < int(proposal.size()); ++pass) {
+            int room = options.ctx - step.position;
+            if (room < 16 || j->cancelled())
+                break;
+            int width = room >= 64 ? 64 : room >= 32 ? 32 : 16;
+            int count = std::min(width - 1, int(proposal.size()) - emitted);
+            if (pass)
+                ++copy_stats.second_pass;
+            auto result = engine.round({&step, 1}, proposal.subspan(emitted, count));
+            const auto& path = result.output.path[0];
+            j->watermark = std::max(j->watermark, step.position + result.width);
+            int n = std::min(result.width, int(proposal.size()) - emitted);
+            int kept = 0;
+            for (int i = 0; i < path.n && !done; ++i) {
+                j->prompt.push_back(step.anchor);
+                ++step.position;
+                step.anchor = path.token[i];
+                if (emitted < int(proposal.size()) && proposal[emitted] == step.anchor)
+                    ++kept;
+                ++emitted;
+                done = emit(*j, step.anchor, path.row[i]);
+            }
+            stats[step.slot].record(n, kept, result.graph_nodes != 0);
+            total.record(n, kept, result.graph_nodes != 0);
+            offered += n;
+            accepted += kept;
+            if (done || kept != result.width || result.width != 64)
+                break;
+        }
+        j->copy->observe(copy_stats, offered, accepted, emitted);
+        if (done)
+            finish(j);
+    }
     void decode() {
         std::array<Step, 4> steps;
         Job** owners[4];
@@ -224,6 +269,14 @@ template <class Backend> class Scheduler {
             }
         if (!count)
             return;
+        if (count == 1 && (*owners[0])->copy) {
+            auto& job = *owners[0];
+            auto proposal = job->copy->propose(options.copy_wide, options.ctx - job->step.position, corpus.get());
+            if (!proposal.empty()) {
+                verify_copy(job, proposal);
+                return;
+            }
+        }
         auto result = engine.round({steps.data(), size_t(count)});
         ++total.rounds;
         if (result.graph_nodes)
@@ -244,6 +297,8 @@ template <class Backend> class Scheduler {
                     done = emit(*j, s.anchor, i * result.width + path.row[n]);
                     ++consumed;
                 }
+                if (j->copy)
+                    j->copy->observe(copy_stats, 0, 0, consumed);
                 int accepted = std::min(path.n - 1, consumed);
                 stats[s.slot].record(path.offered, accepted, result.graph_nodes != 0);
                 len += path.offered;
@@ -318,9 +373,12 @@ template <class Backend> class Scheduler {
   public:
     std::vector<Counters> stats;
     Counters total;
+    CopyStats copy_stats;
     std::atomic<uint64_t> requests{}, prefilled{}, generated{}, saves{}, restores{};
     Scheduler(Backend& backend, Options opts)
         : engine(backend), options(opts), slots(opts.slots), stats(opts.slots) {
+        if (opts.copy_corpus && opts.copy_wide && !opts.drafter.empty())
+            corpus = std::make_unique<fp4::engine::CopyCorpus>(int64_t(opts.copy_corpus) << 20);
         running.reserve(4);
         worker = std::jthread([this](std::stop_token stop) { loop(stop); });
     }

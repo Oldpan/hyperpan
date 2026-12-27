@@ -22,5 +22,8 @@ else()
 endif()
 target_link_libraries(glimmer_text PUBLIC fp4_json fp4_text)
 
+# Lookup, edit tracking and the opt-in corpus have no Qwen model state.
+add_library(glimmer_copy STATIC ../engine/lookup.cpp ../engine/edit_copy.cpp ../engine/corpus.cpp ../engine/policy.cpp)
+target_link_libraries(glimmer_copy PRIVATE CUDA::cudart_static)
 add_executable(hyperpan-glimmer server/main.cpp server/output.cpp server/sample.cpp)
-target_link_libraries(hyperpan-glimmer PRIVATE glimmer_text glimmer_engine fp4_server)
+target_link_libraries(hyperpan-glimmer PRIVATE glimmer_text glimmer_engine glimmer_copy fp4_server)

@@ -10,8 +10,8 @@ extern "C" __global__ void tf_mg_draft_inputs(DraftWorkspace d) {
     d.positions[j * block + i] = int(p.first_pos) - 1 + i;
 }
 
-extern "C" __global__ void tf_mg_gather_taps(DraftWorkspace d, int width, int first) {
-    int r = blockIdx.x, i = r % block, j = r / block;
+extern "C" __global__ void tf_mg_gather_taps(DraftWorkspace d, int width, int first, int group) {
+    int r = blockIdx.x, i = r % group, j = r / group;
     int src = r, pos = first + r;
     if (width) {
         const auto& path = d.output->path[j];
@@ -29,9 +29,9 @@ extern "C" __global__ void tf_mg_gather_taps(DraftWorkspace d, int width, int fi
     }
 }
 
-extern "C" __global__ void tf_mg_commit_context(DraftWorkspace d, int layer, Bf* prompt) {
-    int r = blockIdx.x, j = r / block;
-    if (!prompt && r % block >= d.output->path[j].n)
+extern "C" __global__ void tf_mg_commit_context(DraftWorkspace d, int layer, Bf* prompt, int group) {
+    int r = blockIdx.x, j = r / group;
+    if (!prompt && r % group >= d.output->path[j].n)
         return;
     int pos = d.positions[r] % draft_ring;
     Bf* dest = prompt ? prompt + layer * 2 * draft_ring * dk : reinterpret_cast<Bf*>(d.input->rings[layer][2 * j]);
@@ -95,8 +95,8 @@ void norm_rope(cudaStream_t s, int rows, int heads, const float* norm, const flo
     tf_mg_df2_rope<<<dim3(rows, heads), 64, 0, s>>>(tmp, pos, freq, out, rows, heads);
 }
 void append(cudaStream_t s, const DraftWeights& a, const float* freq, Workspace x, DraftWorkspace d, int rows,
-            int width, Bf* prompt, int first) {
-    tf_mg_gather_taps<<<rows, 256, 0, s>>>(d, width, first);
+            int width, Bf* prompt, int first, int group = block) {
+    tf_mg_gather_taps<<<rows, 256, 0, s>>>(d, width, first, group);
     // The trailing prompt can span two target chunks. Project each
     // part once with the same dynamic TMA path used for target prefill.
     bool large = prompt && rows >= 64;
@@ -119,7 +119,7 @@ void append(cudaStream_t s, const DraftWeights& a, const float* freq, Workspace 
         else
             decode(s, x.x, rows, H, {{l.k, d.k}, {l.v, d.v}});
         norm_rope(s, rows, 8, l.kn, freq, d.positions, d.k, x.attn, d.key);
-        tf_mg_commit_context<<<rows, dk / 8, 0, s>>>(d, i, prompt);
+        tf_mg_commit_context<<<rows, dk / 8, 0, s>>>(d, i, prompt, group);
     }
 }
 void ring_attention(cudaStream_t s, DraftWorkspace d, Bf* out, int i, int streams) {
@@ -217,14 +217,16 @@ void speculate(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspac
             GLIMMER_CUDA(cudaEventRecordWithFlags(b.events[i], s, cudaEventRecordExternal));
     };
     mark(0);
-    if (b.draft) {
+    if (b.copy)
+        mark(1);
+    else if (b.draft) {
         draft_pass(s, w, a, x, d, b.streams);
         mark(1);
         select(s, a, d, b.streams);
     }
     tf_mg_make_tree<<<b.streams, 64, 0, s>>>(d, x.pos, x.ids, b.width, b.draft);
     mark(2);
-    Verify verify{b.streams, b.width, {}, d.ancestors, b.events ? b.events + 7 : nullptr};
+    Verify verify{b.streams, b.width, {}, b.copy ? nullptr : d.ancestors, b.events ? b.events + 7 : nullptr};
     for (int i = 0; i < b.streams; ++i)
         verify.slots[i] = b.slots[i];
     Taps taps{nullptr, d.taps};
@@ -236,7 +238,8 @@ void speculate(cudaStream_t s, const Weights& w, const DraftWeights& a, Workspac
         compact(s, x, d, b);
     mark(5);
     if (b.draft)
-        append(s, a, w.freq, x, d, b.streams * block, b.width, nullptr, 0);
+        append(s, a, w.freq, x, d, b.copy ? b.width : b.streams * block, b.width, nullptr, 0,
+               b.copy ? b.width : block);
     mark(6);
     GLIMMER_CUDA(cudaGetLastError());
 }

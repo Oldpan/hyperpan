@@ -56,15 +56,16 @@ struct RoundInput {
     long long rings[5][8];
     int lengths[4], begins[4];
     bool stop_eot[4];
+    int copy_count, copy[63];
 };
 struct ResultPath {
     int n, offered;
-    int token[block], row[block];
+    int token[64], row[64];
 };
 struct RoundOutput {
     ResultPath path[4];
 };
-static_assert(sizeof(RoundOutput) < 1024);
+static_assert(sizeof(RoundOutput) < 4096);
 constexpr int short_limit = 28672;
 struct Shortlist {
     uint16_t* signs;
@@ -89,6 +90,7 @@ struct Batch {
     int streams, width, pages;
     const Slot* slots[4];
     bool draft, wide;
+    bool copy;
     cudaEvent_t* events{};
 };
 void absorb(cudaStream_t s, const DraftWeights& w, const float* freq, Workspace x, DraftWorkspace d, Bf* ring_base,

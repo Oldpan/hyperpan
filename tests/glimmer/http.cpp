@@ -25,7 +25,7 @@ struct Scripted {
         run(step.slot, step.position, ids);
         return remaining == int(ids.size()) ? state.reply.front() : -1;
     }
-    Round round(std::span<const Step> steps) {
+    Round round(std::span<const Step> steps, std::span<const int> = {}) {
         Round result{};
         result.width = 1;
         for (size_t i = 0; i < steps.size(); ++i) {

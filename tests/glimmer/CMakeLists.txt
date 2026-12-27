@@ -15,7 +15,7 @@ add_executable(glimmer_model model.cpp)
 target_link_libraries(glimmer_model PRIVATE glimmer_engine glimmer_text CUDA::cupti)
 
 add_executable(glimmer_http_fixture http.cpp ../../src/glimmer/server/output.cpp ../../src/glimmer/server/sample.cpp)
-target_link_libraries(glimmer_http_fixture PRIVATE glimmer_text glimmer_engine fp4_server)
+target_link_libraries(glimmer_http_fixture PRIVATE glimmer_text glimmer_engine glimmer_copy fp4_server)
 
 add_executable(glimmer_spec spec.cpp)
 target_link_libraries(glimmer_spec PRIVATE glimmer_engine glimmer_text CUDA::cupti)
