@@ -50,8 +50,9 @@ extern "C" __global__ void tf_mg_sample(DraftWorkspace d, const int* positions, 
     if (k == 0 || k > 64)
         return;
     double sum = 0;
-    for (int i = 0; i < k; ++i)
-        sum += exp(double(v[i] - v[0]) / p.temperature);
+    if (p.top_p < 1)
+        for (int i = 0; i < k; ++i)
+            sum += exp(double(v[i] - v[0]) / p.temperature);
     double mass = 0;
     float best = -CUDART_INF_F;
     int answer = -1;
@@ -61,9 +62,11 @@ extern "C" __global__ void tf_mg_sample(DraftWorkspace d, const int* positions, 
             best = score;
             answer = ids[i];
         }
-        mass += exp(double(v[i] - v[0]) / p.temperature);
-        if (mass >= sum * p.top_p)
-            break;
+        if (p.top_p < 1) {
+            mass += exp(double(v[i] - v[0]) / p.temperature);
+            if (mass >= sum * p.top_p)
+                break;
+        }
     }
     d.samples[row] = answer;
 }

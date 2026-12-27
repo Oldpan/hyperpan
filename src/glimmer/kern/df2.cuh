@@ -589,7 +589,9 @@ extern "C" __global__ void __launch_bounds__(256) tf_mg_df2_select_tree(
     const float temp = (pm.is_sampled != 0) ? fmaxf(pm.temperature, 1e-6f) : 1.0f;
     const float inv_temp = 1.0f / temp;
     const float log_decay = (pm.depth_decay > 0.0f && pm.depth_decay != 1.0f) ? __logf(pm.depth_decay) : 0.0f;
-    const bool do_filter = (pm.is_sampled != 0) && (pm.top_k > 0 || (pm.top_p > 0.0f && pm.top_p < 1.0f) || pm.min_p > 0.0f);
+    // Sorting a full shortlist cannot filter anything when p is one.
+    const bool do_filter = pm.is_sampled && ((pm.top_k && pm.top_k < unsigned(topk)) ||
+                                            (pm.top_p > 0.f && pm.top_p < 1.f) || pm.min_p > 0.f);
 
     // 2-warp register/shuffle 64-element bitonic sort (descending val, ascending key tie-break): only 2 __syncthreads()!
     auto sort64 = [&](float val, uint32_t idx, uint32_t key) {
