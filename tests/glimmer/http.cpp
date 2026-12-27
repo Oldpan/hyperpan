@@ -132,6 +132,16 @@ void guard_cases(const char* dir) {
     require(other.propose(128, 256, &corpus).empty(), "Private job read shared history");
     other.publish(&corpus, stats);
     require(added == corpus.added(), "Private job published history");
+    CopyState repeated(backend.tokenizer, seq, {}, 256, false, false, false);
+    for (int i = 0; i < 80; ++i)
+        repeated.push(1001 + i);
+    for (int i = 0; i < 16; ++i)
+        repeated.push(1001 + i);
+    require(repeated.propose(128, 256, nullptr).empty(), "Short output repeat displaced DFlash");
+    for (int i = 16; i < 24; ++i)
+        repeated.push(1001 + i);
+    auto confirmed = repeated.propose(128, 256, nullptr);
+    require(confirmed.size() >= 56 && confirmed.front() == 1025, "Confirmed output continuation lost");
     fp4::json::Document prediction;
     require(prediction.parse(R"({"type":"content","content":[{"type":"text","text":"alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega"}]})"),
             "Prediction fixture");

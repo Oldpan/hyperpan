@@ -22,6 +22,7 @@ class CopyState {
     int prompt_size, max_tokens;
     bool shared, sampled;
     int cooldown = 0;
+    bool continuing = false;
 
   public:
     CopyState(const Tokenizer& tok, std::span<const int> prompt, Value prediction, int budget, bool share,
@@ -91,13 +92,22 @@ class CopyState {
         match = history.find();
         // An identical prompt alone is weak evidence for a sampled retry.
         // Wait for the current draw to confirm a suffix of the response.
-        if (shared && corpus && (!sampled || int(history.tokens().size()) - prompt_size >= 12) &&
+        constexpr int confirmed = 2 * fp4::engine::EditCopy::kMinRun;
+        if (shared && corpus && (!sampled || int(history.tokens().size()) - prompt_size >= confirmed) &&
             match.length < fp4::engine::PromptLookup::kMaxMatch) {
             int n = corpus->find(history.tokens(), want, &history.built());
-            if (n >= 12 && n > match.length && !history.built().empty())
+            if (n >= (sampled ? confirmed : 12) && n > match.length && !history.built().empty())
                 match = {.length = n, .avail = int(history.built().size()), .built = true, .corpus = true};
         }
+        // A short repetition in newly generated text is often boilerplate.
+        // Require two runs of direct evidence before displacing DFlash.
+        // Still let edit tracking observe every match and follow a proven
+        // copy across a rename, even if its new suffix is short.
+        bool weak_repeat = !match.side && !match.corpus && !continuing &&
+                           (match.start >= prompt_size || !match.length) && match.length < confirmed;
         match = edits.propose(history, match, want);
+        if (weak_repeat && !match.side && !match.corpus)
+            return {};
         int minimum = match.side || edits.edit_class() ? 5 : 12;
         int n = std::min(match.avail, want);
         if (match.length < minimum || n < 5)
@@ -108,6 +118,7 @@ class CopyState {
         return {chain.data(), size_t(n)};
     }
     void observe(CopyStats& stats, int offered, int accepted, int emitted) {
+        continuing = accepted >= fp4::engine::EditCopy::kMinRun && accepted == offered;
         if (offered) {
             ++stats.rounds;
             stats.offered += offered;
