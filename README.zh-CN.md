@@ -6,7 +6,7 @@
 
 > **面向 NVIDIA DGX Spark（GB10 `sm_121a`，128 GB 统一内存，ARMv9，CUDA 13.0）的独立演进 C++/CUDA 大模型推理引擎**
 
-**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路。现已完全脱离上游独立维护，开启专属版本线（从 `v0.1.0` 起步，详见 [CHANGELOG.md](CHANGELOG.md)），**后续将先围绕单机 NVIDIA DGX Spark 进行单独的极致性能优化与架构演进**。
+**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路；在 **`v0.2.0`** 中，Hyperpan 进一步收编 **Meta `Muse-Glimmer-1.5-30B`**（NVFP4 + DFlash-2），新增独立引擎二进制 `hyperpan-glimmer`，并在合规保留 Apache-2.0 署名声明下吸收了 [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) 与 [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) 的 GB10 核心算子（详见 [CHANGELOG.md](CHANGELOG.md)）。现已完全脱离上游独立维护，**聚焦单机 NVIDIA DGX Spark 的极致性能优化与多架构演进**。
 
 ---
 
@@ -47,6 +47,27 @@
 | **12×5 多 Agent 墙钟 / 精确重试** | 46.97 s / 1× | **37.47 s / 5.77–6.20×** | **墙钟 -20.2%**（91 轮 → 5 轮） |
 | **冷启动 / 启动空闲内存** | 14.46 s / 23.47 GiB | **9.99 s / 50.44 GiB** | **启动快 30.9%，多留 +27 GiB**（`VmSwap=0`） |
 | **质量门禁** | 4/4 SHA · `76/110` | **66/66 单测 · 4/4 SHA · TEB `157/176` · 110 题 `76/110`** | **零精度回退** |
+
+---
+
+## Muse-Glimmer-1.5-30B 独立引擎（`v0.2.0` — `hyperpan-glimmer`）
+
+`v0.2.0` 新增面向 **Meta `Muse-Glimmer-1.5-30B-NVFP4` + `W4A16_NVFP4` DFlash-2** 的独立 C++23/CUDA 引擎（[`src/glimmer/`](src/glimmer/README.md) → `hyperpan-glimmer`，默认 `:8888`），集成 69 个零溢出 `sm_121a` CUDA 核、CUDA VMM `--kv-on-demand` 动态 FP8 E4M3 分页 KV、63 节点无损耦合 Gumbel-max 树状投机解码，以及 Hyperpan 独有的宽窗口 Copy Draft、共享尾批读与空闲 Read-ahead 调度栈。
+
+| 同机实测指标（单机 DGX Spark GB10） | 本机 `TensorFold`（MiaAI 补丁） | **Hyperpan `hyperpan-glimmer`（`v0.2.0`）** | Hyperpan `Qwen4-35B-A3B`（`v0.1.0` MoE） |
+|---|---:|---:|---:|
+| **SparkDash 散文 C=1 / C=2 / C=3 / C=4** (`tok/s`) | 45.3 / 98.1 / 125.4 / 151.4 | **50.6 / 102.4 / 134.0 / 164.5**（对本机 TF `13/13` 全胜） | c1 `212` / c4 `374` / c8 `519` |
+| **冷 Prefill 4K / 64K / 128K / 256K** (`tok/s`) | 5,118 / 3,309 / 2,462 / 1,710 | **5,260 / 3,471 / 2,586 / 1,797**（全档快 `+3%–5%`） | 9,424 / 9,190 / 8,813 |
+| **文件编辑 / 改名 / Patch / 精确重试** (`tok/s`) | 132 / 132 / 133 / 98 | **667 / 582 / 507 / 795**（**`3.82×–8.10×`**，逐字无损） | 重试 `5.8×–6.2×` |
+| **12×5 多 Agent 墙钟 / p50 TTFT** | `171.1 s` / `26.16 s` | **`118.9 s` / `10.01 s`**（墙钟 `-30.5%`） | `39.4 s` / `2.11 s` |
+| **1M×8 启动空闲内存 / `VmSwap`** | `57.9 GiB` | **`78.9 GiB` / `0 kB`**（`4.19 s` 启动，VMM 按需映射） | `51.1 GiB` / `0 kB` |
+| **L1 工具调用（TEB 88 题）& `1M` Needle** | — | **`157/176`（89/100）· `6/6` 精确命中（含 `3/3` 1.01M）** | `157/176`（89/100）· `10/10` |
+| **全量 L2 AIME 24–26（90×4，`high` 档）** | — | **`98.34%`**（`354/360`；AIME 2025 **`100.0%`**） | `92.50%`（`333/360`） |
+| **全量 L2 GPQA Diamond（198×2，`high` 档）** | — | **`89.39%`**（`354/396`；seed 0 `90.40%`） | `83.59%`（`331/396`） |
+| **全量 L2 LiveCodeBench v6（160×2，`high` 档）** | — | **`89.69%`**（`287/320`；Hard **`81.51%`**） | `66.25%`（`212/320`） |
+| **全量 L2 SciCode（65×1 / 288 子步，`high` 档）** | — | **整题 `9.23%` / 子步 `39.24%`**（`0` 截断） | `6.15%` / `32.29%`（Base） |
+
+完整编译、运行与门禁复现命令详见 [`src/glimmer/README.md`](src/glimmer/README.md)。
 
 ---
 

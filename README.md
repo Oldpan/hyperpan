@@ -6,7 +6,7 @@
 
 > **An independently evolving C++/CUDA LLM inference engine dedicated first to extreme single-node optimization on NVIDIA DGX Spark (GB10 `sm_121a`, 128 GB unified memory, ARMv9, CUDA 13.0).**
 
-**Hyperpan** originally branched from [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler) (`v0.4.15`, commit `dec2b58`, MIT License) and incorporated GB10 optimization ideas from [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark) (`v8.3.2`, Apache-2.0 License). It is now maintained as an **independent, Spark-first codebase** diverging onto its own single-node DGX Spark architecture, kernel roadmap, and release line (starting at `v0.1.0`; see [CHANGELOG.md](CHANGELOG.md)).
+**Hyperpan** originally branched from [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler) (`v0.4.15`, commit `dec2b58`, MIT License) and incorporated GB10 optimization ideas from [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark) (`v8.3.2`, Apache-2.0 License). In **`v0.2.0`**, Hyperpan also introduces a standalone **`hyperpan-glimmer`** engine for **Meta `Muse-Glimmer-1.5-30B`** (NVFP4 + DFlash-2), incorporating Apache-2.0 GB10 CUDA kernel work from [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) and [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold). It is maintained as an **independent, Spark-first codebase** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ---
 
@@ -51,9 +51,26 @@ Model: `Swift-Qwen4-35B-A3B` (77/77 calibrated GPTQ `dense_w4` matrices, 0 RTN).
 
 ---
 
-## Muse-Glimmer-1.5 on DGX Spark
+## Muse-Glimmer-1.5-30B on DGX Spark (`v0.2.0` — `hyperpan-glimmer`)
 
-The independent [Glimmer text server](src/glimmer/README.md) builds as `hyperpan-glimmer` and listens on loopback port 8888 by default. Its build directory, checkpoint loader, CUDA kernels and tests are separate from the Qwen4 service.
+In `v0.2.0`, Hyperpan ships a dedicated, standalone C++23/CUDA engine ([`src/glimmer/`](src/glimmer/README.md) → `hyperpan-glimmer`, default port `8888`) for **Meta `Muse-Glimmer-1.5-30B-NVFP4`** + **`W4A16_NVFP4` DFlash-2**, combining 69 zero-spill `sm_121a` CUDA kernels, CUDA VMM `--kv-on-demand` FP8 E4M3 paged KV, lossless 63-node coupled Gumbel-max tree speculation, and Hyperpan's wide-window Copy Draft / scheduler stack.
+
+| Benchmark (Single NVIDIA DGX Spark GB10) | Local `TensorFold` (MiaAI Patch) | **Hyperpan `hyperpan-glimmer` (`v0.2.0`)** | Hyperpan `Qwen4-35B-A3B` (`v0.1.0` MoE) |
+|---|---:|---:|---:|
+| **SparkDash Prose C=1 / C=2 / C=3 / C=4** (`tok/s`) | 45.3 / 98.1 / 125.4 / 151.4 | **50.6 / 102.4 / 134.0 / 164.5** (`13/13` vs local TF) | c1 `212` / c4 `374` / c8 `519` |
+| **Cold Prefill 4K / 64K / 128K / 256K** (`tok/s`) | 5,118 / 3,309 / 2,462 / 1,710 | **5,260 / 3,471 / 2,586 / 1,797** (`+3%–5%` faster) | 9,424 / 9,190 / 8,813 |
+| **File / Rename / Patch / Exact Retry** (`tok/s`) | 132 / 132 / 133 / 98 | **667 / 582 / 507 / 795** (**`3.82×–8.10×`**, bit-exact) | Retry `5.8×–6.2×` |
+| **Fixed 12×5 Multi-Agent Wall / p50 TTFT** | `171.1 s` / `26.16 s` | **`118.9 s` / `10.01 s`** (`-30.5%` wall) | `39.4 s` / `2.11 s` |
+| **Startup Free RAM (`1M × 8`) / `VmSwap`** | `57.9 GiB` | **`78.9 GiB` / `0 kB`** (`4.19 s` start, VMM `--kv-on-demand`) | `51.1 GiB` / `0 kB` |
+| **L1 Tool Eval (`TEB` Hardmode 88) & `1M` Needle** | — | **`157/176` (`89/100`) · `6/6` exact (`3/3` at `1.01M`)** | `157/176` (`89/100`) · `10/10` |
+| **Full L2 AIME 24–26 (`90×4`, `high`)** | — | **`98.34%`** (`354/360`; AIME 2025 **`100.0%`**) | `92.50%` (`333/360`) |
+| **Full L2 GPQA Diamond (`198×2`, `high`)** | — | **`89.39%`** (`354/396`; seed 0 `90.40%`) | `83.59%` (`331/396`) |
+| **Full L2 LiveCodeBench v6 (`160×2`, `high`)** | — | **`89.69%`** (`287/320`; Hard **`81.51%`**) | `66.25%` (`212/320`) |
+| **Full L2 SciCode (`65×1` / `288` substeps, `high`)** | — | **`9.23%`** full / **`39.24%`** substeps (`0` truncations) | `6.15%` / `32.29%` (Base) |
+
+See [`src/glimmer/README.md`](src/glimmer/README.md) for dedicated `hyperpan-glimmer` build, run, and gate reproduction instructions.
+
+---
 
 ## Build & Quickstart (DGX Spark)
 
