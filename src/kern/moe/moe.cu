@@ -1,6 +1,7 @@
 // moe.cu - the MoE block as six PDL kernels on prod_core.cuh: router (+ shared gate), top-8 and grouping, shared
 // gate+up, routed gate+up, routed down, shared down + combine. Per-row arithmetic is fixed (design A4): every
 // product is canonical (A1), the activations are rounded once at the mma input, the combine is in rank order.
+#include "src/gpu/chip.h"
 #include "src/kern/moe/moe.h"
 #include "src/kern/prod/k8.h"
 #include "src/kern/prod/k8_core.cuh"
@@ -812,7 +813,7 @@ using TileCfg = tilecore::Cfg<FMT, C, 2, 4, 2, 4, 4>;
 // step per barrier (5 stages: 8.8-8.9 either way).
 using ExpCfg = tilecore::Cfg<kNVFP4, 4, 8, 1, 1, 4, 4, 2, 2, 2>;
 constexpr int kExpBN = ExpCfg::BN;
-constexpr int kSMs = 48;
+using gpu::kSMs;
 
 // Dense jobs: groups of gm m-tiles, m-tile fastest inside a group (as prod.cu).
 struct DenseJobs {
