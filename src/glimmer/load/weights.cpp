@@ -1,5 +1,6 @@
 #include "weights.h"
-#include "src/glimmer/json.h"
+#include "checkpoint.h"
+#include "src/glimmer/vision/vision.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -13,44 +14,17 @@
 
 namespace glimmer {
 namespace {
-struct Shard {
-    int fd = -1;
-    ~Shard() {
-        if (fd >= 0)
-            close(fd);
-    }
-    Shard(const Shard&) = delete;
-    explicit Shard(const fs::path& path) : fd(open(path.c_str(), O_CLOEXEC | O_RDONLY)) {
-        require(fd >= 0, "Missing shard " + path.string());
-    }
-    void read(size_t offset, void* data, size_t size) const {
-        auto dst = static_cast<char*>(data);
-        while (size) {
-            auto n = pread(fd, dst, size, offset);
-            if (n < 0 && errno == EINTR)
-                continue;
-            require(n > 0, "Truncated safetensors read");
-            offset += n;
-            dst += n;
-            size -= n;
-        }
-    }
-};
-struct Tensor {
-    const Shard* shard;
-    size_t offset, size;
-    string dtype;
-    std::vector<int> shape;
-};
-
-struct Checkpoint {
+enum class Mode { verify, text_only, multimodal, drafter };
+bool text_tensor(string_view name) {
+    return name.starts_with("model.language_model.") || name.starts_with("lm_head.");
+}
+struct Checkpoint : TensorSet {
     JsonFile quant;
     std::map<string, Shard> shards;
-    std::map<string, Tensor> tensors;
-    size_t bytes = 0;
+    TensorSet vision;
     bool draft;
-    explicit Checkpoint(const fs::path& dir, bool assistant = false)
-        : quant(dir / "hf_quant_config.json"), draft(assistant) {
+    explicit Checkpoint(const fs::path& dir, Mode mode = Mode::verify)
+        : quant(dir / "hf_quant_config.json"), draft(mode == Mode::drafter) {
         JsonFile cfg(dir / "config.json"), index(dir / "model.safetensors.index.json");
         if (draft) {
             auto c = cfg.root(), d = c["dflash_config"], q = quant.root()["quantization"];
@@ -95,15 +69,31 @@ struct Checkpoint {
             require(quant.root()["quantization"]["quant_algo"].as_string() == "MIXED_PRECISION",
                     "Unsupported quantization");
         }
-        std::map<string, string> expected;
-        for (auto [name, file] : index.root()["weight_map"].members()) {
+        auto mapping = index.root()["weight_map"];
+        require(draft ? mapping.size() == 153 : mapping.size() == 2778 || mapping.size() == 2428,
+                "Wrong tensor count");
+        // A text-only launch does not need to open a vision-only shard.
+        // Still validate every extent of shared files, and keep the standalone
+        // checkpoint verifier exhaustive even when no device will be created.
+        for (auto [name, file] : mapping.members()) {
             auto f = str(file);
             require(f.ends_with(".safetensors") && fs::path(f).filename() == f, "Invalid shard path");
-            shards.try_emplace(f, dir / f);
-            expected.emplace(name, f);
+            if (mode != Mode::text_only || text_tensor(name))
+                shards.try_emplace(f, dir / f);
         }
-        require(shards.size() == (draft ? 1 : 5) && expected.size() == (draft ? 153 : 2778),
-                "Wrong shard or tensor count");
+        if (draft || (mode != Mode::text_only && mapping.size() == 2778))
+            require(shards.size() == (draft ? 1 : 5), "Wrong shard count");
+        std::map<string, string> expected;
+        size_t skipped = 0;
+        for (auto [name, file] : mapping.members()) {
+            auto f = str(file);
+            if (!shards.contains(f)) {
+                require(name.starts_with("model.vision_"), "Unexpected non-text tensor");
+                ++skipped;
+                continue;
+            }
+            require(expected.emplace(name, f).second, "Duplicate tensor in index");
+        }
         size_t payload = 0, on_disk = 0;
         for (auto& [file, shard] : shards) {
             struct stat st{};
@@ -135,14 +125,18 @@ struct Checkpoint {
                         "Unsupported tensor " + name + " " + rec.dtype);
                 for (auto dim : t["shape"].items()) {
                     auto n = dim.as_int64();
-                    require(n > 0 && n <= INT32_MAX && size_t(n) <= rec.size / extent, "Bad tensor shape " + name);
+                    require(dim.is_int64() && n > 0 && n <= INT32_MAX && size_t(n) <= rec.size / extent,
+                            "Bad tensor shape " + name);
                     rec.shape.push_back(n);
                     extent *= n;
                 }
                 require(extent == rec.size, "Bad tensor size " + name);
-                if (draft || name.starts_with("model.language_model.") || name.starts_with("lm_head.")) {
+                if (draft || text_tensor(name)) {
                     bytes += rec.size;
                     tensors.emplace(name, std::move(rec));
+                } else if (mode == Mode::multimodal) {
+                    vision.bytes += rec.size;
+                    vision.tensors.emplace(name, std::move(rec));
                 }
                 expected.erase(name);
             }
@@ -160,26 +154,12 @@ struct Checkpoint {
         // The published ModelOpt index includes header bytes in total_size.
         // Other safetensors writers account for payload bytes alone.
         const auto declared = size_t(index.root()["metadata"]["total_size"].as_int64());
-        require(expected.empty() && (declared == on_disk || declared == payload), "Incomplete checkpoint");
-        std::fprintf(stderr, "text tensors=%zu bytes=%zu skipped=%zu\n", tensors.size(), bytes, payload - bytes);
-    }
-    const Tensor& get(const string& name, string_view type, std::vector<int> shape) const {
-        auto it = tensors.find(name);
-        require(it != tensors.end() && it->second.dtype == type && it->second.shape == shape,
-                "Expected " + name + " " + string(type));
-        return it->second;
-    }
-    float scalar(const string& name) const {
-        // ModelOpt stores MLP scales as [] and W4A16 tensor scales as [1].
-        auto it = tensors.find(name);
-        require(it != tensors.end() && it->second.dtype == "F32" && it->second.size == 4 &&
-                    it->second.shape.size() <= 1,
-                "Expected scalar " + name);
-        const auto& t = it->second;
-        float value;
-        t.shard->read(t.offset, &value, 4);
-        require(std::isfinite(value) && value > 0, "Invalid scale " + name);
-        return value;
+        require(tensors.size() == (draft ? 153 : 1619) && expected.empty() &&
+                    (skipped ? declared > payload : declared == on_disk || declared == payload),
+                "Incomplete checkpoint");
+        if (mode == Mode::text_only)
+            std::fprintf(stderr, "vision disabled tensors_skipped=%zu device=0\n", mapping.size() - tensors.size());
+        std::fprintf(stderr, "text tensors=%zu bytes=%zu nontext=%zu\n", tensors.size(), bytes, payload - bytes);
     }
 };
 
@@ -357,19 +337,25 @@ struct Upload {
 };
 } // namespace
 void verify_drafter(const fs::path& path) {
-    Checkpoint c(path, true);
+    Checkpoint c(path, Mode::drafter);
     Upload(c, nullptr, nullptr).assistant();
 }
 DraftWeights load_drafter(const fs::path& path, Arena& storage, cudaStream_t s) {
-    Checkpoint c(path, true);
+    Checkpoint c(path, Mode::drafter);
     return Upload(c, &storage, s).assistant();
 }
 void verify_checkpoint(const fs::path& path) {
     Checkpoint c(path);
     Upload(c, nullptr, nullptr).run();
 }
-Weights load(const fs::path& path, Arena& storage, cudaStream_t s, bool mlp_view) {
-    Checkpoint c(path);
+void vision::verify_checkpoint(const fs::path& path) {
+    Checkpoint c(path, Mode::multimodal);
+    Tower{}.load(path, c.vision, nullptr, true);
+}
+Weights load(const fs::path& path, Arena& storage, cudaStream_t s, bool mlp_view, vision::Tower* tower) {
+    Checkpoint c(path, tower ? Mode::multimodal : Mode::text_only);
+    if (tower)
+        tower->load(path, c.vision, s);
     return Upload(c, &storage, s, mlp_view).run();
 }
 } // namespace glimmer

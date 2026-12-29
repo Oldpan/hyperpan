@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 namespace glimmer {
+namespace vision { struct Tower; }
 struct FreeDevice {
     void operator()(void* p) const noexcept { cudaFree(p); }
 };
@@ -33,5 +34,6 @@ void verify_drafter(const std::filesystem::path& path);
 DraftWeights load_drafter(const std::filesystem::path& path, Arena& storage, cudaStream_t stream);
 void verify_checkpoint(const std::filesystem::path& path);
 constexpr size_t mlp_view_bytes = size_t(layers) * 3 * H * I / 2;
-Weights load(const std::filesystem::path& path, Arena& storage, cudaStream_t stream, bool mlp_view = false);
+Weights load(const std::filesystem::path& path, Arena& storage, cudaStream_t stream, bool mlp_view = false,
+             vision::Tower* tower = nullptr);
 } // namespace glimmer

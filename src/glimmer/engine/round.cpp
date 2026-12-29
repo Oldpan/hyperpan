@@ -156,6 +156,8 @@ std::span<const float> Engine::scores(int row) {
 }
 
 void Engine::release_prefill(int slot) noexcept {
+    if (slot >= 0 && slot < options_.slots)
+        features_[slot].reset();
     if (packing_.ptr && packing_.slot == slot) {
         cudaFreeAsync(packing_.ptr, stream_->get());
         packing_ = {};
@@ -198,7 +200,7 @@ void Engine::stage_blocks(Workspace& x, int slot, int pos, int m, int remaining)
 int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context,
                     const std::function<bool()>& cancelled, bool sample_first) {
     int pos = step.position, m = int(ids.size());
-    require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos + remaining <= options_.ctx,
+    require(m > 0 && m <= chunk && remaining >= m && pos >= 0 && pos <= options_.ctx - remaining,
             "Invalid prefill slice");
     auto& slot = slots_.at(step.slot);
     ensure_kv(step.slot, pos + remaining, !pos);
@@ -218,13 +220,17 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
                 GLIMMER_CUDA(status);
                 break;
             }
-            if (cancelled())
+            if (cancelled()) {
+                release_prefill(step.slot);
                 return -1;
+            }
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
         input = slices_.get() + index * 2 * chunk;
         ++slice_;
     }
+    std::vector<VisionOverride> overrides;
+    intersect(overrides, step.slot, pos, ids, remaining);
     stage_blocks(x, step.slot, pos, m, remaining);
     std::iota(input, input + m, pos);
     std::copy(ids.begin(), ids.end(), input + m);
@@ -233,7 +239,7 @@ int Engine::prefill(const Step& step, std::span<const int> ids, int remaining, b
     Taps taps{nullptr, d_.taps, skip};
     bool capture = retain_context && d_.taps && skip < m;
     forward(s, w_, slot, x, pos, m, m == remaining && sample_first, capture ? &taps : nullptr, nullptr,
-            prefill_tma(pos, remaining, options_.w4a16_prefill));
+            prefill_tma(pos, remaining, options_.w4a16_prefill), nullptr, overrides);
     if (capture)
         absorb(s, a_, w_.freq, x, d_, ring_base(step.slot), pos + skip, m - skip);
     if (m == remaining)
@@ -284,7 +290,9 @@ std::array<int, 4> Engine::prefill_group(std::span<const PromptSlice> slices) {
         capture |= part.retain && d_.taps;
     }
     int first = 0;
+    std::vector<VisionOverride> overrides;
     for (auto& part : slices) {
+        intersect(overrides, part.step.slot, part.step.position, part.ids, int(part.ids.size()), first);
         int n = int(part.ids.size());
         std::iota(input_.get() + first, input_.get() + first + n, part.step.position);
         std::copy(part.ids.begin(), part.ids.end(), input_.get() + rows + first);
@@ -294,7 +302,7 @@ std::array<int, 4> Engine::prefill_group(std::span<const PromptSlice> slices) {
     x.ids = x.pos + rows;
     GLIMMER_CUDA(cudaMemcpyAsync(x.pos, input_.get(), rows * 2 * sizeof(int), cudaMemcpyHostToDevice, s));
     Taps taps{nullptr, d_.taps};
-    forward(s, w_, *group.slots[0], x, 0, rows, true, capture ? &taps : nullptr, nullptr, tma, &group);
+    forward(s, w_, *group.slots[0], x, 0, rows, true, capture ? &taps : nullptr, nullptr, tma, &group, overrides);
     first = 0;
     for (auto& part : slices) {
         int n = int(part.ids.size());

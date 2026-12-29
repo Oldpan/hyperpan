@@ -3,6 +3,7 @@
 #include <cuda_runtime_api.h>
 #include <cuda_bf16.h>
 #include <cstdint>
+#include <span>
 
 namespace glimmer {
 using Bf = __nv_bfloat16;
@@ -69,9 +70,14 @@ struct PromptGroup {
     const Slot* slots[4]{};
     int positions[4]{}, sizes[4]{};
 };
+// Destination offset is relative to this forward (including grouped slices).
+struct VisionOverride {
+    int pos, count;
+    const Bf* features;
+};
 void initialize();
 void pack(cudaStream_t s, const Linear& w, const uint8_t* codes, const uint8_t* scales, bool mma);
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int rows, bool head,
              const Taps* taps = nullptr, const Verify* verify = nullptr, bool force_tma = false,
-             const PromptGroup* group = nullptr);
+             const PromptGroup* group = nullptr, std::span<const VisionOverride> images = {});
 } // namespace glimmer

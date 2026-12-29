@@ -222,7 +222,8 @@ void pack_conv(cudaStream_t s, const Linear& w, Bf* raw, uint8_t* codes, uint8_t
     pack(s, w, codes, scales, true);
 }
 void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, int pos, int m, bool head,
-             const Taps* taps, const Verify* verify, bool force_tma, const PromptGroup* group) {
+             const Taps* taps, const Verify* verify, bool force_tma, const PromptGroup* group,
+             std::span<const VisionOverride> images) {
     const bool large = m > 64 || force_tma;
     Maps hidden, query, intermediate;
     if (large) {
@@ -234,6 +235,15 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
         int skip = normalized ? 0 : taps->skip;
         tf_mg_embed_nvfp4<<<m - skip, 256, 0, s>>>(x.ids + skip, w.embed.codes, w.embed.scales, w.embed.scale, out,
                                                    H, normalized, pre, x.nonfinite);
+        // The projector already applied perception_emb_norm. Replace patch
+        // rows after text normalization and before the first norm or tap.
+        for (auto [at, count, features] : images) {
+            int first = std::max(skip, at);
+            if (first < at + count)
+                GLIMMER_CUDA(cudaMemcpyAsync(out + (first - skip) * H, features + (first - at) * H,
+                                             size_t(at + count - first) * H * sizeof(Bf),
+                                             cudaMemcpyDeviceToDevice, s));
+        }
     };
     if (taps && taps->raw_embed)
         embed(taps->raw_embed, 0);

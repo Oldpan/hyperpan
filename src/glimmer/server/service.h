@@ -62,6 +62,8 @@ Config parse(int argc, char** argv) {
             cfg.options.slots = std::stoi(value());
         else if (opt == "--drafter")
             cfg.options.drafter = value();
+        else if (opt == "--no-vision")
+            cfg.options.vision = false;
         else if (opt == "--no-draft")
             cfg.options.drafter.clear();
         else if (opt == "--copy-wide") {
@@ -96,7 +98,7 @@ Config parse(int argc, char** argv) {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
                          "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] "
-                         "[--kv-bf16] [--prefill-w4a16] [--no-graph] "
+                         "[--kv-bf16] [--prefill-w4a16] [--no-graph] [--no-vision] "
                          "[--drafter PATH | --no-draft] [--copy-wide 128] [--copy-corpus MiB] "
                          "[--read-ahead | --no-read-ahead] [--agent-slice-ms 650] [--mempool-warm-mib 2048] "
                          "[--profile-rounds]\n";

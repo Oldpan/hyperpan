@@ -1,5 +1,5 @@
 #pragma once
-#include "src/glimmer/load/weights.h"
+#include "src/glimmer/vision/vision.h"
 #include "src/gpu/stream.h"
 #include "src/gpu/vmm.h"
 #include <atomic>
@@ -19,16 +19,24 @@ struct Options {
     bool profile = false, kv_on_demand = true;
     int copy_wide = 128, copy_corpus = 0;
     int agent_slice_ms = 650;
-    bool read_ahead = true;
+    bool read_ahead = true, vision = true;
     size_t static_kv_bytes() const;
     size_t kv_bytes() const;
 };
 
+// Absolute positions. A caller may supply already projected host BF16
+// features instead of pixels. Only uncached spans require a source.
+struct VisionSpan {
+    int pos, count;
+    const vision::Image* image{};
+    std::span<const Bf> projected{};
+};
 struct RunOptions {
     bool eager = false;
     bool w4a16_prefill = false;
     const Taps* taps = nullptr;
     std::function<bool()> cancelled;
+    std::span<const VisionSpan> images;
 };
 
 // Cached suffixes use the same projection as their original prompt chunk.
@@ -79,6 +87,15 @@ class Engine {
     void ensure_kv(int slot, int end, bool reset = false);
     Arena weights_, cache_, scratch_;
     Weights w_;
+    std::unique_ptr<vision::Tower> tower_;
+    struct Features {
+        Arena data;
+        std::vector<VisionOverride> spans;
+        int next, end;
+    };
+    std::array<std::unique_ptr<Features>, 64> features_;
+    void intersect(std::vector<VisionOverride>& out, int slot, int pos, std::span<const int> ids,
+                   int remaining, int dst = 0);
     Workspace x_;
     std::vector<Slot> slots_;
     std::vector<fp4::gpu::Graph> graphs_;
@@ -123,6 +140,10 @@ class Engine {
     size_t graph_nodes(int slot = 0) const { return graphs_.at(slot).nodes(); }
     Snapshot snapshot(int slot, int end);
     void restore(int slot, Snapshot snapshot);
+    // Prepare once before the first (possibly cached) slice. The slot
+    // owns projected rows until final prefill, cancellation or reset.
+    void prepare_vision(int slot, int from_pos, std::span<const int> suffix, std::span<const VisionSpan> images);
+    std::span<const VisionOverride> vision_rows(int slot) const;
     // Idle priming fills the same KV and tap rings without drawing a root.
     int prefill(const Step& step, std::span<const int> ids, int remaining, bool retain_context = true,
                 const std::function<bool()>& cancelled = {}, bool sample_first = true);

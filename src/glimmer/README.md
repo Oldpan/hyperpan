@@ -7,7 +7,7 @@ This Linux target serves the text decoder in Meta Muse-Glimmer-1.5-30B-NVFP4 on 
 Use CUDA 13, GCC 13 or 14, CMake 3.28+, libcurl and the PCRE2 development headers. The model comparison executable also links CUPTI. Select the Linux targets explicitly because they are excluded from the default Qwen4 build.
 
 ```sh
-D=build/glimmer-cu130
+D=build/glimmer-vision-cu130
 B="$D/bin"
 export PATH=/usr/local/cuda-13.0/bin:$PATH
 cmake -S . -B "$D" -DCMAKE_BUILD_TYPE=Release -DFP4_COMPONENTS=all \
@@ -42,7 +42,7 @@ The default context is 1,048,576 positions per slot. Each slot reserves 39 twelv
 - Use `stream` for SSE and `stream_options.include_usage` for the final OpenAI usage chunk. Sampling accepts `temperature`, `top_p`, `top_k` and `seed`. Log probabilities are measured before truncation. Raw completions continue through EOT unless `stop_token_ids` includes 200008. EOS always terminates the sequence.
 - The Spark prompt defaults to `xhigh` reasoning. Set `reasoning_effort` to `none` or `enable_thinking` to false for a direct reply. The server also accepts `chat_template_kwargs.enable_thinking`. The renderer also supports Meta's bare assistant prompt. JSON schemas appear in the prompt. The Qwen4 vocabulary masks cannot constrain Glimmer.
 - `cache_prompt` defaults to true. `cache_salt` partitions prefix matches. A speculative rewind uses the highest physical row written, including rejected candidates. Compact snapshots hold the populated full planes and sliding suffix. Reuse stops at a change in prefill activation precision. `cache_prompt=false` bypasses lookup and snapshot creation. Only the last token of a fully matched prompt needs a fresh forward pass.
-- The server accepts text inputs. Media token IDs are available in the tokenizer for future work. The current loader omits the vision tower and adapters.
+- The HTTP server accepts text inputs. The engine loads the [native image tower and adapters](vision/README.md) for multimodal prefill and probe use. Pass `--no-vision` to skip vision loading and save 1.61 GiB of device storage.
 
 ## Copy drafting and caching
 

@@ -122,7 +122,7 @@ Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
     auto kv = options_.kv_bytes();
     stream_ = std::make_shared<fp4::gpu::Stream>(take(fp4::gpu::Stream::create()));
     size_t free = available_memory();
-    require(options_.static_kv_bytes() + (22ull << 30) +
+    require(options_.static_kv_bytes() + (22ull << 30) + (opts.vision ? 4ull << 30 : 0) +
                     (opts.drafter.empty() ? 0 : (3ull << 30) + size_t(opts.slots) * 10 * draft_ring * dk * 2) <
                 free,
             "Insufficient free memory for weights, KV and scratch");
@@ -131,7 +131,9 @@ Engine::Engine(const fs::path& dir, Options opts) : options_(opts) {
     // the single-layout path for plain generation and constrained hosts.
     bool mlp_view = !opts.drafter.empty() &&
                     free > options_.static_kv_bytes() + mlp_view_bytes + (42ull << 30);
-    w_ = load(dir, weights_, stream_->get(), mlp_view);
+    if (opts.vision)
+        tower_ = std::make_unique<vision::Tower>();
+    w_ = load(dir, weights_, stream_->get(), mlp_view, tower_.get());
     if (!opts.drafter.empty())
         a_ = load_drafter(opts.drafter, assistant_, stream_->get());
     prepare();
@@ -251,7 +253,12 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
                 ids.size() <= size_t(options_.ctx - pos),
             "Input exceeds slot context");
     require(std::ranges::all_of(ids, [](int i) { return i >= 0 && i < vocab; }), "Invalid token");
-    release_prefill(slot);
+    prepare_vision(slot, pos, ids, run.images);
+    struct Release {
+        Engine* engine;
+        int slot;
+        ~Release() { engine->release_prefill(slot); }
+    } release{this, slot};
     ensure_kv(slot, pos + int(ids.size()), !pos);
     const int batch = options_.w4a16_prefill || run.w4a16_prefill ? 64 : chunk;
     auto s = stream_->get();
@@ -259,7 +266,7 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
     std::iota(input_.get(), input_.get() + ids.size(), pos);
     std::copy(ids.begin(), ids.end(), input_.get() + ids.size());
     GLIMMER_CUDA(cudaMemcpyAsync(x_.pos, input_.get(), 2 * ids.size_bytes(), cudaMemcpyHostToDevice, s));
-    if (ids.size() == 1 && options_.graph && !run.eager && !run.taps)
+    if (ids.size() == 1 && options_.graph && !run.eager && !run.taps && !features_[slot])
         ensure(graphs_[slot].launch(s));
     else {
         for (int first = 0; first < int(ids.size()); first += batch) {
@@ -279,7 +286,10 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
                 if (taps.raw_embed)
                     taps.raw_embed += offset;
             }
-            forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps ? &taps : nullptr);
+            std::vector<VisionOverride> overrides;
+            intersect(overrides, slot, pos + first, ids.subspan(first, rows), left);
+            forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps ? &taps : nullptr, nullptr,
+                    !run.images.empty() && prefill_tma(pos + first, left, batch == 64), nullptr, overrides);
             if (rows < left && run.cancelled) {
                 ensure(stream_->sync());
                 if (run.cancelled())

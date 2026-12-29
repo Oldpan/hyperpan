@@ -34,6 +34,8 @@ work from the following open-source projects:
    Copyright 2026 MiaAI-Lab. Apache License, Version 2.0.
    Hyperpan adapts selected GB10 sm_121 NVFP4, FP8 paged KV, TMA and FA2
    kernels from the Muse-Glimmer DFlash-2 patch to a standalone C++ runtime.
+   The Glimmer vision loader, window schedule, media preparation, and
+   projector also adapt the GB10 patch (muse_glimmer_nvfp4/vision.zig).
    The chat renderer implements the recipe's recipient and thinking controls.
    See src/glimmer/kern/NOTICE.MiaAI and LICENSE.Apache-2.0.
 
@@ -42,6 +44,9 @@ work from the following open-source projects:
    https://github.com/ashhart/TensorFold (7436b454)
    Apache License, Version 2.0. Hyperpan uses selected CUDA primitives and
    ModelOpt packing code and references the muse_glimmer family implementation.
+   The vision CUDA kernels, grid selection and patch packing are adapted
+   from TensorFold 6036e7f1, zig/kernels/cuda/muse_glimmer/vision.cu and
+   zig/src/families/muse_glimmer/ (Apache License, Version 2.0).
    See src/glimmer/kern/tensorfold/NOTICE and LICENSE.MIT for earlier work.
 
 Meta Muse-Glimmer-1.5-30B checkpoints and their tokenizer remain external
