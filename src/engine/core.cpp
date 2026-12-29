@@ -652,7 +652,8 @@ struct Core::Impl {
     };
     std::vector<PromptIds> prompt_ids;        // [slots]
     int head_approx = 0;                      // HYPERPAN_HEAD_APPROX=C: the approximate stage-2 head (head2.h Head2::approx)
-    void* head_screen = nullptr;              // its NVFP4 copy of the whole head (draft_screen_bytes(0), 286 MB)
+    void* head_screen = nullptr;              // full vocabulary, NVFP4 or packed 3-bit
+    bool head3 = false;
     float* dtaps = nullptr;                   // [kRows][kTapLd] the window's taps (f16: the NVFP4 drafter reads them)
     // Tree-cut study (tests only: test_hooks and HYPERPAN_CUT_TAP=<layer>): `mixed` of that layer's attention read for
     // every row of a window, [N][2048] f32 (Core::cut_taps). Off: no buffer, no launch.
@@ -1082,7 +1083,13 @@ Result<load::LoadPlan> Core::Impl::configure() {
     // HYPERPAN_HEAD_APPROX=C (src/kern/head README "Approximate head"): the stage-2 head screens with an NVFP4 copy of the
     // head and takes every result from the exact values of the C best screened ids; default 128 (since 2026-12-09, the
     // user's decision), 0: the exact head. Requests that want logprobs and score mode always use the exact head.
-    head_approx = kHeadApproxDefault;
+    // CoreOptions::head3: a coarser copy, so twice the ids rescored (README "3-bit head screen").
+    head3 = opt.head3 > 0;
+    if (const char* e = std::getenv("HYPERPAN_HEAD3"); opt.head3 < 0 && e && *e) {
+        if (std::string_view(e) != "0" && std::string_view(e) != "1") return fail("HYPERPAN_HEAD3 must be 0 or 1");
+        head3 = *e == '1';
+    }
+    head_approx = head3 ? kern::kHead2Approx3 : kHeadApproxDefault;
     if (const char* e = std::getenv("HYPERPAN_HEAD_APPROX"); e && *e) {
         head_approx = std::atoi(e);
         if (head_approx < 0 || head_approx > kern::kHead2ApproxMax)
@@ -1987,7 +1994,8 @@ Result<void> Core::Impl::layout(bool dry, size_t* total) {
     head_scratch = take(std::max(kern::head_scratch_bytes(), stage2g & kStageHead ? kern::head2_scratch_bytes() : size_t{0}),
                         "engine: scratch");
     if (stage2g & kStageHead) head2_table = static_cast<float2*>(take(kern::head2_table_bytes(), "engine: head table"));
-    if ((stage2g & kStageHead) && head_approx > 0) head_screen = take(kern::draft_screen_bytes(0), "engine: head screen (approx)");
+    if ((stage2g & kStageHead) && head_approx > 0)
+        head_screen = take(head3 ? kern::kScreen3Bytes : kern::draft_screen_bytes(0), "engine: head screen (approx)");
     // wide copy rounds: the approximate head's screen of all rows at once reads f16 rows from here (head2_screen_rows)
     if (wide && (stage2g & kStageHead) && head_approx > 0)
         head_x16w = static_cast<uint16_t*>(take(N * kH * 2, "engine: row buffers"));
@@ -3441,7 +3449,9 @@ Result<void> Core::Impl::convert_stage2() {
     if (stage2g & kStageHead) {   // two int16 planes in the BF16 head's bytes (src/kern/head head2.h), after the
                                   // drafter's screen was built from the BF16 head (load)
         kern::ProdMatrix screen{};
-        if (head_approx > 0 && (stage2g & kStageHead) && head_screen) {   // the approximate head's NVFP4 copy, from BF16
+        if (head_approx > 0 && head_screen && head3) {   // the approximate head's 3-bit copy, from BF16
+            FP4_CUDA(kern::head2_screen3_build(lm_head, head_screen, cs, &screen));
+        } else if (head_approx > 0 && head_screen) {   // its NVFP4 copy, from BF16
             kern::DraftModel tmp{};
             tmp.w.lm_head = static_cast<const uint16_t*>(lm_head);
             FP4_CUDA(kern::draft_screen_build(tmp, head_screen, cs, 0));
@@ -3453,9 +3463,10 @@ Result<void> Core::Impl::convert_stage2() {
         fam_bytes[5] = static_cast<double>(kVocab) * kH + kern::head2_table_bytes();   // pass 1: the high plane
         if (screen.M) {
             head2m.screen = screen, head2m.approx = head_approx, head2m.exact_full = true;
-            fam_bytes[5] = static_cast<double>(kern::draft_screen_bytes(0)) + kern::head2_table_bytes();
-            std::fprintf(stderr, "head approx: C = %d (NVFP4 screen %.1f MB, the C best ids rescored exactly)\n", head_approx,
-                         kern::draft_screen_bytes(0) / 1e6);
+            const double sb = static_cast<double>(head3 ? kern::kScreen3Bytes : kern::draft_screen_bytes(0));
+            fam_bytes[5] = sb + kern::head2_table_bytes();
+            std::fprintf(stderr, "head approx: C = %d (%s screen %.1f MB, the C best ids rescored exactly)\n", head_approx,
+                         head3 ? "3-bit" : "NVFP4", sb / 1e6);
         }
     }
     FP4_TRY(stream.sync());

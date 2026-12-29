@@ -112,6 +112,7 @@ engine::CoreOptions core_options(const Settings& s) {
     o.ngram_ssd = s.ngram_ssd;            // the n-gram table on the SSD (off by default)
     o.ngram_cache_mib = s.ngram_cache_mib;
     o.ngram_bits = s.ngram_bits;
+    o.head3 = s.head3;
     o.gdn16 = s.gdn16;                    // 16-bit GDN state (Ultra mode, off by default)
     o.prompt_fp4 = s.prompt_fp4;
     o.batch_ecap = s.batch_ecap;
