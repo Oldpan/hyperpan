@@ -460,6 +460,7 @@ private:
                         static_cast<double>(c->memory()) / 1048576.0, static_cast<long long>(c->capacity()));
         batch_->set_routes(&routes_);
         trace_.open();
+        publish();   // before ready: the server reads the context size from the first status, once
         ready.set_value(std::string());
         bool ahead_ran = false;   // read ahead since the last request: the trace counts that time as idle
         for (;;) {
