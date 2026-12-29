@@ -2,7 +2,29 @@
 
 All notable changes to **Hyperpan** are documented in this file.
 
-Hyperpan originally branched from `HelgeMagnusKeck/Nibbler` (`v0.4.15`, `dec2b58`, MIT) and incorporated GB10 optimization ideas from `Aldrise/aldrise-qwen4-spark` (`v8.3.2`, Apache-2.0), starting its own independent Spark-first release line at `v0.1.0`. In `v0.2.0`, Hyperpan adds a standalone **Meta Muse-Glimmer-1.5-30B** NVFP4 + DFlash-2 engine (`hyperpan-glimmer`) incorporating Apache-2.0 GB10 CUDA kernel work from `MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark` and `ashhart/TensorFold`.
+Hyperpan originally branched from `HelgeMagnusKeck/Nibbler` (`v0.4.15`, commit `dec2b58`, MIT) and incorporated GB10 optimization ideas from `Aldrise/aldrise-qwen4-spark` (`v8.3.2`, Apache-2.0), starting its own independent Spark-first release line at `v0.1.0`. In `v0.2.0`, Hyperpan added a standalone **Meta Muse-Glimmer-1.5-30B** NVFP4 + DFlash-2 engine (`hyperpan-glimmer`), and in `v0.3.0` adds full native multimodal image vision (`muse_glimmer_vision`) incorporating Apache-2.0 GB10 CUDA kernel work from `MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark` and `ashhart/TensorFold`.
+
+## [0.3.0] - 2026-12-29
+
+### Added — Native Multimodal Image Vision for `hyperpan-glimmer` (`Muse-Glimmer-1.5-30B`)
+- **50-Layer Mixed-Precision `muse_glimmer_vision` Tower & Projector** (`src/glimmer/vision/`, `src/glimmer/kern/vision*.{cu,cuh}`):
+  - Loads all **1,159 vision tensors (`1.61 GiB` device arena, `1.45–1.66 s` load)** from `model-00005-of-00005.safetensors` across all three native precisions — **MXFP8** (`F8_E4M3` + `U8`/`F8_E8M0` block-32 scales on `attn.{q,k,v,proj}` and `mlp.fc2`), **NVFP4** (`U8` + `F8_E4M3` + `F32` global scale on `mlp.fc1`), and **BF16** (`patch_embedder`, `ln_pre/post`, `norm1/2`, `vision_adapter`, `vision_projection`) — plus `DERISKED` all-BF16 schema support and `--no-vision` zero-load bypass (`-1.61 GiB`).
+  - **Lossless Zero-Spill BF16 Tensor Core Vision Kernels**: Bidirectional `64×64` (`D=96`) BF16 `HMMA` FlashAttention-2 (`tf_mg_vis_attn`, `167` regs, `144 × HMMA`, `24 × LDGSTS.128`) and 2-stage `cp.async` L2-swizzled `128×128` vision GEMMs (`tf_mg_vis_gemm_{bf16,mxfp8,nvfp4}`, `126–128` regs, `96 × HMMA`) with fused bias / exact `erfc` GELU / residual epilogues (removing `302` launches/image).
+  - **Pillow-Exact `LANCZOS` (`resample=1`) Media Pipeline**: Reuses `fp4_media` (`stb_image` PNG/JPEG/BMP/GIF + base64) with Lanczos-3 22-bit signed coefficients (`0 / 32,250,624` unequal pixels vs Pillow `Image.Resampling.LANCZOS`, `RMSE = 0.0`), `temporal_patch_size=2` frame replication, and per-image SHA-256 fingerprinting.
+  - **Stream-Ordered Vision Memory & Content-Hashed Prefix Cache**: Lazy `cudaMallocAsync`/`cudaFreeAsync` per-request feature & scratch allocations (released immediately after prefill), content-aware `ImageTag` (`pos, count, gh, gw, pool, sha256, processor_ver`) gating across `Prefix::match`, `shared_end`, `share_chunk`, and snapshot handoff — guaranteeing zero cross-image KV collisions and zero ViT re-encode on cached follow-up turns.
+  - **Full OpenAI & Anthropic Multimodal API + `reply.cpp` Flat-Tool Guard**: Supports OpenAI `image_url` / `input_image`, Anthropic `/v1/messages` `image` blocks **including nested `tool_result.content` base64 images** (native Claude Code `Read(PNG)` loop), configurable `--vision-max-images` (`50`), `--vision-image-tokens` (`65536`, up to `4096`/image), and `--vision-max-image-bytes` (`64 MiB` / `128 MiB` request cap). Also adds a safe `reply.cpp` `X.X → X` flat-tool guard (preserving exact declared namespaced tools).
+
+### Verified Gates (`hyperpan-glimmer v0.3.0` on DGX Spark GB10 `sm_121a`)
+- **Zero-Spill SASS & Pure-Text Identity**: **86/86** device functions (`84` Glimmer + `2` GPU helpers) verified **0 stack / 0 local / 0 spills / 0 LDL/STL**, `0` compiler warnings, **71/71** baseline text/DFlash-2 kernels byte-for-byte SASS identical to `v0.2.0`; pure-text greedy SHA-256 bit-identical (`-0.45%` to `+0.06%` vs `v0.2.0`); Qwen4 `server_tests` **4,706/4,706** PASS.
+- **Vision Encode Speedup (BF16 HMMA FA2 + Fused GEMM vs Scalar Baseline)**:
+  - `ocr` (`24×40`, `240` tok): **`93.43 ms`** (**`2.95×`** faster)
+  - `1280×800` screenshots (`56×90`, `1,260` tok): **`432.1–432.6 ms`** (**`7.15×–7.19×`** faster)
+  - `4,096`-token max single image (`128×128` patches): **`1,915.5 ms`** (**`15.42×`** faster)
+- **Multimodal Parity, Stress & Real Claude Code L3 Proof**:
+  - `0` bit diffs vs order-controlled PyTorch reference across `18.37M` projected BF16 values (`0.9934–0.9967` vs stock PyTorch SDPA; DFlash-2 ON/OFF bit-exact; `32/32` prefix-cut checks `0/202,048` changed logits).
+  - **50-image single-request batch** (`64,800` visual tokens / `65,068` prompt): HTTP 200, live feature gauge returned to `0`, `VmSwap = 0 kB`, `MemAvailable ≥ 73.74 GiB`.
+  - Cached-image follow-up TTFT **`110.6 ms`** (`0` ViT re-encodes); same-dimensions different-image collision cut strictly before opener `200080` (`149/149` pre-image tokens reused, `0` contamination); **15/15** negative security/limit rejections HTTP 400.
+  - Real native multimodal Claude Code L3 re-test (`01_pelican_3d_max` + `03_mobius_garden_high`, single-stream safe): **56/56** HTTP 200 (`0` errors), **16 PNGs** inspected (`max 8` in context), **`95.0%–95.1%`** KV cache hit, upgrading `03_mobius_garden_high` from blind `PARTIAL` to full-ring `PASS` and fixing stage exposure, throat pouch, eclipse framing & camera azimuth visually on `01_pelican_3d_max`.
 
 ## [0.2.0] - 2026-12-29
 

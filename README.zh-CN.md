@@ -6,7 +6,7 @@
 
 > **面向 NVIDIA DGX Spark（GB10 `sm_121a`，128 GB 统一内存，ARMv9，CUDA 13.0）的独立演进 C++/CUDA 大模型推理引擎**
 
-**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路；在 **`v0.2.0`** 中，Hyperpan 进一步收编 **Meta `Muse-Glimmer-1.5-30B`**（NVFP4 + DFlash-2），新增独立引擎二进制 `hyperpan-glimmer`，并在合规保留 Apache-2.0 署名声明下吸收了 [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) 与 [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) 的 GB10 核心算子（详见 [CHANGELOG.md](CHANGELOG.md)）。现已完全脱离上游独立维护，**聚焦单机 NVIDIA DGX Spark 的极致性能优化与多架构演进**。
+**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路；在 **`v0.2.0–v0.3.0`** 中，Hyperpan 进一步收编 **Meta `Muse-Glimmer-1.5-30B`**（NVFP4 + DFlash-2 + 原生 50 层多模态图像视觉），新增独立引擎二进制 `hyperpan-glimmer`，并在合规保留 Apache-2.0 署名声明下吸收了 [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) 与 [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) 的 GB10 核心算子（详见 [CHANGELOG.md](CHANGELOG.md)）。现已完全脱离上游独立维护，**聚焦单机 NVIDIA DGX Spark 的极致性能优化与多架构演进**。
 
 ---
 
@@ -50,24 +50,26 @@
 
 ---
 
-## Muse-Glimmer-1.5-30B 独立引擎（`v0.2.0` — `hyperpan-glimmer`）
+## Muse-Glimmer-1.5-30B 多模态独立引擎（`v0.3.0` — `hyperpan-glimmer` + 原生视觉）
 
-`v0.2.0` 新增面向 **Meta `Muse-Glimmer-1.5-30B-NVFP4` + `W4A16_NVFP4` DFlash-2** 的独立 C++23/CUDA 引擎（[`src/glimmer/`](src/glimmer/README.md) → `hyperpan-glimmer`，默认 `:8888`），集成 69 个零溢出 `sm_121a` CUDA 核、CUDA VMM `--kv-on-demand` 动态 FP8 E4M3 分页 KV、63 节点无损耦合 Gumbel-max 树状投机解码，以及 Hyperpan 独有的宽窗口 Copy Draft、共享尾批读与空闲 Read-ahead 调度栈。
+`v0.2.0–v0.3.0` 提供面向 **Meta `Muse-Glimmer-1.5-30B-NVFP4` + `W4A16_NVFP4` DFlash-2 + 50 层 `muse_glimmer_vision` 原生视觉塔** 的独立 C++23/CUDA 引擎（[`src/glimmer/`](src/glimmer/README.md) → `hyperpan-glimmer`，默认 `:8888`），集成 **84 个零溢出 `sm_121a` CUDA 核**（69 文本 + 15 视觉）、BF16 `HMMA` 双向视觉 FlashAttention-2（`1280×800` 截屏编码 `432 ms`，4K 满额图 `1.92 s`）、Pillow 精确 Lanczos-3（`RMSE = 0.0`）、SHA-256 防串图多模态前缀缓存（单请求最高 50 图 / `65,536` 视觉 token，原生支持 Anthropic `tool_result` 嵌图）、CUDA VMM `--kv-on-demand` 与无损宽窗口 Copy Draft。
 
-| 同机实测指标（单机 DGX Spark GB10） | 本机 `TensorFold`（MiaAI 补丁） | **Hyperpan `hyperpan-glimmer`（`v0.2.0`）** | Hyperpan `Qwen4-35B-A3B`（`v0.1.0` MoE） |
+| 同机实测指标（单机 DGX Spark GB10） | 本机 `TensorFold`（MiaAI 补丁） | **Hyperpan `hyperpan-glimmer`（`v0.3.0`）** | Hyperpan `Qwen4-35B-A3B`（`v0.1.0` MoE） |
 |---|---:|---:|---:|
-| **SparkDash 散文 C=1 / C=2 / C=3 / C=4** (`tok/s`) | 45.3 / 98.1 / 125.4 / 151.4 | **50.6 / 102.4 / 134.0 / 164.5**（对本机 TF `13/13` 全胜） | c1 `212` / c4 `374` / c8 `519` |
+| **SparkDash 散文 C=1 / C=2 / C=3 / C=4** (`tok/s`) | 45.3 / 98.1 / 125.4 / 151.4 | **50.6 / 102.4 / 134.0 / 164.5**（对本机 TF `13/13` 全胜；71/71 文本 SASS 逐字节一致） | c1 `212` / c4 `374` / c8 `519` |
 | **冷 Prefill 4K / 64K / 128K / 256K** (`tok/s`) | 5,118 / 3,309 / 2,462 / 1,710 | **5,260 / 3,471 / 2,586 / 1,797**（全档快 `+3%–5%`） | 9,424 / 9,190 / 8,813 |
 | **文件编辑 / 改名 / Patch / 精确重试** (`tok/s`) | 132 / 132 / 133 / 98 | **667 / 582 / 507 / 795**（**`3.82×–8.10×`**，逐字无损） | 重试 `5.8×–6.2×` |
+| **原生视觉编码（`240` / `1,260` / `4,096` tok）** | — | **`93 ms` / `432 ms` / `1,916 ms`**（BF16 HMMA FA2 + 融合 GEMM 提速 **`7.19×–15.42×`**；Lanczos `RMSE=0`） | 原生 Qwen4 ViT |
+| **多模态缓存追问 / 50 图并发压测** | — | **`110.6 ms` TTFT（0 重编码）· 50 图（`64.8K` 视觉 tok）PASS**（0 串图、`VmSwap=0`） | 原生前缀缓存 |
 | **12×5 多 Agent 墙钟 / p50 TTFT** | `171.1 s` / `26.16 s` | **`118.9 s` / `10.01 s`**（墙钟 `-30.5%`） | `39.4 s` / `2.11 s` |
-| **1M×8 启动空闲内存 / `VmSwap`** | `57.9 GiB` | **`78.9 GiB` / `0 kB`**（`4.19 s` 启动，VMM 按需映射） | `51.1 GiB` / `0 kB` |
+| **1M×8 启动空闲内存 / `VmSwap`** | `57.9 GiB` | **`77.5 GiB`（视觉开）/ `78.9 GiB`（`--no-vision`）· `0 kB` swap** | `51.1 GiB` / `0 kB` |
 | **L1 工具调用（TEB 88 题）& `1M` Needle** | — | **`157/176`（89/100）· `6/6` 精确命中（含 `3/3` 1.01M）** | `157/176`（89/100）· `10/10` |
 | **全量 L2 AIME 24–26（90×4，`high` 档）** | — | **`98.34%`**（`354/360`；AIME 2025 **`100.0%`**） | `92.50%`（`333/360`） |
 | **全量 L2 GPQA Diamond（198×2，`high` 档）** | — | **`89.39%`**（`354/396`；seed 0 `90.40%`） | `83.59%`（`331/396`） |
 | **全量 L2 LiveCodeBench v6（160×2，`high` 档）** | — | **`89.69%`**（`287/320`；Hard **`81.51%`**） | `66.25%`（`212/320`） |
 | **全量 L2 SciCode（65×1 / 288 子步，`high` 档）** | — | **整题 `9.23%` / 子步 `39.24%`**（`0` 截断） | `6.15%` / `32.29%`（Base） |
 
-完整编译、运行与门禁复现命令详见 [`src/glimmer/README.md`](src/glimmer/README.md)。
+完整编译、运行、多模态 API 与门禁复现命令详见 [`src/glimmer/README.md`](src/glimmer/README.md) 与 [`src/glimmer/vision/README.md`](src/glimmer/vision/README.md)。
 
 ---
 

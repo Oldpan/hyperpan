@@ -20,7 +20,7 @@ namespace fp4::server {
 
 // The product version, as released: /props (build_info and hyperpan.version) and the first line of hyperpan --help.
 // tools/release/package.ps1 -Version writes the same number into package.json; keep the two equal.
-inline constexpr const char* kVersion = "0.2.0";
+inline constexpr const char* kVersion = "0.3.0";
 
 struct ServerConfig {
     std::string address = "127.0.0.1";              // "0.0.0.0" for the LAN
