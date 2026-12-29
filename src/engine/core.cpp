@@ -53,6 +53,7 @@
 #include "src/kern/prod/prod.h"
 #include "src/kern/qsa/qsa.h"
 #include "src/load/loader.h"
+#include "src/load/ngram_codes.h"
 
 namespace fp4::engine {
 namespace {
@@ -993,6 +994,15 @@ Result<load::LoadPlan> Core::Impl::configure() {
     // the gather tables in the block (CoreOptions::tables_gpu; README "Tables in the GPU share")
     lo.tables_device = opt.tables_gpu;
     lo.skip_ngram = opt.ngram_ssd;
+    if (!opt.ngram_bits) {
+        const char* e = std::getenv("HYPERPAN_NGRAM_BITS");
+        if (e && *e && (e[1] || (*e != '4' && *e != '5' && *e != '8')))
+            return fail("HYPERPAN_NGRAM_BITS must be 8, 5 or 4");
+        opt.ngram_bits = e && *e ? *e - '0' : 8;
+    }
+    if (opt.ngram_bits != 8 && opt.ngram_bits != 5 && opt.ngram_bits != 4) return fail("the n-gram table is kept in 8, 5 or 4 bits, not {}", opt.ngram_bits);
+    if (opt.ngram_bits != 8 && opt.ngram_ssd) return fail("--ngram-bits {} and --ngram-ssd exclude each other: the table on the SSD is read as it is in the files", opt.ngram_bits);
+    lo.ngram_bits = opt.ngram_bits;
     // 16-bit GDN state (CoreOptions::gdn16, Ultra mode): before anything is sized by gfl (layout, snap_layout)
     gdn16 = opt.gdn16 > 0 ? (opt.gdn16 == 2 ? gdn::kS16F16 : gdn::kS16Bf16) : 0;
     if (opt.gdn16 < 0)
@@ -1716,6 +1726,8 @@ Result<void> Core::Impl::init() {
                               "windows and shorter reads keep the serial scan, so those long reads are not the windows' "
                               "bits\n",
                               k8_min, score_k8 ? "too (HYPERPAN_SCORE_FORM=prompt)" : "keeps the serial scan");
+    if (opt.ngram_bits < 8)
+        report += std::format("n-gram table: {} bits, {} bytes per row (lossy)\n", opt.ngram_bits, ple::code_row_bytes(opt.ngram_bits));
     if (chunk_cap && k4x2 && !fp4_moe)
         report += prompt_k8 ? std::format("prompt_k4x2: the K8 prompt chunks (reads of {} tokens and more) run the routed "
                                           "experts' x and h as two NVFP4 terms on mxf4nvf4 (score mode {}); decode, "
@@ -2486,8 +2498,17 @@ Result<void> Core::Impl::describe_layers() {
             if (opt.verbose)
                 std::printf("n-gram table on the SSD: %d MiB page cache, %.1f GiB not pinned\n", opt.ngram_cache_mib,
                             ple::kTableRows * ple::kRowBytes / kGiB);
-        } else if (tbl.bytes != ple::kTableRows * ple::kRowBytes) {
+        } else if (tbl.bytes != ple::kTableRows * (opt.ngram_bits < 8 ? ple::code_row_bytes(opt.ngram_bits) : ple::kRowBytes)) {
             return fail("n-gram table has {} bytes", tbl.bytes);
+        }
+        if (opt.ngram_bits < 8) {   // the values of its codes, from the checkpoint's own weight_scale
+            std::vector<uint16_t> values(size_t{256} << opt.ngram_bits);
+            load::ngram_code_values(opt.ngram_bits, cs.scale, values.data());
+            void* dst = w->plan().regions[w->plan().ngram_values].ptr;
+            FP4_CUDA(cudaMemcpyAsync(dst, values.data(), values.size() * 2, cudaMemcpyHostToDevice, stream.get()));
+            FP4_CUDA(cudaStreamSynchronize(stream.get()));   // values ends here
+            ple_gather.values = static_cast<const uint16_t*>(dst);
+            ple_gather.bits = opt.ngram_bits;
         }
         ple_gather.table = static_cast<const uint8_t*>(tbl.ptr);
         ple_gather.c = cs;
@@ -6112,6 +6133,8 @@ std::string Core::cache_fingerprint() const {
                      m.fp4_dense, m.fp4_moe, m.gdn_ba_fp8, m.fp4_bf16, m.fp4_cy_bf16);
     // Accepted draft rows can be persisted with the conversation. Isolate
     // lossy states by both knobs and preserve existing exact-cache keys.
+    // Only compressed tables change the KV state. Keep the existing FP8 store compatible.
+    if (m.opt.ngram_bits < 8) s += std::format("; ngram-v1 {} bits {} bytes", m.opt.ngram_bits, ple::code_row_bytes(m.opt.ngram_bits));
     if (m.opt.batch_ecap) s += std::format("; batch-ecap-v2 {} outer {}", m.opt.batch_ecap, m.opt.batch_ecap_outer);
     s += std::format("; page {} k16 {}; snapshot {} tail {} ple {} dkv {} dtag {} ring {} gdn {} drafter {}", m.page_b,
                      m.host_k16 ? qsa::kK16Page : 0, m.snap_bytes, m.snap_off_tail, m.snap_off_ple, m.snap_off_dkv,

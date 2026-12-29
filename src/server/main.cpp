@@ -248,6 +248,8 @@ void usage() {
         "  --ngram-ssd            keep the 19 GiB n-gram table on the SSD instead of pinned " FP4_HOST_RAM " or, with\n"
         "                         --tables-gpu, the GPU share: a page cache holds the rows in use (the same tokens;\n"
         "                         default off)\n"
+        "  --ngram-bits N         resident table precision: 8 (original FP8, default), 5 (12.5 GiB) or 4 (10.7 GiB)\n"
+        "                         5 and 4 are lossy and incompatible with --ngram-ssd\n"
         "  --ngram-cache-mib N    with --ngram-ssd: the page cache in MiB (default 1024)\n"
         "  --gdn16                keep the linear attention layers' state in 16 bits (bf16): 31.5 MB less per slot\n"
         "                         and per snapshot, the text changes slightly (default off; on with --ultra,\n"
@@ -335,6 +337,7 @@ int main(int argc, char** argv) {
     double agent_slice_ms = -1;    // --agent-slice-ms: -1 = the server's default (off; lever 22)
     bool ngram_ssd = false;
     int ngram_cache_mib = 1024;
+    int ngram_bits = 0;
     bool kv_on_demand = false;  // --kv-on-demand, --no-kv-on-demand
     int gdn16 = -1;             // --gdn16: 1 (bf16); -1 = HYPERPAN_GDN16, else off
     // The switches of the kernel forms of 2026-12-21 and the expert scale codes, removed 2026-12-23 (those forms always
@@ -407,6 +410,14 @@ int main(int argc, char** argv) {
         else if (a == "--prompt-slice-ms" && has) prompt_slice_ms = std::clamp(std::atof(next().c_str()), 0.0, 60000.0);
         else if (a == "--agent-slice-ms" && has) agent_slice_ms = std::clamp(std::atof(next().c_str()), 0.0, 60000.0);
         else if (a == "--ngram-ssd") ngram_ssd = true;
+        else if (a == "--ngram-bits" && has) {
+            const auto bits = next();
+            if (bits != "8" && bits != "5" && bits != "4") {
+                std::fprintf(stderr, "hyperpan: --ngram-bits must be 8, 5 or 4\n");
+                return 2;
+            }
+            ngram_bits = bits[0] - '0';
+        }
         else if (a == "--kv-on-demand") kv_on_demand = true;
         else if (a == "--no-kv-on-demand") kv_on_demand = false;
         else if (a == "--gdn16") gdn16 = 1;
@@ -499,6 +510,10 @@ int main(int argc, char** argv) {
         return 2;
     }
     // checked here, so --plan refuses it as a start would (NgramSsd::open checks it again)
+    if (ngram_ssd && (ngram_bits == 4 || ngram_bits == 5)) {
+        std::fprintf(stderr, "hyperpan: --ngram-bits %d cannot be used with --ngram-ssd\n", ngram_bits);
+        return 2;
+    }
     if (ngram_cache_mib < 64 || ngram_cache_mib > 65536) {
         std::fprintf(stderr, "hyperpan: --ngram-cache-mib must be 64..65536, not %d\n", ngram_cache_mib);
         return 2;
@@ -539,6 +554,7 @@ int main(int argc, char** argv) {
         es.ngram_ssd = ngram_ssd;
         es.kv_on_demand = kv_on_demand;
         es.ngram_cache_mib = ngram_cache_mib;
+        es.ngram_bits = ngram_bits;
         es.gdn16 = gdn16;
         es.ultra = ultra;
         es.ultra_accept_k = ultra_k;
