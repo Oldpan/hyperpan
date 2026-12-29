@@ -452,3 +452,7 @@ when fewer than K chunks hold an allowed id) measured +29 to +87 us for 50 % / 5
 logprobs row costs the full pass with or without a mask (the mask adds nothing measurable). Not measured: a mask
 whose allowed ids crowd into fewer chunks than K yet number more than 2,048 runs the full pass (~5 ms); token ids
 follow merge order, not spelling, so a grammar's sets rarely crowd so.
+
+## Screen in 3 bits
+
+The opt-in `--head3` implementation packs odd NVFP4 codes and one scale per 32 weights. It rescores 256 candidates per row by default. See the [Qwen4 precision guide](../../../docs/qwen4-precision.md).

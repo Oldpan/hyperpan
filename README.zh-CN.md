@@ -120,6 +120,18 @@ export HYPERPAN_W4_SHA256="d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f
 
 ---
 
+## Qwen4 草稿词表与精度开关
+
+DFlash 根据每个槽位最近 64 个 token 的文字类型选择要扫描的词表分组，主模型仍会验证草稿。以下两项压缩分别控制，默认关闭，都可能改变生成结果。
+
+| 开关 | 行为 |
+| --- | --- |
+| `--ngram-bits 8` | 保留原始 FP8 PLE 表（19.07 GiB）。 |
+| `--ngram-bits 5` 或 `--ngram-bits 4` | 加载时将常驻表压缩到 12.52 或 10.73 GiB，可配合 `--tables-gpu` 使用，不能与 `--ngram-ssd` 同时启用。 |
+| `--head3` | 用 3 位输出头初筛，再对前 256 个候选精确打分，节省约 79.46 MB。`--no-head3` 恢复默认 NVFP4 初筛。 |
+
+命令行开关优先于环境变量 `HYPERPAN_NGRAM_BITS` 和 `HYPERPAN_HEAD3`。缓存兼容性和验证方法见[精度说明](docs/qwen4-precision.md)。
+
 ## 后续规划
 
 - **持续深挖单机 DGX Spark（GB10 `sm_121a`）**：围绕统一内存 LPDDR5x 带宽墙、24 MiB L2 复用、1M+ 混合稀疏/线性注意力与高接受率投机解码推进下一阶段内核重构；

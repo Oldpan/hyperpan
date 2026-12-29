@@ -150,3 +150,7 @@ gather's two 16-byte stores per thread (latency-bound on the host table, 4 KB pe
 the streams are BF16 [rows][8192] instead of f32. H = bf16(fma(w_in, bf16(y), R)), the fold of hc's chunk read
 (`fold16`, so layer 1's read sees what it would have folded itself), the rest in f32 as before, H' rounded once (RN)
 when stored. A deliberate change of the numbers; nullptr keeps every bit as before (windows, the NVFP4 chunks).
+
+## 5- and 4-bit table
+
+Both gather kernels look up BF16 values by scale byte and code. The row hashes stay the same at every precision. See the [Qwen4 precision guide](../../../docs/qwen4-precision.md).

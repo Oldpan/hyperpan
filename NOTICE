@@ -15,6 +15,10 @@ work from the following open-source projects:
      DFlash 2 speculative decoding, wide copy / copy corpus, multi-agent
      scheduler, HTTP server, and native CUDA kernel / test suites.
 
+   Hyperpan also incorporates selected changes from v0.4.16 (21ffc5a)
+   for startup status, SM counts, script-aware drafting, packed products,
+   optional PLE table and output screening precision, and their tests.
+
 2. Aldrise/aldrise-qwen4-spark
    - Repository: https://github.com/Aldrise/aldrise-qwen4-spark (reference: v8.3.2)
    - License: Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)

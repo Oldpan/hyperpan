@@ -1340,3 +1340,7 @@ on the speed-test prompts at the same tokens per round), so tokens per round is 
 - Not done: the other 119 of generate3's 330 conversations (another ~250K written tokens) and weighting the parts
   (`@w`); the speed bar at 2 / 4 / 8 requests and on rewrites (rewrites copy, the drafts do not depend on the file
   there: v1's sessions above).
+
+## 2-bit codes
+
+The drafter packs the sign and magnitude of each weight into two bits. Tests compare products with those of the expanded matrix. See the [Qwen4 precision guide](../../../docs/qwen4-precision.md).

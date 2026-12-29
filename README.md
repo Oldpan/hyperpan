@@ -121,6 +121,18 @@ export HYPERPAN_W4_SHA256="d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f
 
 ---
 
+## Qwen4 draft and precision options
+
+The DFlash drafter selects script groups from each slot’s last 64 tokens. The target still verifies the proposals. Both options below are independent, can change generated text and default to off.
+
+| Option | Behavior |
+| --- | --- |
+| `--ngram-bits 8` | Keep the original FP8 PLE table (19.07 GiB). |
+| `--ngram-bits 5` or `--ngram-bits 4` | Convert the resident table at load to 12.52 or 10.73 GiB. Works with `--tables-gpu`. Requires `--ngram-ssd` to be off. |
+| `--head3` | Screen the output vocabulary in 3 bits and rescore the top 256 candidates exactly. Saves 79.46 MB. Use `--no-head3` to restore the default NVFP4 screen. |
+
+Explicit switches override `HYPERPAN_NGRAM_BITS` and `HYPERPAN_HEAD3`. The [precision guide](docs/qwen4-precision.md) covers cache compatibility and verification.
+
 ## Roadmap
 
 - **Deeper Single-Node DGX Spark (`sm_121a`) Specialization**: Next-phase kernel, memory-hierarchy, and scheduler redesigns targeting unified LPDDR5x bandwidth efficiency, 24 MiB L2 residency, 1M+ hybrid attention, and higher-acceptance speculative decoding.
