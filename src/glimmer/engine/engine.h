@@ -83,7 +83,7 @@ class Engine {
         int end = 0;
     };
     std::vector<Backing> backing_;
-    std::atomic<size_t> mapped_{};
+    std::atomic<size_t> mapped_{}, feature_bytes_{};
     void ensure_kv(int slot, int end, bool reset = false);
     Arena weights_, cache_, scratch_;
     Weights w_;
@@ -109,6 +109,7 @@ class Engine {
         void* ptr{};
         int slot = -1, next = 0, end = 0;
     } packing_;
+    void release_packing(int slot) noexcept;
     void stage_blocks(Workspace& x, int slot, int pos, int m, int remaining);
     std::unique_ptr<Bf, Unpin> output_;
     std::vector<float> logits_;
@@ -136,6 +137,8 @@ class Engine {
     Engine(const std::filesystem::path& dir, Options opts);
     ~Engine();
     const Options& options() const { return options_; }
+    int image_limit() const { return tower_ ? tower_->cfg.image_limit : 0; }
+    size_t feature_bytes() const { return feature_bytes_.load(); }
     size_t mapped_bytes() const { return mapped_.load(); }
     size_t graph_nodes(int slot = 0) const { return graphs_.at(slot).nodes(); }
     Snapshot snapshot(int slot, int end);

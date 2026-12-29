@@ -151,6 +151,13 @@ void boundaries(Engine& e, const Words& features, int patch_id) {
         auto offset = (im.pos - (n - window)) * H;
         require(std::memcmp(raw.data() + offset, src.data(), src.size_bytes()) == 0, "Raw tap mismatch");
     }
+    // Resume run() inside both a patch range and a nonzero chunk.
+    for (int pos : {a + 3, chunk + 21, n - 1}) {
+        e.prepare_vision(0, 0, ids, images);
+        feed(e, ids, 0, pos);
+        auto suffix = e.run(0, pos, std::span(ids).subspan(pos), {.images = images});
+        equal(ref, Scores(suffix.begin(), suffix.end()), pos);
+    }
     std::cerr << "multi-span/window/chunk/group/run/reset checks passed\n";
 }
 
@@ -179,6 +186,7 @@ void probe(Engine& e, Tokenizer& tok, const vision::Config& cfg, Value job, cons
     }
     begin = Clock::now();
     e.prepare_vision(0, 0, ids, {&span, 1});
+    GLIMMER_CUDA(cudaDeviceSynchronize()); // Include all queued tower work in this diagnostic.
     double encode_ms = elapsed(begin);
     auto rows = e.vision_rows(0);
     require(rows.size() == 1 && rows[0].count == n, "Missing vision features");

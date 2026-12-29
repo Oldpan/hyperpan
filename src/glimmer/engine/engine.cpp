@@ -266,12 +266,16 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
     std::iota(input_.get(), input_.get() + ids.size(), pos);
     std::copy(ids.begin(), ids.end(), input_.get() + ids.size());
     GLIMMER_CUDA(cudaMemcpyAsync(x_.pos, input_.get(), 2 * ids.size_bytes(), cudaMemcpyHostToDevice, s));
-    if (ids.size() == 1 && options_.graph && !run.eager && !run.taps && !features_[slot])
+    // A one-token decode uses W4A16 in both eager and graph mode.
+    // A tagged suffix may consist of just the last uncached prompt row,
+    // even when every image has already been consumed.
+    const bool decode = ids.size() == 1 && run.images.empty();
+    if (decode && options_.graph && !run.eager && !run.taps)
         ensure(graphs_[slot].launch(s));
     else {
-        for (int first = 0; first < int(ids.size()); first += batch) {
+        for (int first = 0; first < int(ids.size());) {
             int left = int(ids.size()) - first;
-            int rows = std::min(left, batch);
+            int rows = std::min(left, batch - (pos + first) % batch);
             auto x = x_;
             x.pos += first;
             x.ids = x.pos + ids.size();
@@ -289,7 +293,8 @@ std::span<const float> Engine::run(int slot, int pos, std::span<const int> ids, 
             std::vector<VisionOverride> overrides;
             intersect(overrides, slot, pos + first, ids.subspan(first, rows), left);
             forward(s, w_, slots_[slot], x, pos + first, rows, rows == left, run.taps ? &taps : nullptr, nullptr,
-                    !run.images.empty() && prefill_tma(pos + first, left, batch == 64), nullptr, overrides);
+                    !decode && prefill_tma(pos + first, left, batch == 64), nullptr, overrides);
+            first += rows;
             if (rows < left && run.cancelled) {
                 ensure(stream_->sync());
                 if (run.cancelled())

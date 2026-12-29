@@ -8,7 +8,14 @@
 namespace glimmer {
 namespace vision { struct Tower; }
 struct FreeDevice {
-    void operator()(void* p) const noexcept { cudaFree(p); }
+    cudaStream_t stream{};
+    bool ordered = false;
+    void operator()(void* p) const noexcept {
+        if (ordered)
+            cudaFreeAsync(p, stream);
+        else
+            cudaFree(p);
+    }
 };
 struct Arena {
     std::unique_ptr<void, FreeDevice> base;
@@ -16,7 +23,14 @@ struct Arena {
     void allocate(size_t n) {
         void* p = nullptr;
         GLIMMER_CUDA(cudaMalloc(&p, n));
-        base.reset(p);
+        base = decltype(base)(p);
+        capacity = n;
+        used = 0;
+    }
+    void allocate_async(size_t n, cudaStream_t stream) {
+        void* p = nullptr;
+        GLIMMER_CUDA(cudaMallocAsync(&p, n, stream));
+        base = decltype(base)(p, FreeDevice{stream, true});
         capacity = n;
         used = 0;
     }

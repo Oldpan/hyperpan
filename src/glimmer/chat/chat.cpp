@@ -36,19 +36,33 @@ string attr(string v) {
     replace(v, ">", "&gt;");
     return v;
 }
-string content(Value value) {
+string content(Value value, string_view role, std::vector<string_view>* image_urls) {
     require(value.is_null() || value.is_string() || value.is_array(), "Invalid message content");
     if (value.is_string())
         return esc(str(value));
     string out;
     for (auto part : value.items()) {
         auto type = part["type"].as_string();
-        if (type == "image" || type == "input_image" || type == "image_url")
+        if (type == "image" || type == "input_image" || type == "image_url") {
+            // Collect borrowed URLs in exactly the order in which the
+            // server renders markers, including translated tool results.
+            if (image_urls) {
+                require(role == "user" || role == "tool", "Images require a user or tool message");
+                auto url = part["image_url"];
+                if (url.is_object())
+                    url = url["url"];
+                require(url.is_string(), "Missing image_url");
+                image_urls->push_back(url.as_string());
+            }
             out += "<|patch|>";
-        if (type == "video" || type == "input_video" || type == "video_url")
-            out += "<|video|>";
-        if (type == "text" || type == "input_text" || type == "output_text")
+        } else if (type == "text" || type == "input_text" || type == "output_text") {
+            require(!image_urls || part["text"].is_string(), "Expected a text part");
             out += esc(str(part["text"]));
+        } else {
+            require(!image_urls, "Unsupported content part");
+            if (type == "video" || type == "input_video" || type == "video_url")
+                out += "<|video|>";
+        }
     }
     return out;
 }
@@ -210,7 +224,8 @@ string visible_reply(string text, const std::vector<Piece>& calls) {
     return out;
 }
 
-Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_view default_date) {
+Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_view default_date,
+              std::vector<string_view>* image_urls) {
     Renderer renderer{style, req["deferred_render_mode"].as_string() == "tool_name_only"};
     auto messages = req["messages"], tools = req["tools"];
     require(messages.is_array(), "Missing messages array");
@@ -237,15 +252,15 @@ Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_v
     auto date = req.find("current_date") ? str(req["current_date"]) : string(default_date);
     string out = "<|begin_of_text|><|start|>system<|message|>You are an open source large language model trained "
                  "by Meta Superintelligence Labs\n\nKnowledge cutoff: " +
-                 cutoff + ".";
+                 esc(cutoff) + ".";
     if (!date.empty())
-        out += "\n\nCurrent date: " + date + ".";
+        out += "\n\nCurrent date: " + esc(date) + ".";
     size_t first = 0;
     string instructions;
     auto role = messages[0]["role"].as_string();
     if (role == "system" || role == "developer") {
         first = 1;
-        instructions = content(messages[0]["content"]);
+        instructions = content(messages[0]["content"], role, image_urls);
         replace(instructions, "Reasoning effort", "Reasoning strength");
         replace(instructions, "Reasoning Effort", "Reasoning Strength");
         replace(instructions, "reasoning effort", "reasoning strength");
@@ -271,7 +286,7 @@ Prompt render(Value req, Template mode, bool generate, JsonStyle style, string_v
     for (size_t i = first; i < messages.size(); ++i) {
         auto msg = messages[i];
         auto who = str(msg["role"]);
-        auto body = content(msg["content"]);
+        auto body = content(msg["content"], who, image_urls);
         if (who == "system" || who == "developer" || who == "user") {
             out += "<|start|>" + who + "<|message|>";
             if (who == "user" && msg["render_timestamp"].as_bool() && !msg["timestamp"].as_string().empty())

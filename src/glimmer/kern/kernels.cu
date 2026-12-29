@@ -240,7 +240,7 @@ void forward(cudaStream_t s, const Weights& w, const Slot& slot, Workspace x, in
         for (auto [at, count, features] : images) {
             int first = std::max(skip, at);
             if (first < at + count)
-                GLIMMER_CUDA(cudaMemcpyAsync(out + (first - skip) * H, features + (first - at) * H,
+                GLIMMER_CUDA(cudaMemcpyAsync(out + size_t(first - skip) * H, features + size_t(first - at) * H,
                                              size_t(at + count - first) * H * sizeof(Bf),
                                              cudaMemcpyDeviceToDevice, s));
         }

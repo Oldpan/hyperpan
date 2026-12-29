@@ -9,14 +9,15 @@
 
 namespace glimmer::vision {
 namespace {
-void project(cudaStream_t s, const Word* x, Matrix w, Word* out, int rows) {
-    dim3 grid(w.n / 64, (rows + 127) / 128);
+using mg_vis::Epilogue;
+void project(cudaStream_t s, const Word* x, Matrix w, Word* out, int rows, Epilogue op = Epilogue::linear) {
+    dim3 grid(w.n / 128, (rows + 127) / 128);
     if (w.type == Precision::fp8)
-        tf_mg_vis_gemm_mxfp8<<<grid, 256, 0, s>>>(x, w, out, rows);
+        tf_mg_vis_gemm_mxfp8<<<grid, 256, 0, s>>>(x, w, out, rows, op);
     else if (w.type == Precision::nvfp4)
-        tf_mg_vis_gemm_nvfp4<<<grid, 256, 0, s>>>(x, w, out, rows);
+        tf_mg_vis_gemm_nvfp4<<<grid, 256, 0, s>>>(x, w, out, rows, op);
     else
-        tf_mg_vis_gemm_bf16<<<grid, 256, 0, s>>>(x, w, out, rows);
+        tf_mg_vis_gemm_bf16<<<grid, 256, 0, s>>>(x, w, out, rows, op);
 }
 
 template <typename T> T* upload(Arena& arena, cudaStream_t s, const std::vector<T>& host) {
@@ -33,8 +34,16 @@ void Tower::encode(cudaStream_t s, const Image& image, Bf* out) const {
         throw std::invalid_argument("Invalid Glimmer vision input");
     // One permutation for the whole tower. Full layers visit all segments
     // together; partial windows at the right and bottom have no padding.
-    std::vector<unsigned> perm(rows), inverse(rows);
-    std::vector<uint2> bounds(rows);
+    constexpr int half = head_dim / 2, quarter = half / 2;
+    struct Tables {
+        std::vector<unsigned> perm, inverse;
+        std::vector<uint3> tiles;
+        std::vector<float> cosine, sine;
+    };
+    auto tables = std::make_unique<Tables>();
+    auto& [perm, inverse, tiles, cosine, sine] = *tables;
+    perm.resize(rows);
+    inverse.resize(rows);
     int index = 0;
     for (int y = 0; y < g.gh; y += side)
         for (int x = 0; x < g.gw; x += side) {
@@ -45,10 +54,12 @@ void Tower::encode(cudaStream_t s, const Image& image, Bf* out) const {
                     inverse[src] = index;
                     perm[index++] = src;
                 }
-            std::fill(bounds.begin() + begin, bounds.begin() + index, make_uint2(begin, index));
+            for (int i = begin; i < index; i += 64)
+                tiles.push_back(make_uint3(i, begin, index));
         }
-    constexpr int half = head_dim / 2, quarter = half / 2;
-    std::vector<float> cosine(rows * half), sine(rows * half);
+    int window_tiles = int(tiles.size());
+    cosine.resize(rows * half);
+    sine.resize(rows * half);
     for (int j = 0; j < half; ++j) {
         double freq = 1. / std::pow(double(cfg.theta), double(j % quarter) / quarter);
         for (int i = 0; i < rows; ++i) {
@@ -62,27 +73,34 @@ void Tower::encode(cudaStream_t s, const Image& image, Bf* out) const {
     static_assert(intermediate >= 2 * patch_values && intermediate * 4 >= output && 4 * width >= adapter);
     Arena arena;
     const size_t elements = size_t(rows) * width;
-    arena.allocate(size_t(rows) * (2 * (5 * width + intermediate) + 16 + 8 * half) + 11 * 256);
+    arena.allocate_async(size_t(rows) * (2 * (5 * width + intermediate) + 8 + 8 * half) +
+                             tiles.size() * sizeof(uint3) + 11 * 256, s);
     auto a = arena.take<Word>(elements), b = arena.take<Word>(elements);
     auto q = arena.take<Word>(elements), k = arena.take<Word>(elements), v = arena.take<Word>(elements);
     auto mlp = arena.take<Word>(size_t(rows) * intermediate);
     auto pixels = reinterpret_cast<float*>(mlp);
     GLIMMER_CUDA(cudaMemcpyAsync(pixels, image.pixels.data(), image.pixels.size() * sizeof(float),
                                  cudaMemcpyHostToDevice, s));
-    auto order = upload(arena, s, perm), undo = upload(arena, s, inverse);
-    auto segments = upload(arena, s, bounds);
-    auto c = upload(arena, s, cosine), sn = upload(arena, s, sine);
-    const dim3 hidden(width / 256, rows), rearrange((width / 4 + 255) / 256, rows);
+    // The last host read can outlive encode(). Retire the temporary
+    // tables in stream order without relying on pageable copy staging.
+    unsigned *order, *undo;
+    uint3* segments;
+    float *c, *sn;
+    try {
+        order = upload(arena, s, perm);
+        undo = upload(arena, s, inverse);
+        segments = upload(arena, s, tiles);
+        c = upload(arena, s, cosine);
+        sn = upload(arena, s, sine);
+        GLIMMER_CUDA(cudaLaunchHostFunc(s, [](void* p) { delete static_cast<Tables*>(p); }, tables.get()));
+        tables.release();
+    } catch (...) {
+        cudaStreamSynchronize(s);
+        throw;
+    }
+    const dim3 rearrange((width / 4 + 255) / 256, rows);
     auto norm = [&](Norm w, const Word* x, Word* y) {
         tf_mg_vis_layer_norm<<<rows, 256, 0, s>>>(x, w.weight, w.bias, y, rows, width, cfg.eps);
-    };
-    auto biased = [&](Matrix w, Word* dest) {
-        project(s, b, w, dest, rows);
-        tf_mg_vis_add_bias<<<hidden, 256, 0, s>>>(dest, w.bias, rows, width);
-    };
-    auto residual = [&](Matrix w, const Word* x) {
-        project(s, x, w, q, rows);
-        tf_mg_vis_bias_res_add<<<hidden, 256, 0, s>>>(a, q, w.bias, rows, width);
     };
     tf_mg_vis_patch_embed<<<dim3(width / 4, rows), 128, 0, s>>>(
         pixels, patch_weight, position, a, rows, patch_values, width, g.gh, g.gw, side, side, 1);
@@ -91,19 +109,18 @@ void Tower::encode(cudaStream_t s, const Image& image, Bf* out) const {
     for (int i = 0; i < depth; ++i) {
         const auto& layer = blocks[i];
         norm(layer.first, a, b);
-        biased(layer.q, q);
-        biased(layer.k, k);
-        biased(layer.v, v);
+        project(s, b, layer.q, q, rows);
+        project(s, b, layer.k, k, rows);
+        project(s, b, layer.v, v, rows);
         tf_mg_vis_rope2d<<<dim3(heads * half / 256, rows), 256, 0, s>>>(
             q, k, c, sn, rows, heads, head_dim, half);
-        tf_mg_vis_attn<<<dim3(heads, (rows + 3) / 4), 128, 0, s>>>(
-            q, k, v, b, segments, rows, heads, head_dim, cfg.full[i], 1.f / std::sqrt(float(head_dim)));
-        residual(layer.proj, b);
+        int queries = cfg.full[i] ? (rows + 63) / 64 : window_tiles;
+        tf_mg_vis_attn<<<dim3(heads, queries), 128, 0, s>>>(
+            q, k, v, b, cfg.full[i] ? nullptr : segments, rows, heads, 1.f / std::sqrt(float(head_dim)));
+        project(s, b, layer.proj, a, rows, Epilogue::residual);
         norm(layer.second, a, b);
-        project(s, b, layer.fc1, mlp, rows);
-        tf_mg_vis_bias_gelu<<<dim3(intermediate / 256, rows), 256, 0, s>>>(
-            mlp, layer.fc1.bias, rows, intermediate);
-        residual(layer.fc2, mlp);
+        project(s, b, layer.fc1, mlp, rows, Epilogue::gelu);
+        project(s, mlp, layer.fc2, a, rows, Epilogue::residual);
     }
     tf_mg_vis_permute<<<rearrange, 256, 0, s>>>(a, b, undo, rows, width);
     norm(post, b, a);
@@ -111,14 +128,11 @@ void Tower::encode(cudaStream_t s, const Image& image, Bf* out) const {
         tf_mg_vis_video_pool<<<dim3(width / 256, rows / 4), 256, 0, s>>>(a, b, g.gh, g.gw, width);
     tf_mg_vis_pixel_shuffle<<<dim3(width / 256, tokens), 256, 0, s>>>(
         g.pool == 2 ? b : a, mlp, g.gh / g.pool, g.gw / g.pool, width);
-    project(s, mlp, fc1, q, tokens);
-    tf_mg_vis_gelu<<<dim3(adapter / 256, tokens), 256, 0, s>>>(q, tokens, adapter);
-    project(s, q, fc2, k, tokens);
-    tf_mg_vis_gelu<<<dim3(adapter / 256, tokens), 256, 0, s>>>(k, tokens, adapter);
+    project(s, mlp, fc1, q, tokens, Epilogue::gelu);
+    project(s, q, fc2, k, tokens, Epilogue::gelu);
     project(s, k, projection, mlp, tokens);
     tf_mg_vis_rms_norm_weightless<<<tokens, 256, 0, s>>>(
         mlp, reinterpret_cast<Word*>(out), tokens, output, cfg.perception_eps);
     GLIMMER_CUDA(cudaGetLastError());
-    GLIMMER_CUDA(cudaStreamSynchronize(s));
 }
 } // namespace glimmer::vision

@@ -40,7 +40,7 @@ def grid(h, w, budget):
 
 def patches(im, budget):
     h, w = grid(im.height, im.width, budget)
-    rgb = im.convert("RGB").resize((w * 14, h * 14), Image.Resampling.BILINEAR)
+    rgb = im.convert("RGB").resize((w * 14, h * 14), Image.Resampling.LANCZOS)
     x = (np.array(rgb, dtype=np.float32) / 255 - 0.5) / 0.5
     rows = x.reshape(h, 14, w, 14, 3).transpose(0, 2, 4, 1, 3).reshape(h * w, -1)
     return (h, w), np.tile(rows, (1, 2))
@@ -103,6 +103,12 @@ def loader(exe, model, tmp):
 
     write(header)
     subprocess.run([exe, tmp], check=True)
+    scale = header["model.vision_tower.layers.0.attn.q_proj.weight_scale_inv"]
+    scale["dtype"] = "F8_E8M0"
+    write(header)
+    subprocess.run([exe, tmp], check=True)
+    scale["dtype"] = "U8"
+    print("Explicit F8_E8M0 scale accepted")
     for key, val in [("shape", [768, 3072]), ("dtype", "U8"), ("data_offsets", [0, 10**10])]:
         target = header["model.vision_tower.layers.0.attn.q_proj.weight"]
         old, target[key] = target[key], val

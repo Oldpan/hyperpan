@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "common/reduce.cuh"
+#include "common/qmm_frag.cuh"
 
 namespace mg_vis {
 
@@ -160,7 +161,7 @@ tf_mg_vis_rms_norm_weightless(const uint16_t* __restrict__ X, uint16_t* __restri
     }
 }
 
-// In-place y[r, d] += b[d]. Grid: (ceilDiv(D, 32), ceilDiv(rows, 8), 1), Block: (32, 8, 1).
+// In-place y[r, d] += b[d]. Grid: (ceilDiv(D, 256), rows, 1), Block: (256, 1, 1).
 extern "C" __global__ void __launch_bounds__(256)
 tf_mg_vis_add_bias(uint16_t* __restrict__ Y, const uint16_t* __restrict__ B,
                    uint32_t rows, uint32_t D) {
@@ -245,101 +246,156 @@ tf_mg_vis_rope2d(uint16_t* __restrict__ Q, uint16_t* __restrict__ K,
     K[row_base + d + half_dim] = mg_vis::store_bf16(__fadd_rn(__fmul_rn(k1, c), __fmul_rn(k0, s)));
 }
 
-// Bidirectional tiled FlashAttention for ViT (head_dim = 96, 16 heads, 4 warps/block).
+namespace mg_vis {
+// 64 rows x 96 BF16. A warp copies 8 rows of four 16-byte vectors
+// per instruction. XOR the vector index to spread LDSM over all banks.
+__device__ __forceinline__ int tile_index(int r, int vec) {
+    return r * 12 + (vec ^ ((r >> 1) & 3));
+}
+__device__ __forceinline__ void stage(uint4* tile, const uint16_t* src, int first, int end, int stride) {
+    int v = threadIdx.x % 4;
+#pragma unroll
+    for (int i = 0; i < 64; i += 32) {
+        int r = i + threadIdx.x / 4;
+        int row = min(first + r, end - 1);
+#pragma unroll
+        for (int j = 0; j < 12; j += 4)
+            qmm_frag::cp16z(tile + tile_index(r, j + v), src + row * stride + (j + v) * 8, first + r < end);
+    }
+    qmm_frag::commit();
+}
+__device__ __forceinline__ float ex2(float x) {
+    float y;
+    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
+    return y;
+}
+} // namespace mg_vis
+
+// Bidirectional FA2, 64 queries x 64 keys, D=96. Four sliced-Q warps.
+// One descriptor per query tile, including each window's short final tile.
+// No CTA straddles a window, even when its start is not aligned to 16.
 extern "C" __global__ void __launch_bounds__(128)
 tf_mg_vis_attn(const uint16_t* __restrict__ Q, const uint16_t* __restrict__ K,
                const uint16_t* __restrict__ V, uint16_t* __restrict__ O,
-               const uint2* __restrict__ seg_bounds, uint32_t rows, uint32_t n_heads,
-               uint32_t head_dim, uint32_t full_attn, float sm_scale) {
-    (void)head_dim;
-    const uint32_t h = blockIdx.x;
-    const uint32_t row0 = blockIdx.y * 4u;
-    if (h >= n_heads || row0 >= rows) return;
+               const uint3* __restrict__ tiles, int rows, int heads, float scale) {
+    using namespace mg_vis;
+    const int h = blockIdx.x * 96, stride = heads * 96;
+    const uint3 tile = tiles ? tiles[blockIdx.y] : make_uint3(blockIdx.y * 64, 0, rows);
+    const int first = tile.x, begin = tile.y, end = tile.z;
+    const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+    const int row = lane % 16, col = lane / 16;
+    __shared__ uint4 k[64 * 12], v[64 * 12];
+    // Stage Q in V's space once. Keep Q and the unnormalized output
+    // in registers while alternating asynchronous K and V transfers.
+    uint32_t q[6][4];
+    stage(v, Q + h, first, end, stride);
+    stage(k, K + h, begin, end, stride);
+    qmm_frag::wait<1>();
+    __syncthreads();
+#pragma unroll
+    for (int d = 0; d < 6; ++d)
+        qmm_frag::ldmatrix4(q[d], v + tile_index(warp * 16 + row, 2 * d + col));
 
-    const uint32_t tid = threadIdx.x;
-    const uint32_t warp = tid >> 5;
-    const uint32_t lane = tid & 31u;
-    const uint32_t r = row0 + warp;
-    const bool valid = (r < rows);
-    const uint32_t H = n_heads * 96u;
-    const uint32_t h_off = h * 96u;
-
-    uint32_t my_start = 0u;
-    uint32_t my_end = rows;
-    if (full_attn == 0u && valid) {
-        const uint2 sb = seg_bounds[r];
-        my_start = sb.x;
-        my_end = sb.y;
-    }
-
-    uint32_t k_start = 0u;
-    uint32_t k_end = rows;
-    if (full_attn == 0u) {
-        k_start = rows;
-        k_end = 0u;
-        for (uint32_t q = 0u; q < 4u; ++q) {
-            if (row0 + q < rows) {
-                const uint2 sb = seg_bounds[row0 + q];
-                k_start = min(k_start, sb.x);
-                k_end = max(k_end, sb.y);
-            }
-        }
-    }
-
-    float q0 = 0.0f, q1 = 0.0f, q2 = 0.0f;
-    if (valid) {
-        const int64_t qbase = static_cast<int64_t>(r) * H + h_off;
-        q0 = __fmul_rn(mg_vis::load_bf16(Q, qbase + lane), sm_scale);
-        q1 = __fmul_rn(mg_vis::load_bf16(Q, qbase + lane + 32u), sm_scale);
-        q2 = __fmul_rn(mg_vis::load_bf16(Q, qbase + lane + 64u), sm_scale);
-    }
-
-    float m = -INFINITY;
-    float l = 0.0f;
-    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f;
-
-    __shared__ uint16_t tk[16][96];
-    __shared__ uint16_t tv[16][96];
-
-    for (uint32_t kb = k_start; kb < k_end; kb += 16u) {
-        const uint32_t tile_len = min(16u, k_end - kb);
-        const uint32_t total_elems = tile_len * 96u;
-        for (uint32_t idx = tid; idx < total_elems; idx += 128u) {
-            const uint32_t kk = idx / 96u;
-            const uint32_t dd = idx % 96u;
-            const int64_t off = static_cast<int64_t>(kb + kk) * H + h_off + dd;
-            tk[kk][dd] = K[off];
-            tv[kk][dd] = V[off];
-        }
+    float out[12][4] = {};
+    float maximum[2] = {-INFINITY, -INFINITY}, sum[2] = {};
+    const float log2_scale = scale * 1.4426950408889634f;
+    for (int base = begin; base < end; base += 64) {
+        qmm_frag::wait<0>();
         __syncthreads();
-
-        if (valid) {
-            for (uint32_t kk = 0u; kk < tile_len; ++kk) {
-                const uint32_t k_idx = kb + kk;
-                if (k_idx < my_start || k_idx >= my_end) continue;
-                float partial = __fmul_rn(q0, mg_vis::load_bf16(&tk[kk][0], lane));
-                partial = __fadd_rn(partial, __fmul_rn(q1, mg_vis::load_bf16(&tk[kk][0], lane + 32u)));
-                partial = __fadd_rn(partial, __fmul_rn(q2, mg_vis::load_bf16(&tk[kk][0], lane + 64u)));
-                const float score = mg_vis::warp_sum(partial);
-                const float m_new = (isnan(m) || isnan(score)) ? NAN : (score > m ? score : m);
-                const float alpha = (m == -INFINITY) ? 0.0f : expf(__fsub_rn(m, m_new));
-                const float p = expf(__fsub_rn(score, m_new));
-                l = __fadd_rn(__fmul_rn(l, alpha), p);
-                a0 = __fadd_rn(__fmul_rn(a0, alpha), __fmul_rn(p, mg_vis::load_bf16(&tv[kk][0], lane)));
-                a1 = __fadd_rn(__fmul_rn(a1, alpha), __fmul_rn(p, mg_vis::load_bf16(&tv[kk][0], lane + 32u)));
-                a2 = __fadd_rn(__fmul_rn(a2, alpha), __fmul_rn(p, mg_vis::load_bf16(&tv[kk][0], lane + 64u)));
-                m = m_new;
+        stage(v, V + h, base, end, stride);
+        float scores[8][4] = {};
+#pragma unroll
+        for (int d = 0; d < 6; ++d) {
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                uint32_t f[4];
+                qmm_frag::ldmatrix4(f, k + tile_index(j * 16 + row, 2 * d + col));
+                qmm_frag::mma(scores[2 * j], q[d], f[0], f[2]);
+                qmm_frag::mma(scores[2 * j + 1], q[d], f[1], f[3]);
             }
         }
         __syncthreads();
+        if (base + 64 < end)
+            stage(k, K + h, base + 64, end, stride);
+        if (base + 64 > end) {
+#pragma unroll
+            for (int j = 0; j < 8; ++j)
+#pragma unroll
+                for (int t = 0; t < 4; ++t)
+                    if (base + j * 8 + (lane % 4) * 2 + t % 2 >= end)
+                        scores[j][t] = -INFINITY;
+        }
+        // Each quad shares two query rows. Only the max needs a cross-lane
+        // reduction per tile. Defer the denominator reduction to the end.
+#pragma unroll
+        for (int i = 0; i < 2; ++i) {
+            float m = maximum[i];
+#pragma unroll
+            for (int j = 0; j < 8; ++j)
+                m = fmaxf(m, fmaxf(scores[j][2 * i], scores[j][2 * i + 1]));
+            m = fmaxf(m, __shfl_xor_sync(0xffffffff, m, 1));
+            m = fmaxf(m, __shfl_xor_sync(0xffffffff, m, 2));
+            const float rescale = ex2((maximum[i] - m) * log2_scale);
+            maximum[i] = m;
+            sum[i] *= rescale;
+#pragma unroll
+            for (int j = 0; j < 12; ++j) {
+                out[j][2 * i] *= rescale;
+                out[j][2 * i + 1] *= rescale;
+            }
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+                float a = ex2((scores[j][2 * i] - m) * log2_scale);
+                float b = ex2((scores[j][2 * i + 1] - m) * log2_scale);
+                scores[j][2 * i] = a;
+                scores[j][2 * i + 1] = b;
+                sum[i] += a + b;
+            }
+        }
+        if (base + 64 < end)
+            qmm_frag::wait<1>();
+        else
+            qmm_frag::wait<0>();
+        __syncthreads();
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            // Preserve the low part of FP32 probabilities as a second
+            // BF16 term. A single rounding here loses small residuals.
+            uint32_t hi[4], lo[4];
+#pragma unroll
+            for (int l = 0; l < 4; ++l) {
+                auto* p = &scores[2 * j + l / 2][(l % 2) * 2];
+                auto high = __floats2bfloat162_rn(p[0], p[1]);
+                float2 f = __bfloat1622float2(high);
+                auto low = __floats2bfloat162_rn(p[0] - f.x, p[1] - f.y);
+                hi[l] = *reinterpret_cast<uint32_t*>(&high);
+                lo[l] = *reinterpret_cast<uint32_t*>(&low);
+            }
+#pragma unroll
+            for (int d = 0; d < 6; ++d) {
+                uint32_t f[4];
+                qmm_frag::ldmatrix4t(f, v + tile_index(j * 16 + row, 2 * d + col));
+                qmm_frag::mma(out[2 * d], hi, f[0], f[1]);
+                qmm_frag::mma(out[2 * d + 1], hi, f[2], f[3]);
+                qmm_frag::mma(out[2 * d], lo, f[0], f[1]);
+                qmm_frag::mma(out[2 * d + 1], lo, f[2], f[3]);
+            }
+        }
     }
-
-    if (valid) {
-        const float inv_l = isnan(l) ? NAN : ((l > 0.0f) ? __fdiv_rn(1.0f, l) : 0.0f);
-        const int64_t obase = static_cast<int64_t>(r) * H + h_off;
-        O[obase + lane] = mg_vis::store_bf16(__fmul_rn(a0, inv_l));
-        O[obase + lane + 32u] = mg_vis::store_bf16(__fmul_rn(a1, inv_l));
-        O[obase + lane + 64u] = mg_vis::store_bf16(__fmul_rn(a2, inv_l));
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+        sum[i] += __shfl_xor_sync(0xffffffff, sum[i], 1);
+        sum[i] += __shfl_xor_sync(0xffffffff, sum[i], 2);
+        float inv = __fdiv_rn(1.f, sum[i]);
+        int r = first + warp * 16 + i * 8 + lane / 4;
+        if (r < end) {
+#pragma unroll
+            for (int d = 0; d < 12; ++d) {
+                auto* dest = O + r * stride + h + d * 8 + (lane % 4) * 2;
+                *reinterpret_cast<__nv_bfloat162*>(dest) =
+                    __floats2bfloat162_rn(out[d][2 * i] * inv, out[d][2 * i + 1] * inv);
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "copy.h"
+#include "images.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -25,11 +26,13 @@ struct Prefix {
     uint64_t last = 0;
     int high_water_mark = 0, tma = 0, draft_first = 0, ring_first = 0;
     bool primed = false;
-    int match(std::span<const int> ids, string_view key, int next_tma) const {
+    std::vector<ImageTag> images;
+    int match(std::span<const int> ids, string_view key, int next_tma,
+              std::span<const ImageTag> tags = {}) const {
         if (salt != key || ids.empty())
             return 0;
         auto [a, b] = std::ranges::mismatch(ids.first(ids.size() - 1), tokens);
-        int count = int(a - ids.begin());
+        int count = image_prefix(int(a - ids.begin()), images, tags);
         if (next_tma != tma)
             count = std::min({count, tma, next_tma});
         // A compact snapshot starts at its oldest retained SWA key.
@@ -78,6 +81,10 @@ struct RequestState {
     bool stop_eot = true;
     std::unique_ptr<CopyState> copy;
     bool watched = false;
+    std::vector<ImageTag> images;
+    std::span<const VisionSpan> spans; // borrowed from the submitting HTTP request
+    bool prepared = false;
+    std::function<void()> release_images;
 };
 
 template <class Backend> class Scheduler {
@@ -165,7 +172,7 @@ template <class Backend> class Scheduler {
         for (int i = 0; i < options.slots; ++i) {
             if (stats[i].active)
                 continue;
-            int n = job.cache ? slots[i].match(job.prompt, job.salt, tma) : 0;
+            int n = job.cache ? slots[i].match(job.prompt, job.salt, tma, job.images) : 0;
             if (slot < 0 || n > match || (n == match && slots[i].last < slots[slot].last)) {
                 slot = i;
                 match = n;
@@ -175,7 +182,7 @@ template <class Backend> class Scheduler {
         auto chosen = snapshots.end();
         if (job.cache)
             for (auto it = snapshots.begin(); it != snapshots.end(); ++it) {
-                int n = it->prefix.match(job.prompt, job.salt, tma);
+                int n = it->prefix.match(job.prompt, job.salt, tma, job.images);
                 if (n > match) {
                     match = n;
                     chosen = it;
@@ -217,7 +224,7 @@ template <class Backend> class Scheduler {
             snapshots.pop_back();
         }
         Prefix p{{job.prompt.begin(), job.prompt.begin() + end}, job.salt, job.serial, end, job.tma, job.first,
-                 std::max(job.ring_first, end - window)};
+                 std::max(job.ring_first, end - window), false, job.images};
         saved_bytes += snap.bytes;
         snapshots.push_front({std::move(p), std::move(snap)});
         ++saves;
@@ -228,7 +235,7 @@ template <class Backend> class Scheduler {
             if (j->copy)
                 j->copy->publish(corpus.get(), copy_stats);
             slots[slot] = {std::move(j->prompt), std::move(j->salt), j->serial, j->watermark, j->tma, j->first,
-                           j->ring_first};
+                           j->ring_first, false, std::move(j->images)};
         }
         engine.release_prefill(slot);
         stats[slot].active = false;
@@ -260,6 +267,10 @@ template <class Backend> class Scheduler {
         j->watermark = std::max(j->watermark, s.position);
         if (left != n)
             return;
+        if (j->release_images) {
+            j->spans = {};
+            j->release_images();
+        }
         s.anchor = token;
         if (!options.drafter.empty())
             j->first = std::max(j->first, j->prompt_n - window);
@@ -268,6 +279,23 @@ template <class Backend> class Scheduler {
             finish(j);
     }
 
+    // Admission and cross-slot sharing can both restore a snapshot.
+    // Delay encoding until the exact first slice (including grouped tails).
+    void prepare_images(Job& job) {
+        if (job.spans.empty() || job.prepared)
+            return;
+        if constexpr (requires { engine.vision_rows(0); }) {
+            int slot = job.step.slot, pos = job.step.position;
+            engine.prepare_vision(slot, pos, std::span(job.prompt).subspan(pos), job.spans);
+            auto live = engine.vision_rows(slot);
+            vision_encoded += live.size();
+            vision_cached += job.spans.size() - live.size();
+            for (const auto& span : live)
+                vision_tokens += span.count;
+            job.prepared = true;
+        } else
+            throw std::invalid_argument("Backend does not support images");
+    }
     void short_prompts() {
         if constexpr (requires { engine.prefill_group(std::span<const PromptSlice>{}); }) {
             for (bool tma : {true, false}) {
@@ -291,6 +319,8 @@ template <class Backend> class Scheduler {
                 if (count < 2)
                     continue;
                 try {
+                    for (int i = 0; i < count; ++i)
+                        prepare_images(**owners[i]);
                     auto ids = engine.prefill_group(std::span(slices).first(count));
                     ++prefill_batches;
                     batched_prompts += count;
@@ -327,8 +357,8 @@ template <class Backend> class Scheduler {
             int common =
                 int(std::mismatch(source.prompt.begin(), source.prompt.begin() + last, other->prompt.begin())
                         .first -
-                    source.prompt.begin()) /
-                32 * 32;
+                    source.prompt.begin());
+            common = image_prefix(common, source.images, other->images) / 32 * 32;
             if (common - pos >= 512 && common > other->step.position)
                 end = end ? std::min(end, common) : common;
         }
@@ -347,13 +377,15 @@ template <class Backend> class Scheduler {
             if (!other || other == &source || !other->cache || other->salt != source.salt ||
                 other->step.position >= end || other->prompt_n - end < needed || other->cancelled() ||
                 tma_end(other->prompt_n, options.w4a16_prefill) < end ||
-                !std::equal(source.prompt.begin(), source.prompt.begin() + end, other->prompt.begin()))
+                !std::equal(source.prompt.begin(), source.prompt.begin() + end, other->prompt.begin()) ||
+                image_prefix(end, source.images, other->images) != end)
                 continue;
             if (!snapshot.data)
                 snapshot = engine.snapshot(source.step.slot, end);
             if (!snapshot.data)
                 break;
             engine.restore(other->step.slot, snapshot);
+            other->prepared = false;
             int hits = end - other->step.position;
             other->step.position = other->watermark = other->tma = end;
             other->ring_first = std::max(0, end - window);
@@ -374,6 +406,7 @@ template <class Backend> class Scheduler {
             n = common - s.position;
         if (watched && n > 256)
             n = 256 - s.position % 32;
+        prepare_images(*j);
         auto ids = std::span(j->prompt).subspan(s.position, n);
         int token = running.size() == 1 && left > n ? engine.prefill(s, ids, left, j->retain_context, j->cancelled)
                                                     : engine.prefill(s, ids, left, j->retain_context);
@@ -600,6 +633,7 @@ template <class Backend> class Scheduler {
     CopyStats copy_stats;
     std::atomic<uint64_t> prefill_batches{}, batched_prompts{}, shared_tokens{}, ahead_started{},
         ahead_completed{}, ahead_hits{}, ahead_cancelled{}, ahead_errors{}, ahead_tokens{};
+    std::atomic<uint64_t> vision_encoded{}, vision_cached{}, vision_tokens{};
     std::atomic<uint64_t> requests{}, prefilled{}, generated{}, saves{}, restores{};
     Scheduler(Backend& backend, Options opts)
         : engine(backend), options(opts), slots(opts.slots), stats(opts.slots) {

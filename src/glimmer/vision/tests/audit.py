@@ -36,9 +36,15 @@ def dump(binary, prefix):
     return result
 
 
-before, after = dump(base, "base"), dump(candidate, "s5")
+before, after = dump(base, "base"), dump(candidate, "candidate")
 assert len([n for n in before if n.startswith("tf_")]) == 69
-assert before.keys() <= after.keys()
+assert len(before) == 71 and before.keys() <= after.keys()
+assert not re.search(r"\bwarning\b|[1-9]\d* bytes (?:stack frame|spill)", log.read_text(), re.I)
+for name in before:
+    assert before[name] == after[name], name
+attn = (out / "candidate.sass").read_text().split("Function : tf_mg_vis_attn")[1].split("Function :")[0]
+assert "HMMA.16816.F32.BF16" in attn and "LDGSTS.E.BYPASS.128" in attn
+print("ViT attention HMMA", attn.count("HMMA."), "cp.async", attn.count("LDGSTS."))
 for name, stack, stores, loads, regs in re.findall(
     r"Function properties for (tf_\w+)\n\s*(\d+) bytes stack frame, "
     r"(\d+) bytes spill stores, (\d+) bytes spill loads\n.*?Used (\d+) registers", log.read_text()

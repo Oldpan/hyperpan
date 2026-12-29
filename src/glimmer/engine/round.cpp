@@ -156,8 +156,14 @@ std::span<const float> Engine::scores(int row) {
 }
 
 void Engine::release_prefill(int slot) noexcept {
-    if (slot >= 0 && slot < options_.slots)
+    if (slot >= 0 && slot < options_.slots && features_[slot]) {
+        feature_bytes_ -= features_[slot]->data.capacity;
         features_[slot].reset();
+    }
+    release_packing(slot);
+}
+
+void Engine::release_packing(int slot) noexcept {
     if (packing_.ptr && packing_.slot == slot) {
         cudaFreeAsync(packing_.ptr, stream_->get());
         packing_ = {};
@@ -169,7 +175,7 @@ void Engine::stage_blocks(Workspace& x, int slot, int pos, int m, int remaining)
     // the old version. Other slots can keep using full repacks in x.blocks.
     auto& p = packing_;
     if (p.slot == slot && (p.next != pos || p.end != pos + remaining))
-        release_prefill(slot);
+        release_packing(slot);
     if (options_.w4a16_prefill || (p.ptr && p.slot != slot))
         return;
     int blocks = (pos + remaining + 31) / 32;

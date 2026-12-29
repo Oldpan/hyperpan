@@ -1,6 +1,6 @@
 # Glimmer on DGX Spark
 
-This Linux target serves the text decoder in Meta Muse-Glimmer-1.5-30B-NVFP4 on GB10. The checkpoint, tokenizer and optional DFlash-2 drafter are external. See [NOTICE](../../NOTICE) and the license files under [kern](kern).
+This Linux target serves text and image requests for Meta Muse-Glimmer-1.5-30B-NVFP4 on GB10. The checkpoint, tokenizer and optional DFlash-2 drafter are external. See [NOTICE](../../NOTICE) and the license files under [kern](kern).
 
 ## Build and run
 
@@ -14,7 +14,7 @@ cmake -S . -B "$D" -DCMAKE_BUILD_TYPE=Release -DFP4_COMPONENTS=all \
     -DCMAKE_CXX_COMPILER=/usr/bin/g++-13 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-13 \
     -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.0/bin/nvcc
 cmake --build "$D" -j12 --target hyperpan-glimmer glimmer_cpu glimmer_verify \
-    glimmer_http_fixture glimmer_kernels glimmer_model glimmer_spec server_tests
+    glimmer_http_fixture glimmer_kernels glimmer_model glimmer_spec glimmer_server_cpu server_tests
 M=/ai/models/llm/Muse-Glimmer-1.5-30B-NVFP4
 A="$M-assistant"
 "$B/glimmer_verify" "$M" "$A"
@@ -42,7 +42,9 @@ The default context is 1,048,576 positions per slot. Each slot reserves 39 twelv
 - Use `stream` for SSE and `stream_options.include_usage` for the final OpenAI usage chunk. Sampling accepts `temperature`, `top_p`, `top_k` and `seed`. Log probabilities are measured before truncation. Raw completions continue through EOT unless `stop_token_ids` includes 200008. EOS always terminates the sequence.
 - The Spark prompt defaults to `xhigh` reasoning. Set `reasoning_effort` to `none` or `enable_thinking` to false for a direct reply. The server also accepts `chat_template_kwargs.enable_thinking`. The renderer also supports Meta's bare assistant prompt. JSON schemas appear in the prompt. The Qwen4 vocabulary masks cannot constrain Glimmer.
 - `cache_prompt` defaults to true. `cache_salt` partitions prefix matches. A speculative rewind uses the highest physical row written, including rejected candidates. Compact snapshots hold the populated full planes and sliding suffix. Reuse stops at a change in prefill activation precision. `cache_prompt=false` bypasses lookup and snapshot creation. Only the last token of a fully matched prompt needs a fresh forward pass.
-- The HTTP server accepts text inputs. The engine loads the [native image tower and adapters](vision/README.md) for multimodal prefill and probe use. Pass `--no-vision` to skip vision loading and save 1.61 GiB of device storage.
+- Chat accepts `image_url` and `input_image` parts with base64 image data URLs. Messages accepts base64 `image` blocks, including those inside `tool_result.content`. Only users and tools can supply images. Remote and file URLs are rejected. See the [image limits and examples](vision/README.md). Pass `--no-vision` to skip the tower and save 1.61 GiB of device storage. Both `/health` and `/props` report the active `images` setting.
+- A cached image must match its file digest, position, token count, grid, pooling and processor version. A fully cached span skips the encoder. Image requests skip idle read-ahead. Media control tokens stop copy proposals and separate text pieces in the shared corpus.
+- Tool dispatch uses exact declared names first. For a declared flat tool `bash`, a generated `bash.bash` call is accepted only for recipients `tool`, `bash.bash` or `bash`. A declared `bash.bash` always keeps its original name.
 
 ## Copy drafting and caching
 

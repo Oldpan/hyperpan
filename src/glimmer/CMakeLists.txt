@@ -39,3 +39,6 @@ target_compile_options(glimmer_vision_kernels PRIVATE $<$<COMPILE_LANGUAGE:CUDA>
 target_link_libraries(glimmer_vision_kernels PRIVATE CUDA::cudart_static)
 add_executable(glimmer_vision_probe EXCLUDE_FROM_ALL vision/tests/probe.cpp)
 target_link_libraries(glimmer_vision_probe PRIVATE glimmer_engine glimmer_text)
+
+add_executable(glimmer_server_cpu EXCLUDE_FROM_ALL vision/tests/server.cpp)
+target_link_libraries(glimmer_server_cpu PRIVATE glimmer_text glimmer_engine glimmer_copy fp4_server)

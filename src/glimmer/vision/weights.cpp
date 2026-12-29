@@ -41,7 +41,10 @@ struct Reader {
             ++count;
         } else if (type == Precision::fp8) {
             w.data = take(name + ".weight", "F8_E4M3", {n, k});
-            w.scales = take(name + ".weight_scale_inv", "U8", {n, k / 32});
+            auto key = name + ".weight_scale_inv";
+            auto it = tensors.tensors.find(key);
+            bool e8 = it != tensors.tensors.end() && it->second.dtype == "F8_E8M0";
+            w.scales = take(key, e8 ? "F8_E8M0" : "U8", {n, k / 32});
         } else
             w.data = take(name + ".weight", "BF16", {n, k});
         if (bias)
@@ -88,6 +91,7 @@ struct Reader {
                 t->shard->read(t->offset + i, buffer, size);
                 GLIMMER_CUDA(cudaMemcpyAsync(base + offset + i, buffer, size, cudaMemcpyHostToDevice, s));
                 GLIMMER_CUDA(cudaStreamSynchronize(s));
+                posix_fadvise(t->shard->fd, t->offset + i, size, POSIX_FADV_DONTNEED);
             }
     }
 };

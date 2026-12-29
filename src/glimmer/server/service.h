@@ -6,6 +6,7 @@
 #include "src/text/utf8.h"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <ctime>
@@ -36,6 +37,7 @@ struct Config {
     string alias = "Muse-Glimmer-1.5";
     fp4::net::Config net{.port = 8888};
     Options options;
+    VisionLimits vision;
 };
 Config parse(int argc, char** argv) {
     Config cfg;
@@ -45,6 +47,14 @@ Config parse(int argc, char** argv) {
         auto value = [&]() {
             require(++i < argc, "Missing value for " + string(opt));
             return string(argv[i]);
+        };
+        auto positive = [&](int max) {
+            auto arg = value();
+            int n = 0;
+            auto [end, ec] = std::from_chars(arg.data(), arg.data() + arg.size(), n);
+            require(ec == std::errc{} && end == arg.data() + arg.size() && n > 0 && n <= max,
+                    "Invalid value for " + string(opt));
+            return n;
         };
         if (opt == "--host")
             cfg.net.address = value();
@@ -62,8 +72,14 @@ Config parse(int argc, char** argv) {
             cfg.options.slots = std::stoi(value());
         else if (opt == "--drafter")
             cfg.options.drafter = value();
-        else if (opt == "--no-vision")
-            cfg.options.vision = false;
+        else if (opt == "--vision" || opt == "--no-vision")
+            cfg.options.vision = opt == "--vision";
+        else if (opt == "--vision-max-images")
+            cfg.vision.images = positive(64);
+        else if (opt == "--vision-image-tokens")
+            cfg.vision.tokens = positive(vision::max_total);
+        else if (opt == "--vision-max-image-bytes")
+            cfg.vision.bytes = positive(vision::request_bytes);
         else if (opt == "--no-draft")
             cfg.options.drafter.clear();
         else if (opt == "--copy-wide") {
@@ -98,7 +114,9 @@ Config parse(int argc, char** argv) {
             std::cout << "hyperpan-glimmer [--model-dir DIR] [--host 127.0.0.1] [--port 8888] [--alias "
                          "Muse-Glimmer-1.5] "
                          "[--ctx 1048576] [--slots 1] [--kv-on-demand | --no-kv-on-demand] [--kv-gib GiB] "
-                         "[--kv-bf16] [--prefill-w4a16] [--no-graph] [--no-vision] "
+                         "[--kv-bf16] [--prefill-w4a16] [--no-graph] [--vision | --no-vision] "
+                         "[--vision-max-images 50] [--vision-image-tokens 65536] "
+                         "[--vision-max-image-bytes 67108864] "
                          "[--drafter PATH | --no-draft] [--copy-wide 128] [--copy-corpus MiB] "
                          "[--read-ahead | --no-read-ahead] [--agent-slice-ms 650] [--mempool-warm-mib 2048] "
                          "[--profile-rounds]\n";
@@ -181,6 +199,11 @@ template <class Backend> struct Service {
             if constexpr (requires { engine.mapped_bytes(); })
                 metric("kv_mapped_bytes", engine.mapped_bytes());
             metric("cache_reused", t.cache_reused);
+            metric("vision_encoded_images_total", scheduler.vision_encoded);
+            metric("vision_cached_images_total", scheduler.vision_cached);
+            metric("vision_encoded_tokens_total", scheduler.vision_tokens);
+            if constexpr (requires { engine.feature_bytes(); })
+                metric("vision_feature_bytes", engine.feature_bytes());
             metric("drafts_offered", t.drafts_offered);
             metric("drafts_accepted", t.drafts_accepted);
             metric("draft_len", t.draft_len);
@@ -218,7 +241,7 @@ template <class Backend> struct Service {
                 .kv("kv", o.bf16 ? "bf16" : "fp8")
                 .kv_int("graph_nodes", engine.graph_nodes())
                 .kv_bool("draft", !o.drafter.empty())
-                .kv_bool("images", false)
+                .kv_bool("images", o.vision)
                 .kv_bool("loaded", true)
                 .end_obj();
         }
@@ -235,6 +258,23 @@ template <class Backend> struct Service {
                   : request.path == "/v1/completions" ? Api::completions
                                                       : Api::chat;
         if (api == Api::messages) {
+            // Translation can collapse a billing system header or promote
+            // a nested tool_result into its own role. Check the wire role
+            // before either transformation can hide an invalid image.
+            auto check_role = [](Value content) {
+                auto parts = content.is_object() ? std::span<const Value>(&content, 1) : content.items();
+                for (auto part : parts) {
+                    auto type = part["type"].as_string();
+                    require(type != "image" && type != "image_url" && type != "input_image" &&
+                                type != "tool_result", "Images and tool results require a user or tool message");
+                }
+            };
+            check_role(req["system"]);
+            for (auto msg : req["messages"].items()) {
+                auto role = msg["role"].as_string();
+                if (role != "user" && role != "tool")
+                    check_role(msg["content"]);
+            }
             fp4::server::DialectError err;
             if (!fp4::server::anthropic_to_chat(req, text, err))
                 throw std::invalid_argument(err.message);
@@ -254,6 +294,7 @@ template <class Backend> struct Service {
         string recipient, stripped, visible;
         std::vector<Piece> calls;
         std::vector<int> prompt;
+        ImageInputs images;
         if (raw) {
             auto input = req["prompt"];
             if (input.is_array()) {
@@ -268,14 +309,8 @@ template <class Backend> struct Service {
         } else {
             require(req["messages"].size() > 0, "Missing messages");
             require(req["tools"].is_null() || req["tools"].is_array(), "Invalid tools");
-            for (auto msg : req["messages"].items())
-                for (auto part : msg["content"].items()) {
-                    auto type = part["type"].as_string();
-                    require(part["text"].is_string() &&
-                                (type == "text" || type == "input_text" || type == "output_text"),
-                            "Only text input is supported");
-                }
-            auto chat = render(req, Template::spark, true, JsonStyle::huggingface, today());
+            std::vector<string_view> urls;
+            auto chat = render(req, Template::spark, true, JsonStyle::huggingface, today(), &urls);
             recipient = chat.recipient;
             auto choice = req["tool_choice"];
             auto forced =
@@ -291,10 +326,14 @@ template <class Backend> struct Service {
                 chat.text += recipient + "<|message|>";
             }
             constexpr string_view thought_header = "<|start|>assistant to=self<|message|>";
-            if (config.options.read_ahead && chat.text.ends_with(thought_header) && req["stop"].is_null() &&
-                req["stop_sequences"].is_null() && req["stop_token_ids"].is_null())
+            if (urls.empty() && config.options.read_ahead && chat.text.ends_with(thought_header) &&
+                req["stop"].is_null() && req["stop_sequences"].is_null() && req["stop_token_ids"].is_null())
                 stripped = chat.text.substr(0, chat.text.size() - thought_header.size());
             prompt = tok.encode(chat.text);
+            int limit = 0;
+            if constexpr (requires { engine.image_limit(); })
+                limit = engine.image_limit();
+            images.expand(prompt, urls, config.vision, limit, config.options.ctx);
         }
         int ctx = config.options.ctx;
         require(!prompt.empty() && prompt.size() < size_t(ctx), "Prompt exceeds context");
@@ -313,7 +352,8 @@ template <class Backend> struct Service {
         std::unique_ptr<CopyState> copy;
         if (config.options.copy_wide > 0 && !config.options.drafter.empty() && max_tokens > 1)
             copy = std::make_unique<CopyState>(tok, prompt, req["prediction"], max_tokens, cache && !salted,
-                                               !req["response_format"].is_null(), sampler.options().sampled());
+                                               !req["response_format"].is_null(), sampler.options().sampled(),
+                                               !images.spans.empty());
         int prompt_n = int(prompt.size());
         auto cancelled = [&] { return res.cancelled() || stopping; };
         Output out(api, res, tok, req, config.alias, prompt_n, sampler.logprobs);
@@ -359,6 +399,11 @@ template <class Backend> struct Service {
             job.watched =
                 tier == "priority" || (tier != "flex" && req["stream"].as_bool() && !req["tools"].size());
             job.copy = std::move(copy);
+            if (!images.spans.empty()) {
+                job.images = std::move(images.tags);
+                job.spans = images.spans;
+                job.release_images = [&] { images.decoded.clear(); };
+            }
             auto private_key = job.salt;
             job.stop_eot = stop_eot;
             job.retain_context = cache || max_tokens > 1;

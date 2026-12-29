@@ -1,6 +1,7 @@
 #pragma once
 #include "src/glimmer/json.h"
 #include <functional>
+#include <vector>
 
 namespace glimmer {
 enum class Template { meta, spark };
@@ -9,7 +10,8 @@ struct Prompt {
     string text, recipient;
 };
 Prompt render(Value request, Template mode = Template::spark, bool generate = true,
-              JsonStyle style = JsonStyle::huggingface, string_view default_date = {});
+              JsonStyle style = JsonStyle::huggingface, string_view default_date = {},
+              std::vector<string_view>* image_urls = nullptr);
 Value function(Value tool);
 Value declared_tool(Value tools, string_view name);
 inline bool tools_disabled(Value choice) {

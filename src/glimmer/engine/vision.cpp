@@ -43,7 +43,7 @@ void Engine::prepare_vision(int slot, int from_pos, std::span<const int> suffix,
     auto state = std::make_unique<Features>();
     state->next = from_pos;
     state->end = end;
-    state->data.allocate(bytes);
+    state->data.allocate_async(bytes, stream_->get());
     for (const auto& span : images) {
         if (span.pos + span.count <= from_pos)
             continue;
@@ -52,9 +52,11 @@ void Engine::prepare_vision(int slot, int from_pos, std::span<const int> suffix,
         if (span.image)
             tower_->encode(stream_->get(), *span.image, ptr);
         else
-            GLIMMER_CUDA(cudaMemcpy(ptr, span.projected.data(), count * sizeof(Bf), cudaMemcpyHostToDevice));
+            GLIMMER_CUDA(cudaMemcpyAsync(ptr, span.projected.data(), count * sizeof(Bf),
+                                         cudaMemcpyHostToDevice, stream_->get()));
         state->spans.push_back({span.pos, span.count, ptr});
     }
+    feature_bytes_ += bytes;
     features_[slot] = std::move(state);
 }
 
@@ -77,7 +79,7 @@ void Engine::intersect(std::vector<VisionOverride>& out, int slot, int pos, std:
                 release_prefill(slot);
                 throw std::invalid_argument("Image tokens changed after preparation");
             }
-        out.push_back({dst + begin - pos, end - begin, src + (begin - at) * H});
+        out.push_back({dst + begin - pos, end - begin, src + size_t(begin - at) * H});
     }
 }
 } // namespace glimmer

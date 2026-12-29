@@ -20,14 +20,15 @@ class CopyState {
     fp4::engine::PromptLookup::Match match;
     std::array<int, 127> chain{};
     int prompt_size, max_tokens;
-    bool shared, sampled;
+    bool shared, sampled, multimodal;
     int cooldown = 0;
     bool continuing = false;
 
   public:
     CopyState(const Tokenizer& tok, std::span<const int> prompt, Value prediction, int budget, bool share,
-              bool json, bool stochastic)
-        : prompt_size(int(prompt.size())), max_tokens(budget), shared(share), sampled(stochastic) {
+              bool json, bool stochastic, bool images = false)
+        : prompt_size(int(prompt.size())), max_tokens(budget), shared(share), sampled(stochastic),
+          multimodal(images) {
         history.push(prompt);
         std::vector<int> predicted, copies, views;
         if (!prediction.is_null()) {
@@ -76,7 +77,19 @@ class CopyState {
     void publish(fp4::engine::CopyCorpus* corpus, CopyStats& stats) const {
         if (shared && corpus) {
             auto before = corpus->added();
-            corpus->add(history.tokens());
+            // Publish text pieces separately. There is no image identity
+            // in the corpus, and a proposal must never contain patch IDs.
+            auto ids = std::span(history.tokens());
+            if (multimodal) {
+                while (!ids.empty()) {
+                    auto end = std::ranges::find_if(ids, [](int id) { return id >= bos; });
+                    corpus->add(ids.first(end - ids.begin()));
+                    if (end == ids.end())
+                        break;
+                    ids = ids.subspan(end - ids.begin() + 1);
+                }
+            } else
+                corpus->add(ids);
             stats.corpus_added += corpus->added() - before;
         }
     }
@@ -113,6 +126,12 @@ class CopyState {
         if (match.length < minimum || n < 5)
             return {};
         auto proposal = history.proposal(match).first(n);
+        if (multimodal) {
+            auto end = std::ranges::find_if(proposal, [](int id) { return id >= bos; });
+            proposal = proposal.first(end - proposal.begin());
+            if (proposal.size() < 5)
+                return {};
+        }
         // A prose echo is only evidence for the rest of that message.
         // History also contains the next header and our own response.
         if (!match.side && !match.corpus && !continuing && !edits.edit_class() && match.start < prompt_size) {

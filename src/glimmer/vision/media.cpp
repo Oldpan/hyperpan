@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 TensorFold contributors. Copyright 2026 MiaAI-Lab.
-// Hyperpan C++ adaptation of muse_glimmer/media.zig. PIL bilinear filtering,
+// Hyperpan C++ adaptation of muse_glimmer/media.zig. Pillow Lanczos filtering,
 // bounded RGB decoding and SHA-256 replace the Zig resampler and identity.
 #include "media.h"
 #include "src/media/media.h"
@@ -8,6 +8,7 @@
 #include "src/glimmer/json.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace glimmer::vision {
 int Grid::rows() const {
@@ -53,61 +54,86 @@ Grid grid(int height, int w, int budget) {
 }
 
 namespace {
-// Separable triangle filter on pixel centers. Widen support on downsizing.
+// Separable Lanczos-3 on pixel centers. Widen support on downsizing.
+double sinc(double x) {
+    if (x == 0)
+        return 1.;
+    x *= std::numbers::pi;
+    return std::sin(x) / x;
+}
+uint8_t clamp_rgb(int64_t sum) {
+    return uint8_t(std::clamp<int64_t>(sum >> 22, 0, 255));
+}
 // RGB8 PIL rounds after EACH pass with 22 fractional bits.
 constexpr int one = 1 << 22;
 struct Axis {
     struct Range { int first, count, offset; };
     std::vector<Range> ranges;
     std::vector<int> weights;
+    int taps = 1;
     Axis(int in, int out) {
-        double scale = double(in) / out, radius = std::max(1., scale);
+        if (in == out)
+            return;
+        double scale = double(in) / out, width = std::max(1., scale), radius = 3 * width;
         ranges.reserve(out);
         for (int i = 0; i < out; ++i) {
             double center = (i + .5) * scale;
             int lo = std::max(0, int(center - radius + .5)), hi = std::min(in, int(center + radius + .5));
             ranges.push_back({lo, hi - lo, int(weights.size())});
-            auto weight = [&](int j) { return std::max(0., 1. - std::abs((j - center + .5) * (1. / radius))); };
+            taps = std::max(taps, hi - lo);
+            auto weight = [&](int j) {
+                double x = (j - center + .5) * (1. / width);
+                return x >= -3. && x < 3. ? sinc(x) * sinc(x / 3.) : 0.;
+            };
             double sum = 0;
             for (int j = lo; j < hi; ++j)
                 sum += weight(j);
             for (int j = lo; j < hi; ++j)
-                weights.push_back(int(.5 + (weight(j) / sum) * one));
+                weights.push_back(int(std::round((weight(j) / sum) * one)));
         }
     }
 };
 std::vector<uint8_t> resize(const fp4::media::Image& src, int w, int h) {
     Axis x(src.width, w), y(src.height, h);
     std::vector<uint8_t> dst(size_t(w) * h * 3);
-    // Only two horizontal rows need to survive a vertical step.
-    std::array<std::vector<uint8_t>, 2> lines;
-    int saved[] = {-1, -1};
-    std::vector<int> sums(w * 3);
+    // Consecutive output rows overlap by up to one full vertical filter.
+    std::vector<std::vector<uint8_t>> lines(y.taps);
+    std::vector<int> saved(y.taps, -1);
+    std::vector<int64_t> sums(w * 3);
     for (int i = 0; i < h; ++i) {
-        auto r = y.ranges[i];
+        auto r = y.ranges.empty() ? Axis::Range{i, 1, 0} : y.ranges[i];
         std::ranges::fill(sums, one / 2);
         for (int j = 0; j < r.count; ++j) {
             int row = r.first + j;
-            auto& line = lines[row % 2];
-            if (saved[row % 2] != row) {
-                saved[row % 2] = row;
+            auto& line = lines[row % y.taps];
+            if (saved[row % y.taps] != row) {
+                saved[row % y.taps] = row;
                 line.resize(w * 3);
                 const auto* s = src.rgb.data() + size_t(row) * src.width * 3;
-                for (int col = 0; col < w; ++col) {
-                    auto u = x.ranges[col];
-                    for (int c = 0; c < 3; ++c) {
-                        int sum = one / 2;
-                        for (int k = 0; k < u.count; ++k)
-                            sum += s[(u.first + k) * 3 + c] * x.weights[u.offset + k];
-                        line[3 * col + c] = std::min(255, sum >> 22);
+                if (x.ranges.empty())
+                    std::copy_n(s, w * 3, line.data());
+                else
+                    for (int col = 0; col < w; ++col) {
+                        auto u = x.ranges[col];
+                        for (int c = 0; c < 3; ++c) {
+                            int64_t sum = one / 2;
+                            for (int k = 0; k < u.count; ++k)
+                                sum += int64_t(s[(u.first + k) * 3 + c]) * x.weights[u.offset + k];
+                            line[3 * col + c] = clamp_rgb(sum);
+                        }
                     }
-                }
             }
+            if (y.ranges.empty()) {
+                std::copy_n(line.data(), w * 3, dst.data() + i * w * 3);
+                continue;
+            }
+            int weight = y.weights[r.offset + j];
             for (int k = 0; k < w * 3; ++k)
-                sums[k] += line[k] * y.weights[r.offset + j];
+                sums[k] += int64_t(line[k]) * weight;
         }
-        for (int k = 0; k < w * 3; ++k)
-            dst[i * w * 3 + k] = std::min(255, sums[k] >> 22);
+        if (!y.ranges.empty())
+            for (int k = 0; k < w * 3; ++k)
+                dst[i * w * 3 + k] = clamp_rgb(sums[k]);
     }
     return dst;
 }
@@ -120,7 +146,10 @@ Image prepare(const fp4::media::Image& rgb, int budget) {
                 rgb.rgb.size() == size_t(rgb.width) * rgb.height * 3, "Invalid RGB input");
     auto g = grid(rgb.height, rgb.width, budget);
     Image image{g, std::vector<float>(size_t(g.rows()) * patch_values)};
-    auto pixels = resize(rgb, g.gw * patch, g.gh * patch);
+    std::vector<uint8_t> resized;
+    if (rgb.width != g.gw * patch || rgb.height != g.gh * patch)
+        resized = resize(rgb, g.gw * patch, g.gh * patch);
+    const auto& pixels = resized.empty() ? rgb.rgb : resized;
     auto dst = image.pixels.data();
     for (int gy = 0; gy < g.gh; ++gy)
         for (int gx = 0; gx < g.gw; ++gx) {
@@ -136,8 +165,8 @@ Image prepare(const fp4::media::Image& rgb, int budget) {
     return image;
 }
 
-Image decode(std::span<const uint8_t> bytes, int budget) {
-    require(!bytes.empty() && bytes.size() <= max_bytes && budget >= 1 && budget <= max_tokens,
+Image decode(std::span<const uint8_t> bytes, int budget, size_t limit) {
+    require(!bytes.empty() && bytes.size() <= limit && limit <= request_bytes && budget >= 1 && budget <= max_tokens,
             "Invalid image length or budget");
     auto rgb = fp4::media::decode_image(bytes, {.allow_ffmpeg = false});
     if (!rgb)
@@ -147,13 +176,17 @@ Image decode(std::span<const uint8_t> bytes, int budget) {
     hash.update(bytes.data(), bytes.size());
     uint8_t digest[32];
     hash.finish(digest);
+    image.encoded_bytes = bytes.size();
     image.sha256 = fp4::engine::sha256_hex(digest);
     return image;
 }
-Image data_url(string_view url, int budget) {
-    require(url.size() <= 4 * ((max_bytes + 2) / 3) + 4096, "Oversized data URL");
+Image data_url(string_view url, int budget, size_t limit) {
+    auto comma = url.find(',');
+    require(url.starts_with("data:image/") && comma != string_view::npos &&
+                url.substr(0, comma).ends_with(";base64"), "Expected a base64 image data URL");
+    require(limit <= request_bytes && url.size() <= 4 * ((limit + 2) / 3) + 4096, "Oversized data URL");
     auto data = fp4::media::parse_data_url(url);
     require(data && data->mime.starts_with("image/"), "Invalid image URL");
-    return decode(data->bytes, budget);
+    return decode(data->bytes, budget, limit);
 }
 } // namespace glimmer::vision

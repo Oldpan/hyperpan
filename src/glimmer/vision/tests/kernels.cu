@@ -65,7 +65,7 @@ template <class F> void check(const char* name, Word* y, int size, F ref, double
     ++passed;
 }
 void matrices() {
-    constexpr int m = 131, n = 128, k = 96;
+    constexpr int m = 131, n = 256, k = 96;
     Memory mem;
     Word* x = mem.random(m * k), *y = mem.get(m * n);
     auto bytes = mem.get<uint8_t>(n * k), scales = mem.get<uint8_t>(n * k / 16);
@@ -80,13 +80,13 @@ void matrices() {
         const char* name;
         if (type == Precision::fp8) {
             name = "MXFP8 E8M0/32";
-            tf_mg_vis_gemm_mxfp8<<<dim3(2, 2), 256>>>(x, w, y, m);
+            tf_mg_vis_gemm_mxfp8<<<dim3(n / 128, (m + 127) / 128), 256>>>(x, w, y, m);
         } else if (type == Precision::nvfp4) {
             name = "NVFP4 E4M3/16";
-            tf_mg_vis_gemm_nvfp4<<<dim3(2, 2), 256>>>(x, w, y, m);
+            tf_mg_vis_gemm_nvfp4<<<dim3(n / 128, (m + 127) / 128), 256>>>(x, w, y, m);
         } else {
             name = "BF16";
-            tf_mg_vis_gemm_bf16<<<dim3(2, 2), 256>>>(x, w, y, m);
+            tf_mg_vis_gemm_bf16<<<dim3(n / 128, (m + 127) / 128), 256>>>(x, w, y, m);
         }
         check(name, y, m * n, [&](int i) {
             double sum = 0;
@@ -104,6 +104,32 @@ void matrices() {
             }
             return sum;
         }, 5.e-5);
+
+        // Compare the fused code to the separate FP64-checked kernels
+        // bit-for-bit, including the original projection rounding.
+        using mg_vis::Epilogue;
+        auto fused = mem.get(m * n), expect = mem.get(m * n), residual = mem.random(m * n);
+        auto bias = mem.random(n);
+        for (auto op : {Epilogue::linear, Epilogue::gelu, Epilogue::residual}) {
+            w.bias = bias;
+            std::copy_n(op == Epilogue::residual ? residual : y, m * n, expect);
+            std::copy_n(residual, m * n, fused);
+            dim3 grid(1, m);
+            if (op == Epilogue::residual)
+                tf_mg_vis_bias_res_add<<<grid, 256>>>(expect, y, bias, m, n);
+            else if (op == Epilogue::gelu)
+                tf_mg_vis_bias_gelu<<<grid, 256>>>(expect, bias, m, n);
+            else
+                tf_mg_vis_add_bias<<<grid, 256>>>(expect, bias, m, n);
+            if (type == Precision::fp8)
+                tf_mg_vis_gemm_mxfp8<<<dim3(n / 128, (m + 127) / 128), 256>>>(x, w, fused, m, op);
+            else if (type == Precision::nvfp4)
+                tf_mg_vis_gemm_nvfp4<<<dim3(n / 128, (m + 127) / 128), 256>>>(x, w, fused, m, op);
+            else
+                tf_mg_vis_gemm_bf16<<<dim3(n / 128, (m + 127) / 128), 256>>>(x, w, fused, m, op);
+            check(op == Epilogue::linear ? "fused bias" : op == Epilogue::gelu ? "fused GELU" : "fused residual",
+                  fused, m * n, [&](int i) { return value(expect[i]); });
+        }
     }
 }
 void pointwise() {
@@ -185,12 +211,15 @@ void spatial() {
 }
 void attention() {
     Memory mem;
-    constexpr int m = 37, d = head_dim, nh = 2, n = m * d * nh;
+    constexpr int m = 197, d = head_dim, nh = 2, n = m * d * nh;
     auto q = mem.random(n), k = mem.random(n), v = mem.random(n), o = mem.get(n);
     auto c = mem.get<float>(m * 48), s = mem.get<float>(m * 48);
-    auto bounds = mem.get<uint2>(m);
+    auto tiles = mem.get<uint3>(m);
+    int count = 0;
+    for (auto [lo, hi] : {std::pair{0, 19}, {19, 147}, {147, m}})
+        for (int t = lo; t < hi; t += 64)
+            tiles[count++] = make_uint3(t, lo, hi);
     for (int i = 0; i < m; ++i) {
-        bounds[i] = i < 19 ? make_uint2(0, 19) : make_uint2(19, m);
         for (int j = 0; j < 48; ++j) {
             double angle = (1 + (j < 24 ? i % 7 : i / 7)) * std::pow(10000., -(j % 24) / 24.);
             c[48 * i + j] = std::cos(angle);
@@ -205,23 +234,43 @@ void attention() {
                (i % d < 48 ? -value(before[i + 48]) : value(before[i - 48])) * double(s[j]);
     }, 1.e-6);
     for (bool full : {false, true}) {
-        tf_mg_vis_attn<<<dim3(nh, (m + 3) / 4), 128>>>(q, k, v, o, bounds, m, nh, d, full, 1.f / sqrtf(d));
-        check(full ? "full attention" : "window attention", o, n, [&](int i) {
-            int r = i / (d * nh), head = i % (d * nh) / d;
-            double num = 0, den = 0;
-            for (int j = 0; j < m; ++j) {
-                if (!full && (j < 19) != (r < 19))
-                    continue;
-                double dot = 0;
+        std::vector<double> ref(n);
+        auto segment = [](int r) { return r < 19 ? 0 : r < 147 ? 1 : 2; };
+        for (int r = 0; r < m; ++r)
+            for (int h = 0; h < nh; ++h) {
+                int dst = (r * nh + h) * d;
+                double den = 0;
+                for (int j = 0; j < m; ++j) {
+                    if (!full && segment(j) != segment(r))
+                        continue;
+                    int src = (j * nh + h) * d;
+                    double dot = 0;
+                    for (int b = 0; b < d; ++b)
+                        dot += double(value(q[dst + b])) * value(k[src + b]);
+                    double a = std::exp(dot / std::sqrt(double(d)));
+                    den += a;
+                    for (int b = 0; b < d; ++b)
+                        ref[dst + b] += a * value(v[src + b]);
+                }
                 for (int b = 0; b < d; ++b)
-                    dot += double(value(q[(r * nh + head) * d + b])) * value(k[(j * nh + head) * d + b]);
-                double a = std::exp(dot / std::sqrt(double(d)));
-                num += a * value(v[(j * nh + head) * d + i % d]);
-                den += a;
+                    ref[dst + b] /= den;
             }
-            return num / den;
-        }, 1.e-6);
+        tf_mg_vis_attn<<<dim3(nh, full ? (m + 63) / 64 : count), 128>>>(
+            q, k, v, o, full ? nullptr : tiles, m, nh, 1.f / sqrtf(d));
+        check(full ? "full attention" : "window attention", o, n, [&](int i) { return ref[i]; }, 1.e-6);
     }
+    // Exactly representable oracle: uniform attention over 128 keys,
+    // summing two tiles of small integers. Every BF16 bit must agree.
+    std::fill_n(q, n, Word{});
+    for (int i = 0; i < n; ++i)
+        v[i] = rounded(float(int(random_bits() % 9) - 4));
+    tf_mg_vis_attn<<<dim3(nh, 2), 128>>>(q, k, v, o, nullptr, 128, nh, 1.f / sqrtf(d));
+    check("exact uniform attention", o, 128 * nh * d, [&](int i) {
+        double sum = 0;
+        for (int j = 0; j < 128; ++j)
+            sum += value(v[j * nh * d + i % (nh * d)]);
+        return sum / 128;
+    });
 }
 } // namespace
 int main() try {

@@ -93,11 +93,25 @@ std::optional<Piece> invoke(string_view text, Value tools, string_view recipient
     string name;
     if (!consume(s, "<atem:invoke") || !consume_name(s, name))
         return {};
-    if (recipient != "tool" && recipient != name)
-        return {};
     auto fn = declared_tool(tools, name);
-    if (!fn.is_object())
-        return {};
+    if (fn.is_object()) {
+        if (recipient != "tool" && recipient != name)
+            return {};
+    } else {
+        // Some flat-tool calls repeat the name as a namespace. A real
+        // declaration above always wins, even for a namespace named X.X.
+        auto dot = name.find('.');
+        if (!dot || dot == string::npos || name.compare(0, dot, name, dot + 1) != 0)
+            return {};
+        auto flat = name.substr(0, dot);
+        if (recipient != "tool" && recipient != name && recipient != flat)
+            return {};
+        // A dot-free name can only resolve to a non-namespace function.
+        fn = declared_tool(tools, flat);
+        if (!fn.is_object())
+            return {};
+        name = std::move(flat);
+    }
     auto properties = fn["parameters"]["properties"];
     string args = "{";
     std::set<string> keys;
