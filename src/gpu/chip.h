@@ -1,5 +1,5 @@
 // chip.h - the SM count of the GPU this build is for, the one number the kernels' launch grids are sized by. Another
-// GPU sets it here or with -DHYPERPAN_SMS=<n> for every CUDA and C++ file (README "SM count", PORTING.md "Another GPU").
+// GPU sets it here or with -DHYPERPAN_SMS=<n> for every CUDA and C++ file (src/gpu/README.md).
 // Host and device code; standard language only.
 #pragma once
 

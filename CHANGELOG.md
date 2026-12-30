@@ -2,7 +2,33 @@
 
 All notable changes to **Hyperpan** are documented in this file.
 
-Hyperpan originally branched from `HelgeMagnusKeck/Nibbler` (`v0.4.15`, commit `dec2b58`, MIT) and incorporated GB10 optimization ideas from `Aldrise/aldrise-qwen4-spark` (`v8.3.2`, Apache-2.0), starting its own independent Spark-first release line at `v0.1.0`. In `v0.2.0`, Hyperpan added a standalone **Meta Muse-Glimmer-1.5-30B** NVFP4 + DFlash-2 engine (`hyperpan-glimmer`), and in `v0.3.0` adds full native multimodal image vision (`muse_glimmer_vision`) incorporating Apache-2.0 GB10 CUDA kernel work from `MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark` and `ashhart/TensorFold`.
+Hyperpan originally branched from `HelgeMagnusKeck/Nibbler` (`v0.4.15`, commit `dec2b58`, MIT; with selective `v0.4.16` Qwen4 improvements merged in `v0.3.1`) and incorporated GB10 optimization ideas from `Aldrise/aldrise-qwen4-spark` (`v8.3.2`, Apache-2.0), starting its own independent Spark-first release line at `v0.1.0`. In `v0.2.0`, Hyperpan added a standalone **Meta Muse-Glimmer-1.5-30B** NVFP4 + DFlash-2 engine (`hyperpan-glimmer`), and in `v0.3.0` adds full native multimodal image vision (`muse_glimmer_vision`) incorporating Apache-2.0 GB10 CUDA kernel work from `MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark` and `ashhart/TensorFold`.
+
+## [0.3.1] - 2026-12-30
+
+### Added & Merged — Qwen4 Engine Upgrades (Selective `Nibbler v0.4.16` Port, Zero `glimmer` Changes)
+- **Lossless Core & Drafter Speedup (Default ON)**:
+  - **Startup `context=0` race fix** (`src/engine/engine.cpp`, `src/server/main.cpp`): publishes the initial engine status snapshot before resolving the readiness future so early `/health` / `/props` / HTTP startup reads never observe `context=0`.
+  - **Full 248K Script-Bucketed Dynamic Hot Vocab & Packed 2-Bit Drafter Screening** (`src/kern/draft/`, `src/kern/prod/`, `src/engine/core.cpp`): organizes 248,064 tokens into 7 script-aligned groups selected dynamically from each slot's last 64 tokens, with packed 2-bit first-pass proposals and chunk-maxima candidate selection while leaving target verification 100% bit-exact.
+  - **Unified SM-Count Helper** (`src/gpu/chip.h`, `src/gpu/device.cpp`, `src/kern/hc/chunk.cu`, `src/kern/qsa/qsa.{cu,h}`): centralizes `fp4::gpu::kSMs` (`48` on GB10).
+- **Opt-In Precision & Memory Switches (Default OFF)**:
+  - **`--ngram-bits 5 | 4`** (`HYPERPAN_NGRAM_BITS`, `src/load/`, `src/kern/ple/`, `src/engine/`): compresses the resident 19.07 GiB FP8 PLE n-gram table at load time to **12.52 GiB** (`5-bit`, saving **6.56 GiB** table / `+6.69 GiB` measured free RAM) or **10.73 GiB** (`4-bit`, saving **8.34 GiB** table / `+8.43 GiB` measured free RAM), with isolated disk-cache fingerprints (unchanged keys for default 8-bit). Incompatible with `--ngram-ssd`.
+  - **`--head3` / `--no-head3`** (`HYPERPAN_HEAD3`, `src/kern/head/screen3.cu`, `src/kern/head/head2.{cu,h}`): 3-bit output head coarse screening with exact Top-256 rescoring (saves **79.46 MB** device memory; default remains NVFP4 C=128).
+- **Preserved Hyperpan Advantages & Safety Audits**:
+  - Preserved all Hyperpan Qwen4 `v0.1.0` kernels untouched (`120/120` `start_kernel`, 40-reg `combine4_kernel`, and `23/23` QSA 1M 12-bit kernels verified **0 SASS / resource diffs**; retained pure 1-term `k4x1` routed MoE prefill path).
+  - Verified both `Aldrise v8.3.2` safety topics (`02f86c8` file-backed GPU copy bounce and `8045b3b` slot-0 disconnect beside concurrent 113K prefill) are already covered in Hyperpan, with live slot-disconnect proof.
+  - Bumped `fp4::server::kVersion` to `"0.3.1"` (cleanly versioning `.nkv` disk caches). `src/glimmer/` is completely untouched.
+
+### Verified Gates (`Swift-Qwen4-35B-A3B` on DGX Spark GB10 `sm_121a`)
+- **Gate 1 (Correctness & Identity)**: **86/86** native C++/CUDA test invocations (including `4,706/4,706` Swift `server_tests`), **17/17** precision-plan checks, `0` warnings in modified/new TUs, **4/4 default + 4/4 Swift** greedy output SHAs bit-identical to `v0.3.0`, **78/78** decode hashes & **60/60** agent replies byte-identical under default mode.
+- **Gate 2 (Speed & Memory A/B vs `v0.3.0`)**:
+  - **Default lossless (`--ngram-bits 8 --no-head3`)**: Prose c1/c4/c8 **`+2.5% / +3.7% / +2.1%`** (`124.1 / 406.4 / 556.1 tok/s`), Code c1/c4/c8 **`0.0% / +1.4% / +1.3%`** (`171.6 / 319.3 / 464.5 tok/s`), Cold Prefill `12K–381K` **`-0.2% to +0.6%`**, `12×5` Agent wall `34.60 s` vs `34.43 s`, startup free RAM `52.96 GiB` (`VmSwap = 0 kB`).
+  - **Opt-in `--head3`**: Prose c1/c4/c8 **`+4.5% / +4.6% / +2.3%`**, Code c1/c4/c8 **`+2.1% / +2.0% / +1.3%`**, Agent `-0.6%`, `-79.5 MB` device memory, **78/78** decode hashes preserved.
+  - **Opt-in `--ngram-bits 4` / `5`**: **`+8.43 GiB`** (`61.25 GiB` free) / **`+6.69 GiB`** (`59.50 GiB` free) RAM saved; 4-bit Code `+3.7% to +7.3%`, Agent `-2.8%`.
+- **Gate 3 (Accuracy Across 4 Arms — `0` HTTP / Grader Errors)**:
+  - **256K–1M Needle**: **`10/10` exact** across all 4 arms (default, `4-bit`, `5-bit`, `--head3`).
+  - **`tool-eval-bench` Hardmode (88 tasks)**: default **`157/176` (`89/100`)**, `--head3` **`157/176`** (exact match on all 88 cases), `--ngram-bits 4` `155/176`, `--ngram-bits 5` `151/176`.
+  - **110-Problem Paired Reasoning (AIME30 + GPQA40 + LCB40, frozen cohort)**: default **`90/110`**, `--head3` **`91/110`** (`p=1.0`), `--ngram-bits 5` **`91/110`** (`p=1.0`), `--ngram-bits 4` **`89/110`** (`p=1.0`).
 
 ## [0.3.0] - 2026-12-29
 
