@@ -146,3 +146,7 @@ any other build `FP4_PROBE(b)` is the constant false and the rest is `#ifdef`, s
   `gpu_basics` checks that a helper gets the old mask back and times 2 GiB of `Arena::mapped` from the pinned thread.
 - Measured under WSL (2026-12-19): `gpu_basics` launch to done word median 58 us, p99 137 us (Windows the same day:
   28 us, p99 611 us). Nothing here ran on a DGX Spark.
+
+## SM count
+
+`chip.h` defines the SM count for the GB10 launch grids. Its default is 48. A different `HYPERPAN_SMS` definition must be consistent across host and CUDA compilations. See the [Qwen4 precision guide](../../docs/qwen4-precision.md).

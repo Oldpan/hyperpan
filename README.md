@@ -6,7 +6,7 @@
 
 > **An independently evolving C++/CUDA LLM inference engine dedicated first to extreme single-node optimization on NVIDIA DGX Spark (GB10 `sm_121a`, 128 GB unified memory, ARMv9, CUDA 13.0).**
 
-**Hyperpan** originally branched from [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler) (`v0.4.15`, commit `dec2b58`, MIT License) and incorporated GB10 optimization ideas from [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark) (`v8.3.2`, Apache-2.0 License). In **`v0.2.0–v0.3.0`**, Hyperpan also introduces a standalone multimodal **`hyperpan-glimmer`** engine for **Meta `Muse-Glimmer-1.5-30B`** (NVFP4 + DFlash-2 + native 50-layer ViT image vision), incorporating Apache-2.0 GB10 CUDA kernel work from [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) and [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold). It is maintained as an **independent, Spark-first codebase** (see [CHANGELOG.md](CHANGELOG.md)).
+**Hyperpan** originally branched from [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler) (`v0.4.15`, commit `dec2b58`, MIT License; with selective `v0.4.16` Qwen4 drafter and opt-in precision features merged in **`v0.3.1`**) and incorporated GB10 optimization ideas from [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark) (`v8.3.2`, Apache-2.0 License). In **`v0.2.0–v0.3.0`**, Hyperpan also introduces a standalone multimodal **`hyperpan-glimmer`** engine for **Meta `Muse-Glimmer-1.5-30B`** (NVFP4 + DFlash-2 + native 50-layer ViT image vision), incorporating Apache-2.0 GB10 CUDA kernel work from [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) and [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold). It is maintained as an **independent, Spark-first codebase** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ---
 
@@ -120,6 +120,18 @@ export HYPERPAN_W4_SHA256="d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f
 > Ready-to-use launcher and Swift repack utilities are provided in [`tools/swift/`](tools/swift/README.md) and [`tools/swift/serve_hyperpan_swift.sh`](tools/swift/serve_hyperpan_swift.sh).
 
 ---
+
+## Qwen4 draft and precision options (`v0.3.1`)
+
+In `v0.3.1`, the DFlash drafter dynamically screens 248K vocabulary tokens across 7 script groups selected from each slot’s last 64 tokens (lossless, default ON: **+2.1%–3.7%** prose decode, **0.0%–+1.4%** code decode, **4/4** greedy SHA & **78/78** decode hashes bit-identical to `v0.3.0`). Both compression options below are independent, opt-in (default OFF), and may change generated text:
+
+| Option | Behavior & Spark Verified Impact (`Swift-Qwen4-35B-A3B`) |
+| --- | --- |
+| `--ngram-bits 8` *(default)* | Keep the exact FP8 PLE table (19.07 GiB; `52.96 GiB` free, TEB `157/176`, Needle `10/10`, Paired110 `90/110`). |
+| `--ngram-bits 5` or `--ngram-bits 4` | Convert the resident table at load to 12.52 or 10.73 GiB (**+6.69 / +8.43 GiB** free RAM; Needle `10/10`, TEB `151/176` / `155/176`, Paired110 `91/110` / `89/110`). Works with `--tables-gpu`; requires `--ngram-ssd` off. |
+| `--head3` | Screen the output vocabulary in 3 bits and rescore Top-256 exactly (**-79.46 MB**, Prose `+4.5%–4.6%` / Code `+2.0%–2.1%` c1/c4, TEB `157/176`, Needle `10/10`, Paired110 `91/110`). Use `--no-head3` to restore default NVFP4 C=128. |
+
+Explicit switches override `HYPERPAN_NGRAM_BITS` and `HYPERPAN_HEAD3`. The [precision guide](docs/qwen4-precision.md) covers cache compatibility and verification.
 
 ## Roadmap
 

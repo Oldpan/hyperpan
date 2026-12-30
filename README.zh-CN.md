@@ -6,7 +6,7 @@
 
 > **面向 NVIDIA DGX Spark（GB10 `sm_121a`，128 GB 统一内存，ARMv9，CUDA 13.0）的独立演进 C++/CUDA 大模型推理引擎**
 
-**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路；在 **`v0.2.0–v0.3.0`** 中，Hyperpan 进一步收编 **Meta `Muse-Glimmer-1.5-30B`**（NVFP4 + DFlash-2 + 原生 50 层多模态图像视觉），新增独立引擎二进制 `hyperpan-glimmer`，并在合规保留 Apache-2.0 署名声明下吸收了 [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) 与 [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) 的 GB10 核心算子（详见 [CHANGELOG.md](CHANGELOG.md)）。现已完全脱离上游独立维护，**聚焦单机 NVIDIA DGX Spark 的极致性能优化与多架构演进**。
+**Hyperpan** 最初基于 [`HelgeMagnusKeck/Nibbler`](https://github.com/HelgeMagnusKeck/Nibbler)（`v0.4.15`，commit `dec2b58`，MIT License；并在 **`v0.3.1`** 选择性合入 `v0.4.16` 的 Qwen4 动态热词表草稿提速与可选压缩开关）独立分叉起步，并吸收了 [`Aldrise/aldrise-qwen4-spark`](https://github.com/Aldrise/aldrise-qwen4-spark)（`v8.3.2`，Apache-2.0 License）的部分 GB10 优化思路；在 **`v0.2.0–v0.3.0`** 中，Hyperpan 进一步收编 **Meta `Muse-Glimmer-1.5-30B`**（NVFP4 + DFlash-2 + 原生 50 层多模态图像视觉），新增独立引擎二进制 `hyperpan-glimmer`，并在合规保留 Apache-2.0 署名声明下吸收了 [`MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark`](https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark) 与 [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) 的 GB10 核心算子（详见 [CHANGELOG.md](CHANGELOG.md)）。现已完全脱离上游独立维护，**聚焦单机 NVIDIA DGX Spark 的极致性能优化与多架构演进**。
 
 ---
 
@@ -119,6 +119,18 @@ export HYPERPAN_W4_SHA256="d9631ed1386c3f7886c8cda09e8931e4bb070e7b31bca56a9b29f
 > 配套启动脚本与 Swift 权重重排工具见 [`tools/swift/`](tools/swift/README.md) 与 [`tools/swift/serve_hyperpan_swift.sh`](tools/swift/serve_hyperpan_swift.sh)。
 
 ---
+
+## Qwen4 草稿词表与精度开关（`v0.3.1`）
+
+`v0.3.1` 默认开启全 248K 按语种脚本动态热词表与 2-bit 草稿初筛（根据槽位最近 64 个 token 动态选组，主模型验证 100% 无损：Prose 解码 **+2.1%～+3.7%**、Code **0.0%～+1.4%**，贪心 **4/4** 与 Decode **78/78** 哈希与 `v0.3.0` 逐位一致）。以下两项压缩开关相互独立，默认关闭，开启后可能改变生成文本：
+
+| 开关 | 行为与 Spark 实测效果（`Swift-Qwen4-35B-A3B`） |
+| --- | --- |
+| `--ngram-bits 8` *（默认）* | 保留原始 FP8 PLE 表（19.07 GiB；启动可用 `52.96 GiB`，TEB `157/176`，Needle `10/10`，Paired110 `90/110`）。 |
+| `--ngram-bits 5` 或 `--ngram-bits 4` | 加载时将常驻表压缩到 12.52 或 10.73 GiB（**净省 +6.69 / +8.43 GiB 内存**；Needle `10/10`，TEB `151/176` / `155/176`，Paired110 `91/110` / `89/110`），可配合 `--tables-gpu`，不能与 `--ngram-ssd` 同时启用。 |
+| `--head3` | 3-bit 输出头初筛 + 精确复算 Top-256（**省 79.46 MB**，Prose c1/c4 `+4.5%–4.6%` / Code `+2.0%–2.1%`，TEB `157/176` 逐题全平，Needle `10/10`，Paired110 `91/110`）。`--no-head3` 恢复默认 NVFP4 C=128。 |
+
+命令行开关优先于环境变量 `HYPERPAN_NGRAM_BITS` 和 `HYPERPAN_HEAD3`。缓存兼容性和验证方法见[精度说明](docs/qwen4-precision.md)。
 
 ## 后续规划
 

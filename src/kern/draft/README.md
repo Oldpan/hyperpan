@@ -127,6 +127,14 @@ checks are the reference the fast drafter is checked against.
 - AL gate (A7, chat/01..12 at 128 tokens, `draft_probe`, pooled): 16-bit drafter with screen 2.966, fast drafter
   2.926 (-1.35 %, gate 2 %); single cases move both ways (chat/01 1.80 -> 1.69).
 
+## Script groups
+
+The current [grouped screen](../../../docs/qwen4-precision.md) stores 248,064 rows. The original 131,072 hot IDs still determine group membership. The historical timings below describe the earlier fixed screen.
+
+## The hot screen in 2 bits
+
+Each 128-ID chunk stores packed weights with magnitudes 2 and 6 and a sign bit. The product expands them to NVFP4 fragments. Its per-chunk maxima let the selector skip chunks below the 32nd largest maximum. Maxima and candidates are both filtered by the slot mask, even in a batch with several writing systems.
+
 ## Hot vocabulary (`draft_screen_build(.., hot)`, 2026-12-09, branch pr-hotvocab)
 
 The screen reads all 248,320 head rows every round (286 MB, about half of the walk), yet a draft that is not a

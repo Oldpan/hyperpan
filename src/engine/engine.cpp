@@ -111,6 +111,8 @@ engine::CoreOptions core_options(const Settings& s) {
     o.kv_on_demand = s.kv_on_demand;      // the KV pool's memory on demand (off by default)
     o.ngram_ssd = s.ngram_ssd;            // the n-gram table on the SSD (off by default)
     o.ngram_cache_mib = s.ngram_cache_mib;
+    o.ngram_bits = s.ngram_bits;
+    o.head3 = s.head3;
     o.gdn16 = s.gdn16;                    // 16-bit GDN state (Ultra mode, off by default)
     o.prompt_fp4 = s.prompt_fp4;
     o.batch_ecap = s.batch_ecap;
@@ -460,6 +462,7 @@ private:
                         static_cast<double>(c->memory()) / 1048576.0, static_cast<long long>(c->capacity()));
         batch_->set_routes(&routes_);
         trace_.open();
+        publish();   // before ready: the server reads the context size from the first status, once
         ready.set_value(std::string());
         bool ahead_ran = false;   // read ahead since the last request: the trace counts that time as idle
         for (;;) {

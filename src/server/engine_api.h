@@ -395,6 +395,8 @@ struct Settings {
                                     // kv_on_demand, docs/LEVERS.md 50): less GPU memory held, the same tokens; off by
                                     // default (a program that fills the GPU later can leave the pool short)
     bool ngram_ssd = false;         // the PLE n-gram table stays on the SSD (engine::CoreOptions::ngram_ssd)
+    int32_t head3 = -1;             // --head3 / --no-head3, -1 inherits HYPERPAN_HEAD3 (off)
+    int32_t ngram_bits = 0;         // See CoreOptions::ngram_bits. 8 keeps FP8, 5 and 4 are lossy.
     int32_t ngram_cache_mib = 1024; // its page cache
     int32_t batch_ecap = 0, batch_ecap_outer = 4;   // opt-in lossy decode routing
     int32_t gdn16 = -1;             // 16-bit GDN state (engine::CoreOptions::gdn16; Ultra mode, lossy): 1 bf16, 2 f16,

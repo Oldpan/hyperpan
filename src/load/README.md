@@ -139,3 +139,7 @@ before the load), and until 2026-12-23 every thread the start made inherited tha
 the pinning helper and the reader threads (the 11.77 s above was a server start). They call
 `gpu::unpin_helper_thread()` now (src/gpu README, Linux). On a GB10 (issue #6, ~1 GB/s disk, two starts each) the overlap hid the 4.3-5.8 s of pinning:
 start 49.7-49.8 s against 52.6-53.7 s pinning first; hence the default.
+
+## The n-gram table in 5 or 4 bits
+
+Conversion uses the same pinned read ring as the FP8 loader. Each piece ends on a row boundary, even when the next read must repeat a 4 KiB page. See the [Qwen4 precision guide](../../docs/qwen4-precision.md).

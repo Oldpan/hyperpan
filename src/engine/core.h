@@ -284,6 +284,9 @@ struct CoreOptions {
     // each window's and chunk's rows are read from the checkpoint files through a page cache and staged for the
     // gather. The same bytes reach the GPU, so the results are bit-identical. Off: the table is pinned as before.
     bool ngram_ssd = false;
+    // 0 inherits HYPERPAN_NGRAM_BITS (default 8, original FP8). 5 and 4 are lossy, resident only.
+    int ngram_bits = 0;
+    int head3 = -1;                // -1 inherits HYPERPAN_HEAD3 (off), 1 selects a 3-bit screen and 256 exact rescored ids.
     int ngram_cache_mib = 1024;     // the page cache, 64..65536 MiB (plain host memory, not pinned)
     // 16-bit GDN state (Ultra mode, docs/LEVERS.md U10; src/engine/README "16-bit GDN state"): S of the 30 linear
     // attention layers kept in 16 bits in the slots, the snapshots and the staging (the step still runs in f32):
